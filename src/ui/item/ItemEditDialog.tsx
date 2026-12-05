@@ -9,7 +9,7 @@ import { isPaintable, rarityOptions, upgradesCap, type ItemPatch } from '../../c
 import { levelBounds, RARITY_NAMES, baseBounds, levelCap } from '../../core/rules/item-rarity';
 import { t, type Lang, type MessageKey } from '../../i18n';
 import { ItemSlot } from '../character/ItemSlot';
-import { itemName, rarityColor } from '../character/item-view';
+import { heldKey, itemName, rarityColor, shownItem } from '../character/item-view';
 import { Button, Modal, NumberField } from '../kit';
 import { ItemTooltip } from './ItemTooltip';
 import './item-edit.css';
@@ -37,6 +37,7 @@ export function ItemEditDialog({ open, entry, cat, lang, onEdit, onAction, onRem
     .filter((d) => d.category === 'ColorPalette' && d.nameKey !== undefined && cat.text(d.nameKey, lang))
     .sort((a, b) => itemName(cat, a.id, lang).localeCompare(itemName(cat, b.id, lang), lang)), [cat, lang]);
   if (!def) return null;
+  const shown = shownItem(cat, entry.itemId);
 
   const lv = baseBounds(def, entry.upgradesMax);
   const applied = entry.upgradesApplied ?? 0;
@@ -56,7 +57,11 @@ export function ItemEditDialog({ open, entry, cat, lang, onEdit, onAction, onRem
       <div className="item-edit">
         <div className="item-edit__view">
           <ItemSlot entry={entry} cat={cat} lang={lang} size={72} />
-          <div className="item-edit__tip"><ItemTooltip entry={entry} cat={cat} lang={lang} /></div>
+          <div className="item-edit__tip">
+            {/* как в ячейке: молот с выбранным блоком, посох с жителем, инструмент с выбранным размером */}
+            <ItemTooltip entry={{ ...entry, itemId: shown.id }} cat={cat} lang={lang}
+              extra={shown.held ? <span>{t(heldKey(shown.held.kind), lang, { name: itemName(cat, shown.held.id, lang) })}</span> : undefined} />
+          </div>
         </div>
         <div className="item-edit__fields">
           {def.maxStack > 1 && (

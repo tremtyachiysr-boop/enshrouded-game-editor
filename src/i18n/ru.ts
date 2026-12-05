@@ -194,6 +194,7 @@ export const ru = {
   'item.unknown': 'Неизвестный предмет',
   'item.blueprint': 'Выбран блок: {name}',
   'item.summon': 'Призывает: {name}',
+  'item.shape': 'Выбран размер: {name}',
   'tip.damage': 'Урон',
   'tip.power': 'Сила',
   'tip.inherent': 'Свойственный',

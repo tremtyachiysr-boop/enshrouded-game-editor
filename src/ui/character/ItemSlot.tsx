@@ -8,7 +8,7 @@ import { Tooltip } from '../kit';
 import { ItemTooltip } from '../item/ItemTooltip';
 import { gemOf } from '../../core/rules/item-info';
 import { entryRarity } from '../../core/rules/item-rarity';
-import { hasItem, itemIcon, itemName, rarityColor, shownItem, uiImage } from './item-view';
+import { hasItem, heldKey, itemIcon, itemName, rarityColor, shownItem, uiImage } from './item-view';
 import './inventory.css';
 
 export function ItemSlot({ entry, cat, lang, size, silhouette, label, cellKey, caption = false, onClick, onPointerDown, onContextMenu, emptyLabel, dragging = false }: {
@@ -82,7 +82,7 @@ export function ItemSlot({ entry, cat, lang, size, silhouette, label, cellKey, c
   const text = filled ? (
     <ItemTooltip
       entry={{ ...entry, itemId: shownId }} cat={cat} lang={lang}
-      extra={held ? <span>{t(held.kind === 'blueprint' ? 'item.blueprint' : 'item.summon', lang, { name: heldName })}</span> : undefined}
+      extra={held ? <span>{t(heldKey(held.kind), lang, { name: heldName })}</span> : undefined}
     />
   ) : label;
   return text ? <Tooltip text={text} bubbleClassName={filled ? 'itip-bubble' : undefined}>{inner}</Tooltip> : inner;

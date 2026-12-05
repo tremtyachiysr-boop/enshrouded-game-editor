@@ -2,7 +2,7 @@ import { existsSync, readdirSync, readFileSync, statSync } from 'node:fs';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { loadCatalog } from '../../src/core/data/catalog';
-import { HAMMER_ID, WORN_SLOTS, buildBlueprint, isVanitySlot, itemIcon, rarityColor } from '../../src/ui/character/item-view';
+import { HAMMER_ID, WORN_SLOTS, buildBlueprint, isVanitySlot, itemIcon, rarityColor, shownItem } from '../../src/ui/character/item-view';
 
 const cat = loadCatalog();
 const ROOT = join(__dirname, '..', '..');
@@ -52,5 +52,22 @@ describe('item-view', () => {
     const dir = join(ROOT, 'src', 'assets', 'items');
     const total = readdirSync(dir).reduce((s, f) => s + statSync(join(dir, f)).size, 0);
     expect(total).toBeLessThan(40 * 1024 * 1024);
+  });
+});
+
+describe('инструменты «Заросли» и «Ветхость»: размер показывается как инструмент', () => {
+  const byName = (n: string) => [...cat.items.values()].find((d) => d.debugName === n)!;
+  it('Building_*_Shape_* → инструмент с выбранным размером', () => {
+    for (const [shape, tool] of [
+      ['Building_Overgrowth_Shape_Small', 'Tool_Building_Overgrowth'],
+      ['Building_Overgrowth_Shape_Big', 'Tool_Building_Overgrowth'],
+      ['Building_Decay_Shape_Medium', 'Tool_Building_Decay'],
+    ]) {
+      const s = byName(shape);
+      expect(shownItem(cat, s.id)).toEqual({ id: byName(tool).id, held: { kind: 'shape', id: s.id } });
+    }
+    // сам инструмент — как есть
+    const t = byName('Tool_Building_Decay');
+    expect(shownItem(cat, t.id)).toEqual({ id: t.id });
   });
 });

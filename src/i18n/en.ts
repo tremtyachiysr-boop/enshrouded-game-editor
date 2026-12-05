@@ -195,6 +195,7 @@ export const en: Record<keyof typeof ru, string> = {
   'item.unknown': 'Unknown item',
   'item.blueprint': 'Selected block: {name}',
   'item.summon': 'Summons: {name}',
+  'item.shape': 'Selected size: {name}',
   'tip.damage': 'Damage',
   'tip.power': 'Power',
   'tip.inherent': 'Inherent',

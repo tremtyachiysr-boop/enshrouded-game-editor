@@ -80,8 +80,38 @@ export function summonedNpc(cat: Catalog, itemId: number): number | undefined {
   return def?.category === 'BuildTools' && def.debugName.startsWith('NPC_') ? itemId : undefined;
 }
 
-/** Что показывать вместо записи: молот вместо чертежа, посох вместо жителя; held — что выбрано в инструменте. */
-export function shownItem(cat: Catalog, itemId: number): { id: number; held?: { kind: 'blueprint' | 'summon'; id: number } } {
+/** Инструменты «Заросли» и «Ветхость» игра хранит выбранным в них размером (Building_<вид>_Shape_Small/Medium/Big,
+ *  категория Blueprints), как молот — чертежом. Улучшенный это инструмент или обычный, по записи не узнать —
+ *  показываем обычный. */
+const SHAPE_TOOLS: [RegExp, string][] = [
+  [/^Building_Overgrowth_Shape_/, 'Tool_Building_Overgrowth'],
+  [/^Building_Decay_Shape_/, 'Tool_Building_Decay'],
+];
+const toolIds = new WeakMap<Catalog, Map<string, number>>();
+
+/** Инструмент, в котором выбран этот размер; иначе undefined. */
+export function shapeTool(cat: Catalog, itemId: number): number | undefined {
+  const def = cat.items.get(itemId);
+  const tool = def?.category === 'Blueprints' ? SHAPE_TOOLS.find(([re]) => re.test(def.debugName))?.[1] : undefined;
+  if (!tool) return undefined;
+  let ids = toolIds.get(cat);
+  if (!ids) {
+    ids = new Map([...cat.items.values()].map((d) => [d.debugName, d.id]));
+    toolIds.set(cat, ids);
+  }
+  return ids.get(tool);
+}
+
+export type HeldKind = 'blueprint' | 'summon' | 'shape';
+
+/** Подпись «что выбрано в инструменте». */
+export const heldKey = (kind: HeldKind) => (kind === 'blueprint' ? 'item.blueprint' : kind === 'summon' ? 'item.summon' : 'item.shape');
+
+/** Что показывать вместо записи: молот вместо чертежа, посох вместо жителя, инструмент «Заросли»/«Ветхость»
+ *  вместо размера; held — что выбрано в инструменте. */
+export function shownItem(cat: Catalog, itemId: number): { id: number; held?: { kind: HeldKind; id: number } } {
+  const tool = shapeTool(cat, itemId);
+  if (tool != null) return { id: tool, held: { kind: 'shape', id: itemId } };
   const bp = buildBlueprint(cat, itemId);
   if (bp != null) return { id: HAMMER_ID, held: { kind: 'blueprint', id: bp } };
   const npc = summonedNpc(cat, itemId);
