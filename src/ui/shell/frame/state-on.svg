@@ -1,0 +1,6 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 26 26" width="26" height="26">
+  <!-- ромб в двойной рамке, внутри прямая галочка -->
+  <path d="M13 1.5 L24.5 13 L13 24.5 L1.5 13 Z" fill="#14261a" stroke="#9fd486" stroke-width="1.4"/>
+  <path d="M13 5 L21 13 L13 21 L5 13 Z" fill="none" stroke="#9fd486" stroke-opacity=".45" stroke-width=".8"/>
+  <path d="M8.6 13.2 L11.8 16.4 L17.6 9.6" fill="none" stroke="#d6f5c4" stroke-width="2" stroke-linecap="square" stroke-linejoin="miter"/>
+</svg>

@@ -1,0 +1,16 @@
+/* Окно первого запуска (сборка «ресурсы из игры»): простая карточка по центру, цвета — из theme.css. */
+.first-run { height: 100%; display: flex; align-items: center; justify-content: center; padding: 24px; box-sizing: border-box; }
+.first-run__box { width: min(640px, 100%); display: flex; flex-direction: column; gap: 14px; }
+.first-run__title { margin: 0; font-size: 26px; font-weight: 600; }
+.first-run__intro, .first-run__game, .first-run__hint { margin: 0; opacity: 0.85; line-height: 1.45; }
+.first-run__game { font-size: 13px; opacity: 0.7; word-break: break-all; }
+.first-run__steps { margin: 0; padding-left: 22px; display: flex; flex-direction: column; gap: 6px; }
+.first-run__steps li { opacity: 0.5; }
+.first-run__steps li.is-active { opacity: 1; font-weight: 600; }
+.first-run__steps li.is-done { opacity: 0.8; }
+.first-run__steps li.is-done::after { content: ' ✓'; }
+.first-run__bar { height: 6px; border-radius: 3px; background: rgba(255, 255, 255, 0.12); overflow: hidden; }
+.first-run__bar i { display: block; height: 100%; background: currentColor; transition: width 0.2s; }
+.first-run__problem { margin: 0; line-height: 1.45; color: #e8a27a; }
+.first-run__actions { display: flex; gap: 10px; flex-wrap: wrap; }
+.first-run__actions > * { flex: 1 1 0; }

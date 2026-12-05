@@ -1,0 +1,27 @@
+{
+  "$schema": "https://schema.tauri.app/config/2",
+  "productName": "Enshrouded Game Editor",
+  "version": "1.0.0",
+  "identifier": "local.enshrouded.editor",
+  "build": {
+    "devUrl": "http://localhost:5173",
+    "frontendDist": "../dist",
+    "beforeDevCommand": "npm run dev",
+    "beforeBuildCommand": "npm run build"
+  },
+  "app": {
+    "windows": [
+      { "title": "Enshrouded Game Editor", "width": 1400, "height": 900, "minWidth": 1312, "minHeight": 784, "visible": false, "decorations": false, "shadow": true }
+    ],
+    "security": {
+      "csp": "default-src 'self'; script-src 'self' 'wasm-unsafe-eval'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob: asset: http://asset.localhost http://gamedata.localhost; font-src 'self' data: http://gamedata.localhost; connect-src 'self' ipc: http://ipc.localhost http://gamedata.localhost; worker-src 'self'; object-src 'none'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'",
+      "devCsp": null
+    }
+  },
+  "bundle": {
+    "active": false,
+    "publisher": "SergeiRomanovi4",
+    "copyright": "Copyright (c) 2026 SergeiRomanovi4. MIT License.",
+    "icon": ["icons/32x32.png", "icons/128x128.png", "icons/128x128@2x.png", "icons/icon.icns", "icons/icon.ico"]
+  }
+}

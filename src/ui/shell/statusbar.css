@@ -1,0 +1,65 @@
+/* Нижняя лента окна (StatusBar.tsx): слева RU/EN, по центру состояние трейнера с орнаментом, справа «О программе». */
+/* Боковые отступы — под уголки рамки окна (titlebar.css); у развёрнутого окна уголков нет. */
+.statusbar {
+  position: relative; flex: none; height: 38px; display: grid; grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr); align-items: center;
+  gap: 14px; padding: 0 46px; font-size: 12px; color: var(--color-text-dim);
+  background:
+    linear-gradient(0deg, rgba(36, 30, 62, .97), rgba(16, 13, 30, .98)),
+    url('../../assets/ui/fancy_box_background_pattern.webp') center / 420px;
+}
+:root[data-maximized] .statusbar { padding: 0 14px; }
+/* верхняя кромка — тонкая золотая линия, ярче к середине */
+.statusbar::before {
+  content: ''; position: absolute; left: 0; right: 0; top: 0; height: 1px; pointer-events: none;
+  background: linear-gradient(90deg, transparent, var(--color-gold) 15%, var(--color-gold-bright) 50%, var(--color-gold) 85%, transparent);
+}
+.statusbar__left, .statusbar__right { display: flex; align-items: center; gap: 14px; min-width: 0; }
+.statusbar__right { justify-content: flex-end; }
+
+/* Плашки ленты (RU/EN, «О программе») — в тех же золотых рамках, что кнопки окна */
+.statusbar__lang, .statusbar__about {
+  border: 1px solid var(--color-gold); border-radius: 2px;
+  box-shadow: inset 0 0 0 1px #3b2d12, 0 1px 2px #000;
+}
+.statusbar__lang { flex: none; display: inline-flex; overflow: hidden; }
+.statusbar__lang button {
+  min-width: 32px; padding: 3px 8px; cursor: pointer; border: 0; border-radius: 0;
+  font: 700 11px/1.2 var(--font-text); letter-spacing: .08em; color: var(--color-text-dim);
+  background: linear-gradient(180deg, rgba(42, 36, 66, .95), rgba(14, 11, 28, .95)); transition: color .15s;
+}
+.statusbar__lang button + button { border-left: 1px solid var(--color-gold-dim); }
+.statusbar__lang button:hover { color: var(--color-text); }
+.statusbar__lang button[aria-pressed='true'] { color: var(--color-bg); background: linear-gradient(180deg, var(--color-gold-bright), #b38e4a); }
+.statusbar__lang button:focus-visible { outline: 1px solid var(--color-gold-bright); outline-offset: -3px; }
+
+.statusbar__about {
+  display: inline-flex; align-items: center; gap: 9px; padding: 3px 12px; cursor: pointer;
+  font: 700 11px/1.2 var(--font-text); letter-spacing: .08em; color: var(--color-gold-bright);
+  background: linear-gradient(180deg, rgba(42, 36, 66, .95), rgba(14, 11, 28, .95));
+}
+.statusbar__about i { width: 5px; height: 5px; transform: rotate(45deg); background: var(--color-gold); }
+button.statusbar__about:hover { background: linear-gradient(180deg, rgba(70, 58, 110, .97), rgba(30, 24, 54, .97)); }
+button.statusbar__about:focus-visible { outline: 1px solid var(--color-gold-bright); outline-offset: 2px; }
+
+/* Сообщение о записи — слева, в одну строку */
+.statusbar__msg { min-width: 0; display: flex; align-items: center; }
+/* Не влезает — бегущая строка (а не обрезка «…»); крестик всегда рядом с текстом, в той же строке */
+.statusbar__text { flex: 0 1 auto; }
+.statusbar__msg--ok { color: var(--color-ok); }
+.statusbar__msg--error { color: var(--color-danger); font-weight: 700; }
+.statusbar__dismiss { flex: none; margin-left: 8px; width: 28px; height: 20px; }
+
+/* Центр: орнамент — состояние трейнера — орнамент */
+.statusbar__center { display: flex; align-items: center; gap: 12px; }
+.statusbar__flourish { width: 220px; height: 24px; background: url('./frame/flourish.svg') center / contain no-repeat; }
+.statusbar__flourish--right { transform: scaleX(-1); }
+.statusbar__trainer {
+  display: flex; align-items: center; gap: 8px; white-space: nowrap;
+  font: 700 15px/1 var(--font-text); letter-spacing: .14em; font-variant-caps: small-caps;
+}
+.statusbar__trainer-mark { flex: none; width: 26px; height: 26px; background: url('./frame/state-off.svg') center / contain no-repeat; filter: drop-shadow(0 0 6px rgba(212, 87, 74, .55)); }
+.statusbar__trainer--off { color: #e88a7e; text-shadow: 0 0 12px rgba(212, 87, 74, .5), 0 2px 2px #000; }
+.statusbar__trainer--on { color: #9fd486; text-shadow: 0 0 12px rgba(127, 176, 105, .55), 0 2px 2px #000; }
+.statusbar__trainer--on .statusbar__trainer-mark { background-image: url('./frame/state-on.svg'); filter: drop-shadow(0 0 6px rgba(127, 176, 105, .55)); }
+/* на узком окне орнамент короче */
+@media (max-width: 1400px) { .statusbar__flourish { width: 150px; } }

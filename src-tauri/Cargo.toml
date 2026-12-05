@@ -1,0 +1,49 @@
+[package]
+name = "enshrouded-save-editor"
+version = "1.0.0"
+description = "Редактор сейвов Enshrouded (локальный)"
+edition = "2021"
+license.workspace = true
+
+[build-dependencies]
+tauri-build = { version = "2", features = [] }
+
+# Запись в игру (трейнер, этапы 4+). Личная полная версия — с ней; без неё (--no-default-features)
+# в программе нет ни кода записи, ни дескриптора с правом записи.
+[features]
+default = ["trainer-write"]
+trainer-write = ["ens-live/trainer-write"]
+# Тестовый exe для проверки в игре: `npm run dist:test` (см. scripts/dist-test.mjs).
+trainer-unverified = ["ens-live/trainer-unverified"]
+
+[dependencies]
+# Высоты земли и стопки трейнера — из кэша первого запуска (не вшиты).
+ens-live = { path = "../crates/ens-live", default-features = false, features = ["external-data"] }
+ens-kfc = { path = "../crates/ens-kfc" }
+ens-support = { path = "../crates/ens-support" }
+ens-pipeline = { path = "../crates/ens-pipeline" }
+ens-reflect = { path = "../crates/ens-reflect" }
+ens-save = { path = "../crates/ens-save", features = ["io"] }
+tauri = { version = "2", features = [] }
+tauri-plugin-dialog = "2"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+dirs = "5"
+sha2 = { workspace = true }
+
+# Живая проба (только чтение памяти игры): права PROCESS_VM_READ | PROCESS_QUERY_INFORMATION.
+[target.'cfg(windows)'.dependencies]
+windows-sys = { version = "0.61", features = [
+  "Win32_Foundation",
+  "Win32_Security",
+  "Win32_System_Diagnostics_Debug",
+  "Win32_System_Diagnostics_ToolHelp",
+  "Win32_System_Memory",
+  "Win32_System_ProcessStatus",
+  "Win32_System_Threading",
+  "Win32_UI_WindowsAndMessaging",
+] }
+
+[dev-dependencies]
+tempfile = "3"
+zstd = { workspace = true }

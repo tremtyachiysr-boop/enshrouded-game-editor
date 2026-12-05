@@ -1,0 +1,83 @@
+/* Своя рамка окна: векторная золотая рамка с уголками, заголовок (TitleBar.tsx) и программа под ним. */
+/* Высота заголовка и толщина рамки; minWidth/minHeight в tauri.conf.json: 1300 + 2·6 = 1312, 732 + 40 + 2·6 = 784. */
+:root {
+  --titlebar-h: 40px;
+  --window-frame: 6px;
+  /* сколько по высоте занимает рамка окна вместе с заголовком (для расчётов высоты в shell.css) */
+  --window-chrome-h: calc(var(--titlebar-h) + 2 * var(--window-frame));
+}
+:root[data-maximized] { --window-frame: 0px; }
+.window {
+  position: relative; display: flex; flex-direction: column; height: 100vh; min-width: calc(1300px + 2 * var(--window-frame)); overflow: hidden;
+  padding: var(--window-frame); background: var(--color-bg);
+}
+.window-body { flex: 1; min-height: 0; display: flex; flex-direction: column; }
+/* .app в shell.css занимает 100vh — внутри окна с заголовком ему достаётся остаток */
+.window-body > .app { flex: 1; height: auto; min-height: 0; }
+
+/* Рамка окна — чёткие золотые линии по краю (без растянутых картинок), поверх всего, мышь не ловит */
+.window::before {
+  content: ''; position: absolute; inset: 0; z-index: 3100; pointer-events: none;
+  box-shadow:
+    inset 0 0 0 1px #000,
+    inset 0 0 0 2px #7a6236,
+    inset 0 0 0 4px var(--color-gold),
+    inset 0 0 0 5px #3b2d12,
+    inset 0 0 0 6px rgba(236, 208, 143, .55);
+}
+.window__corner {
+  position: absolute; z-index: 3101; width: 44px; height: 44px; pointer-events: none;
+  background: url('./frame/corner.svg') 0 0 / 100% 100% no-repeat;
+}
+.window__corner--tl { left: 0; top: 0; }
+.window__corner--tr { right: 0; top: 0; transform: scaleX(-1); }
+.window__corner--bl { left: 0; bottom: 0; transform: scaleY(-1); }
+.window__corner--br { right: 0; bottom: 0; transform: scale(-1, -1); }
+:root[data-maximized] .window::before, :root[data-maximized] .window__corner { display: none; }
+
+.titlebar {
+  /* выше окон-диалогов, подсказок и «призрака» перетаскивания: окно можно двигать и закрыть всегда */
+  position: relative; z-index: 3000; flex: none; display: flex; align-items: center; height: var(--titlebar-h);
+  padding-right: 38px; user-select: none; -webkit-user-select: none; cursor: default;
+  background:
+    linear-gradient(180deg, rgba(36, 30, 62, .97), rgba(16, 13, 30, .98)),
+    url('../../assets/ui/fancy_box_background_pattern.webp') center / 420px;
+}
+:root[data-maximized] .titlebar { padding-right: 8px; }
+/* Нижняя кромка — тонкая золотая линия, ярче к середине */
+.titlebar::after {
+  content: ''; position: absolute; left: 0; right: 0; bottom: 0; height: 1px; pointer-events: none;
+  background: linear-gradient(90deg, transparent, var(--color-gold) 15%, var(--color-gold-bright) 50%, var(--color-gold) 85%, transparent);
+}
+.titlebar__drag { position: relative; flex: 1; min-width: 0; height: 100%; display: flex; align-items: center; gap: 10px; padding: 0 14px 0 40px; }
+:root[data-maximized] .titlebar__drag { padding-left: 14px; }
+/* ромб и название мышь не ловят: щелчок попадает в область перетаскивания */
+.titlebar__drag > * { pointer-events: none; }
+.titlebar__mark { flex: none; width: 20px; height: 20px; pointer-events: none; } /* иконка программы (1B), как у exe */
+.titlebar__title {
+  overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+  font: 700 15px/1 var(--font-text); letter-spacing: .12em; font-variant-caps: small-caps;
+  color: var(--color-gold-bright); text-shadow: 0 2px 3px #000;
+}
+.titlebar.is-inactive .titlebar__title { color: var(--color-gold-dim); }
+.titlebar.is-inactive .titlebar__mark { opacity: .6; }
+
+/* Кнопки окна — в маленьких золотых рамках */
+.titlebar__controls { flex: none; display: flex; gap: 8px; }
+.titlebar__btn {
+  width: 34px; height: 24px; padding: 0; display: grid; place-items: center; cursor: default;
+  color: var(--color-gold-bright); border: 1px solid var(--color-gold); border-radius: 2px;
+  box-shadow: inset 0 0 0 1px #3b2d12, inset 0 0 0 2px rgba(236, 208, 143, .25), 0 1px 2px #000;
+  background: linear-gradient(180deg, rgba(42, 36, 66, .95), rgba(14, 11, 28, .95));
+  transition: background .12s, color .12s;
+}
+.titlebar__btn svg { fill: none; stroke: currentColor; stroke-width: 1.2; shape-rendering: crispEdges; }
+.titlebar__btn--close svg { shape-rendering: geometricPrecision; }
+.titlebar.is-inactive .titlebar__btn { color: var(--color-gold-dim); }
+.titlebar__btn:hover, .titlebar__btn.is-hover { background: linear-gradient(180deg, rgba(70, 58, 110, .97), rgba(30, 24, 54, .97)); }
+.titlebar__btn:active, .titlebar__btn.is-down { background: rgba(201, 164, 92, .35); }
+/* «Закрыть» — красная всегда (решение пользователя 02.12), светлее при наведении */
+.titlebar__btn--close, .titlebar.is-inactive .titlebar__btn--close { background: #a8281d; color: #fff; }
+.titlebar__btn--close:hover, .titlebar__btn--close.is-hover { background: #c4352a; color: #fff; }
+.titlebar__btn--close:active { background: #7d1a14; color: #fff; }
+.titlebar__btn:focus-visible { outline: 1px solid var(--color-gold-bright); outline-offset: 1px; }

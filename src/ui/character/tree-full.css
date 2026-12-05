@@ -1,0 +1,24 @@
+/* Дерево навыков «на всё окно»: кнопка в правом верхнем углу дерева, вид — как у «Наборов навыков». */
+.tree-full-btn {
+  position: absolute; top: 8px; right: 8px; z-index: 5; width: 36px; height: 36px; padding: 0;
+  display: grid; place-items: center; cursor: pointer;
+  background: linear-gradient(#2a2347, #17132b); border: 1px solid var(--color-gold-dim); border-radius: 4px;
+  box-shadow: 0 2px 8px rgba(0, 0, 0, .55), inset 0 0 0 1px rgba(255, 214, 120, .12);
+}
+.tree-full-btn svg { fill: none; stroke: var(--color-gold); stroke-width: 2; stroke-linecap: square; }
+.tree-full-btn:hover { border-color: var(--color-gold); }
+.tree-full-btn:hover svg { stroke: var(--color-gold-bright); }
+.tree-full-btn:focus-visible { outline: 2px solid var(--color-gold-bright); outline-offset: 2px; }
+
+/* Развёрнутое дерево: поверх интерфейса, во всю область окна программы (под заголовком окна), в той же рамке.
+   Окна и меню (z-index 100+) остаются выше. container-type предков создаёт свой блок для position: fixed —
+   на время развёртывания снимаем его (!important — перебить правило развёрнутого окна в shell.css). */
+.char-tab--tree-full, .char-tab--tree-full .char-tab__center { container-type: normal !important; }
+.char-tab--tree-full .char-tab__tree {
+  position: fixed; z-index: 90; height: auto; min-height: 0;
+  top: calc(var(--window-chrome-h, 0px) + 6px); left: calc(var(--window-frame, 0px) + 6px);
+  right: calc(var(--window-frame, 0px) + 6px); bottom: calc(var(--window-frame, 0px) + 6px);
+}
+.char-tab--tree-full::before {
+  content: ''; position: fixed; inset: var(--window-chrome-h, 0px) 0 0; z-index: 89; background: rgba(5, 4, 12, .72);
+}

@@ -1,0 +1,93 @@
+/* Вкладка «Мир»: как «Рецепты» — две высокие панели; слева имя мира, поиск и список сундуков, справа содержимое. */
+.world-tab { flex: 1; min-height: 0; display: flex; justify-content: center; }
+.world-body { flex: 1; max-width: 1680px; min-height: 0; display: grid; grid-template-columns: 340px minmax(0, 1fr); gap: 22px; }
+.world-pane { min-width: 0; min-height: 0; display: flex; flex-direction: column; }
+.world-pane > .kit-panel { flex: 1; min-height: 0; display: flex; flex-direction: column; }
+.world-pane > .kit-panel > .kit-panel__body { flex: 1; min-height: 0; display: flex; flex-direction: column; gap: 12px; padding: 18px 22px 20px; }
+.world-left > .kit-panel > .kit-panel__body { overflow-y: auto; }
+.world-left > .kit-panel > .kit-panel__body > * { flex-shrink: 0; }
+
+.world-field { display: flex; flex-direction: column; gap: 6px; }
+.world-field__label { font-size: 12px; letter-spacing: .06em; font-variant-caps: all-small-caps; color: var(--color-text-dim); }
+.world-input {
+  width: 100%; box-sizing: border-box; padding: 8px 12px; border: 1px solid rgba(201, 164, 92, .45); border-radius: 5px;
+  background: rgba(10, 8, 20, .6); color: var(--color-text); font: 15px var(--font-text);
+}
+.world-input:focus { outline: none; border-color: var(--color-gold-bright); }
+.world-input:disabled { opacity: .55; }
+.world-actions { display: flex; flex-wrap: wrap; gap: 10px; justify-content: center; }
+
+.world-note { margin: 0; font-size: 13px; line-height: 1.4; color: var(--color-text-dim); }
+.world-note--gold { white-space: nowrap; font-size: 15px; color: var(--color-gold-bright); }
+.world-note--warn { color: var(--color-danger); }
+.world-note--ok { color: var(--color-ok); word-break: break-all; }
+
+.world-chests { display: flex; flex-direction: column; gap: 2px; margin-top: 4px; padding-top: 10px; border-top: 1px solid var(--line-gold); }
+.world-chest {
+  display: flex; align-items: center; gap: 10px; width: 100%; padding: 5px 8px; border: 1px solid transparent; border-radius: 5px;
+  background: none; color: var(--color-text); font: 14px/1.2 var(--font-text); text-align: left; cursor: pointer;
+}
+.world-chest:hover { background: rgba(236, 208, 143, .07); }
+.world-chest.is-active { border-color: rgba(201, 164, 92, .55); background: rgba(236, 208, 143, .12); color: var(--color-gold-bright); }
+.world-chest__icon { flex: none; width: 28px; height: 28px; display: grid; place-items: center; }
+.world-chest__icon img { max-width: 28px; max-height: 28px; }
+.world-chest__name { flex: 1; min-width: 0; display: flex; flex-direction: column; overflow: hidden; }
+.world-chest__name small { font-size: 12px; color: var(--color-text-dim); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.world-chest__count { flex: none; font: 700 13px/1 var(--font-digits); color: var(--color-text-dim); }
+
+.world-chest-title { margin: 0; font: 600 18px/1.3 var(--font-text); color: var(--color-gold-bright); }
+.world-chest-title small { font: 700 13px var(--font-digits); color: var(--color-text-dim); }
+.world-list { flex: 1; min-height: 0; overflow-y: auto; margin: 0; padding: 0 6px 0 0; list-style: none; display: flex; flex-direction: column; }
+.world-row {
+  display: grid; grid-template-columns: minmax(200px, 1fr) 90px 200px 200px; align-items: center; gap: 14px;
+  padding: 6px; border-bottom: 1px solid rgba(201, 164, 92, .12);
+}
+.world-row--hit { grid-template-columns: minmax(200px, 1fr) minmax(160px, auto) 90px 110px; }
+.world-row:last-child { border-bottom: 0; }
+.world-row.is-changed { background: rgba(236, 208, 143, .08); }
+.world-item { min-width: 0; display: flex; align-items: center; gap: 10px; }
+.world-item__name { min-width: 0; font-size: 15px; color: var(--color-text); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.world-icon {
+  flex: none; width: 40px; height: 40px; display: grid; place-items: center; border-radius: 5px;
+  border: 1px solid var(--slot-rarity, rgba(201, 164, 92, .45)); background: rgba(10, 8, 20, .55);
+}
+.world-icon img { max-width: 34px; max-height: 34px; }
+.world-slot, .world-num { font: 700 13px/1 var(--font-digits); color: var(--color-text-dim); }
+.world-num { color: var(--color-text); }
+.world-edit { min-width: 0; }
+.world-link {
+  padding: 0; border: 0; background: none; color: var(--color-gold-bright); font: 14px var(--font-text); text-align: left; cursor: pointer;
+}
+.world-link:hover { text-decoration: underline; }
+
+/* Сундук — сетка как у инвентаря (те же ячейки и ряды), ячеек ровно по вместимости сундука */
+.world-chest-grid { flex: 1; min-height: 0; overflow-y: auto; container-type: size; display: flex; flex-direction: column; gap: 10px; }
+/* Ячейки сундука на 50% крупнее инвентаря (56 -> 84); в узком окне — мельче, но не меньше 9 в ряд */
+.world-chest-grid .inv { width: 100%; --slot-size: clamp(42px, calc((100cqi - 60px) / 9), 84px); }
+/* Заголовок сундука: по центру, крупнее; счётчик ячеек — справа у края */
+.world-chest-grid .kit-heading { position: relative; justify-content: center; margin-bottom: 18px; font-size: 21px; letter-spacing: .12em; }
+.world-chest-grid .kit-heading::before, .world-chest-grid .kit-heading::after {
+  content: ''; flex: 1 1 24px; min-width: 16px; height: var(--orn-h); background: var(--orn-rail); opacity: .9;
+}
+.world-chest-grid .kit-heading::before { -webkit-mask: linear-gradient(90deg, transparent, #000 65%); mask: linear-gradient(90deg, transparent, #000 65%); }
+.world-chest-grid .kit-heading::after { -webkit-mask: linear-gradient(90deg, #000 35%, transparent); mask: linear-gradient(90deg, #000 35%, transparent); }
+.world-chest-grid .kit-heading__text { flex: 0 1 auto; }
+.world-chest-grid .kit-heading__aside { position: absolute; right: 0; top: 100%; margin-top: 2px; font-size: 12px; }
+.world-chest.is-changed .world-chest__count { color: var(--color-gold-bright); }
+
+/* Улучшить сундук: золотая ячейка «+» после последней ячейки */
+.world-upgrade {
+  display: grid; place-items: center; width: var(--slot-size); height: var(--slot-size); padding: 0; border-radius: 6px;
+  border: 1px solid var(--color-gold-bright); background: radial-gradient(circle at 50% 40%, rgba(236, 208, 143, .28), rgba(120, 88, 32, .22) 70%);
+  box-shadow: inset 0 0 10px rgba(236, 208, 143, .25); color: var(--color-gold-bright); font: 700 calc(var(--slot-size) * .5)/1 var(--font-digits); cursor: pointer;
+}
+.world-upgrade:hover, .world-upgrade:focus-visible { outline: none; background: radial-gradient(circle at 50% 40%, rgba(236, 208, 143, .45), rgba(160, 120, 48, .3) 70%); box-shadow: 0 0 10px rgba(236, 208, 143, .45); }
+/* поле поиска: подсказка поверх поля бегущей строкой (у placeholder её не сделать) */
+.world-search { position: relative; display: block; }
+.world-search__hint { position: absolute; left: 13px; right: 32px; top: 50%; transform: translateY(-50%); pointer-events: none; color: var(--color-text-dim); font: 15px var(--font-text); }
+/* «Зачаровать»: полоса-разделитель под сеткой, кнопка по центру, крупная */
+.world-enchant { display: flex; align-items: center; gap: 16px; margin-top: 22px; }
+.world-enchant::before, .world-enchant::after { content: ''; flex: 1 1 0; height: var(--orn-h); background: var(--orn-rail); opacity: .9; }
+.world-enchant::before { -webkit-mask: linear-gradient(90deg, transparent, #000 65%); mask: linear-gradient(90deg, transparent, #000 65%); }
+.world-enchant::after { -webkit-mask: linear-gradient(90deg, #000 35%, transparent); mask: linear-gradient(90deg, #000 35%, transparent); }
+.world-enchant .kit-button { flex: none; min-width: 260px; height: 64px; padding: 0 36px; font-size: 22px; }

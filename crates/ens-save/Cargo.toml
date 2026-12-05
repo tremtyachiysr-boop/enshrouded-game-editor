@@ -1,0 +1,65 @@
+[package]
+name = "ens-save"
+version = "0.1.0"
+edition.workspace = true
+license.workspace = true
+
+[features]
+default = ["native-zstd"]
+# Сжатие через libzstd (программа, консоль).
+native-zstd = ["dep:zstd"]
+# Сжатие на чистом Rust (сборка под WASM).
+pure-zstd = ["dep:ruzstd"]
+# Описание модели для TypeScript (src/core/save/model.gen.ts): cargo test -p ens-save --features ts --test ts_export
+ts = ["dep:ts-rs"]
+# Файлы на диске: открыть, записать модель с проверками, бэкапы (программа, консоль).
+io = ["native-zstd", "dep:sha2", "dep:chrono", "dep:dirs"]
+
+[dependencies]
+serde.workspace = true
+serde_json.workspace = true
+thiserror.workspace = true
+xxhash-rust = { version = "0.8", default-features = false, features = ["xxh3"] }
+zstd = { workspace = true, optional = true }
+ruzstd = { version = "0.8", default-features = false, features = ["std"], optional = true }
+sha2 = { workspace = true, optional = true }
+chrono = { version = "0.4", optional = true }
+dirs = { version = "5", optional = true }
+ts-rs = { version = "11", default-features = false, features = ["serde-compat"], optional = true }
+
+[dev-dependencies]
+# Тесты проверяют оба кодека.
+ens-save = { path = ".", features = ["pure-zstd"] }
+tempfile = "3"
+
+[[example]]
+name = "roundtrip"
+required-features = ["native-zstd"]
+
+[[test]]
+name = "format"
+required-features = ["native-zstd"]
+
+[[test]]
+name = "samples"
+required-features = ["native-zstd"]
+
+[[test]]
+name = "guards"
+required-features = ["native-zstd"]
+
+[[test]]
+name = "io"
+required-features = ["io"]
+
+[[test]]
+name = "patch"
+required-features = ["io"]
+
+[[test]]
+name = "ts_export"
+required-features = ["ts"]
+
+[[test]]
+name = "world"
+required-features = ["io"]

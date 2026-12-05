@@ -1,0 +1,369 @@
+import { useCallback, useEffect, useMemo, useReducer, useRef, useState, type Dispatch } from 'react';
+import { loadCatalog, type Catalog } from '../core/data/catalog';
+import { characterDocument, CHARACTER_PAYLOADS, saveCharacter, type CharacterDocument } from '../core/save/document';
+import { saveWorld, worldDocument, worldPathFor, WORLD_PAYLOADS, type WorldDocument } from '../core/save/world';
+import { loadLang, saveLang, t, type Lang } from '../i18n';
+import { errorText } from '../i18n/errors';
+import type { Platform, SaveSlot } from '../platform/types';
+import { initialState, reducer, canSave, snapshotOf, type Action, type EditorState } from './state/document-store';
+import { CharacterTab } from './character/CharacterTab';
+import { StatsTab, statLabel } from './stats/StatsTab';
+import { RecipesTab } from './recipes/RecipesTab';
+import { WorldTab, chestSaveLines, type ChestReport } from './world/WorldTab';
+import { tauriWorldApi } from './world/world-api';
+import { worldText } from './world/world-text';
+import { worldDirty } from './shell/save-diff';
+import { ConfirmDialog, Tabs } from './kit';
+import { AboutDialog } from './shell/AboutDialog';
+import { BackupsDialog } from './shell/BackupsDialog';
+import { closeWindowNow, installCloseGuard } from './shell/close-guard';
+import { GameGate } from './shell/GameGate';
+import { Header, type AppMode } from './shell/Header';
+import { HomePage, loadHomeAtStart, saveHomeAtStart } from './shell/HomePage';
+import { SaveBlock } from './shell/SaveBlock';
+import { TrainerPage } from './trainer/TrainerPage';
+import { MapPage } from './map/MapPage';
+import { SaveDialog } from './shell/SaveDialog';
+import { StatusBar, type StatusMessage, type TrainerState } from './shell/StatusBar';
+import { buildMatches } from './shell/game-build';
+import { VersionWarning } from './shell/VersionWarning';
+import './fonts.css';
+import './theme.css';
+import './shell/shell.css';
+import './shell/home.css';
+
+const msgOf = (e: unknown) => (e instanceof Error ? e.message : String(e));
+/** Мир того же слота (worldN.ksd рядом с characterN.ksd): нет файла или не читается — null (рецепты пишутся только в персонажа). */
+async function readWorld(platform: Platform, characterPath: string): Promise<WorldDocument | null> {
+  const path = worldPathFor(characterPath);
+  if (!path) return null;
+  try {
+    return worldDocument(path, await platform.openSave(path, { payloads: WORLD_PAYLOADS }));
+  } catch {
+    return null;
+  }
+}
+
+const isTextTarget = (el: EventTarget | null) => {
+  const n = el as HTMLElement | null;
+  return !!n && (n.isContentEditable || ['INPUT', 'TEXTAREA', 'SELECT'].includes(n.tagName));
+};
+
+export function App({ platform }: { platform: Platform }) {
+  const [lang, setLang] = useState<Lang>(loadLang);
+  const cat = useMemo(() => loadCatalog(), []);
+  const [state, dispatch] = useReducer((s: EditorState, a: Action) => reducer(s, a, cat), initialState);
+  const switchLang = (l: Lang) => { setLang(l); saveLang(l); };
+
+  // Игра запущена и сейв не открыт — экран «Закройте Enshrouded»; сейв открыт — только блокируем «Сохранить»
+  return (
+    // Программа открывается и при запущенной игре (трейнер и «Онлайн» для этого и нужны): сейв только
+    // читается, а «Сохранить» заблокировано, пока игра запущена (onRunning → gameRunning в хранилище).
+    <>
+    <GameGate platform={platform} lang={lang} docOpen onRunning={(value) => dispatch({ type: 'gameRunning', value })}>
+      <Shell platform={platform} cat={cat} lang={lang} onLang={switchLang} state={state} dispatch={dispatch} />
+    </GameGate>
+    </>
+  );
+}
+
+function Shell({ platform, cat, lang, onLang, state, dispatch }: {
+  platform: Platform; cat: Catalog; lang: Lang; onLang: (l: Lang) => void; state: EditorState; dispatch: Dispatch<Action>;
+}) {
+  const [error, setError] = useState<string | null>(null);
+  const [status, setStatus] = useState<StatusMessage | null>(null);
+  const [busy, setBusy] = useState(false);
+  const [saveOpen, setSaveOpen] = useState(false);
+  const [backupsOpen, setBackupsOpen] = useState(false);
+  const [aboutOpen, setAboutOpen] = useState(false);
+  const [pendingSlot, setPendingSlot] = useState<SaveSlot | null>(null);
+  const [closeAsk, setCloseAsk] = useState(false);
+  // Активная вкладка живёт здесь, чтобы переключение не сбрасывало состояние
+  const [tab, setTab] = useState<'character' | 'stats' | 'recipes' | 'world'>('character');
+  // Режим под шапкой: редактор сейва или трейнер (шапка с переключателем статична)
+  // Игра запущена — сразу «Трейнер», редактор сейвов неактивен; не запущена — наоборот (решения пользователя 29.11).
+  // При запуске — приветствие «Что умеет» (пока не отмечено «Больше не показывать»); режим выбирается в шапке.
+  const [homeHide, setHomeHide] = useState(() => !loadHomeAtStart());
+  const [mode, setMode] = useState<AppMode>(() => loadHomeAtStart() ? 'home' : state.gameRunning ? 'trainer' : 'editor');
+  const [trainerState, setTrainerState] = useState<TrainerState | null>(null);
+  useEffect(() => {
+    setMode((m) => (state.gameRunning ? (m === 'editor' ? 'trainer' : m) : (m === 'trainer' ? 'editor' : m)));
+  }, [state.gameRunning]);
+  // карта монтируется при первом заходе и дальше не размонтируется (масштаб и сдвиг сохраняются)
+  const [mapSeen, setMapSeen] = useState(false);
+  const [trainerSeen, setTrainerSeen] = useState(false);
+  useEffect(() => { if (mode === 'trainer') setTrainerSeen(true); }, [mode]);
+  useEffect(() => { if (mode === 'map') setMapSeen(true); }, [mode]);
+  // Сборка установленной игры (манифест Steam) — для сверки с версией данных редактора в строке состояния
+  const [installedBuild, setInstalledBuild] = useState<number | null>(null);
+  // Другая версия игры — одно предупреждение за запуск программы.
+  const [versionSeen, setVersionSeen] = useState(false);
+  useEffect(() => {
+    let off = false;
+    platform.gameBuild().then((b) => { if (!off) setInstalledBuild(b); }, () => {});
+    return () => { off = true; };
+  }, [platform]);
+  const stateRef = useRef(state);
+  stateRef.current = state;
+  // Несохранённые правки вкладки «Сундуки»: пишет общая «Сохранить» вместе с персонажем
+  const [chestEdits, setChestEdits] = useState<ChestReport | null>(null);
+  const chestRef = useRef(chestEdits);
+  chestRef.current = chestEdits;
+  const [worldSeen, setWorldSeen] = useState(false);
+  useEffect(() => { if (tab === 'world') setWorldSeen(true); }, [tab]);
+  // Меняется при открытии слота и после записи: вкладка «Сундуки» перечитывает мир и сбрасывает правки
+  const [worldEpoch, setWorldEpoch] = useState(0);
+  const chestDirty = (r: ChestReport | null) => !!r && r.edits.length > 0;
+  const anyDirty = state.dirty || chestDirty(chestEdits);
+
+  // Отпечаток файла (SHA-256 при открытии) хранится в самом документе: запись отказывает, если игра успела сохранить слот.
+  const readSlot = useCallback(async (slot: SaveSlot) => {
+    const doc: CharacterDocument = characterDocument(slot.path, await platform.openSave(slot.path, { payloads: CHARACTER_PAYLOADS }), cat);
+    doc.world = await readWorld(platform, slot.path);
+    return { doc, slot: { ...slot, name: doc.name, level: doc.character.level } };
+  }, [platform, cat]);
+
+  const openSlot = useCallback(async (slot: SaveSlot) => {
+    try {
+      dispatch({ type: 'loaded', ...(await readSlot(slot)) });
+      setWorldEpoch((n) => n + 1);
+      setError(null);
+      setStatus(null);
+    } catch (e) {
+      if (stateRef.current.doc) setStatus({ kind: 'error', text: errorText(e, lang, 'open') });
+      else setError(msgOf(e));
+    }
+  }, [readSlot, dispatch, lang]);
+
+  // Первый сейв открывается сам (и снова — после «Закройте Enshrouded», если сейв не был открыт)
+  useEffect(() => {
+    if (state.doc) return;
+    let off = false;
+    (async () => {
+      try {
+        // открываем первый сейв, который прошёл проверку (читается); нечитаемые не выдаём за персонажа
+        const slot = (await platform.listSaves()).find((s) => !s.problem);
+        if (!slot) {
+          const running = await platform.gameRunning().catch(() => false);
+          if (!off) setError(running ? 'game-running' : 'no-saves');
+          return;
+        }
+        const r = await readSlot(slot);
+        if (!off) { dispatch({ type: 'loaded', ...r }); setError(null); }
+      } catch (e) {
+        if (!off) setError(msgOf(e));
+      }
+    })();
+    return () => { off = true; };
+  // state.gameRunning: программа открыта при запущенной игре — после её закрытия пробуем снова (Shell не перемонтируется)
+  }, [platform, readSlot, dispatch, state.gameRunning]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  // Игру закрыли при открытом сейве: игра могла его сохранить. Без правок — перечитываем слот,
+  // с правками — предупреждаем (запись всё равно откажет: отпечаток файла не совпадёт).
+  const prevRunning = useRef(state.gameRunning);
+  useEffect(() => {
+    const was = prevRunning.current;
+    prevRunning.current = state.gameRunning;
+    if (!was || state.gameRunning) return;
+    const s = stateRef.current;
+    if (!s.doc || !s.slot || busyRef.current) return;
+    if (!s.dirty && !chestDirty(chestRef.current)) void openSlot(s.slot);
+    else setStatus({ kind: 'error', text: t('save.staleAfterGame', lang) });
+  }, [state.gameRunning]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  // Выход с несохранёнными правками
+  useEffect(() => installCloseGuard(() => stateRef.current.dirty || chestDirty(chestRef.current), () => setCloseAsk(true)), []);
+
+  // Ctrl+Z / Ctrl+Y (Ctrl+Shift+Z), кроме текстовых полей и открытых окон
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if (!(e.ctrlKey || e.metaKey) || e.altKey || isTextTarget(e.target) || document.querySelector('[role="dialog"]')) return;
+      const k = e.code === 'KeyZ' || e.key.toLowerCase() === 'z' ? 'z' : e.code === 'KeyY' || e.key.toLowerCase() === 'y' ? 'y' : null;
+      if (!k) return;
+      e.preventDefault();
+      dispatch({ type: k === 'y' || e.shiftKey ? 'redo' : 'undo' });
+    };
+    document.addEventListener('keydown', onKey);
+    return () => document.removeEventListener('keydown', onKey);
+  }, [dispatch]);
+
+  // Подтверждение записи висит недолго
+  useEffect(() => {
+    if (status?.kind !== 'ok') return;
+    const id = setTimeout(() => setStatus(null), 10000);
+    return () => clearTimeout(id);
+  }, [status]);
+
+  const busyRef = useRef(false);
+  busyRef.current = busy;
+
+  const requestOpen = (slot: SaveSlot) => {
+    if (busyRef.current) return; // во время записи слот не меняем
+    if (anyDirty) setPendingSlot(slot);
+    else void openSlot(slot);
+  };
+
+  const doSave = async () => {
+    setSaveOpen(false);
+    if (busyRef.current) return;
+    // Пока было открыто окно подтверждения, могла запуститься игра или измениться правка — проверяем заново
+    const now = stateRef.current;
+    const chests = chestDirty(chestRef.current) ? chestRef.current : null;
+    // проверка — по всем правкам вкладки (и недопустимому имени без других правок)
+    const check = saveCheck(now, chestRef.current);
+    if (!check.ok) {
+      if (check.reason) setStatus({ kind: 'error', text: t('status.saveError', lang, { msg: t(check.reason, lang) }) });
+      return;
+    }
+    const { doc, slot } = now;
+    if (!doc || !slot) return;
+    busyRef.current = true;
+    setBusy(true);
+    try {
+      // обе модели собираем до записи: если мир не собирается, не пишем ни один файл
+      const knowledge = doc.world && now.baseline && worldDirty(now.baseline, snapshotOf(doc)) ? doc.world : null;
+      const worldModel = knowledge ? saveWorld(knowledge) : null;
+      const model = saveCharacter(doc, cat);
+      // отпечатки и сверку с диском делает платформа; мир меняли (рецепты мира, сундуки, имя) — персонаж и мир одной записью
+      const charWrite = { path: doc.path, expectSha: doc.sha256, model };
+      const world = (knowledge || chests) ? doc.world : null;
+      // сундуки считаны с другого файла мира, чем документ, — запись откажет сама (отпечаток), но лучше сразу
+      if (world && chests && (chests.path !== world.path || chests.sha !== world.sha256)) throw new Error('changed');
+      const pair = world
+        ? await (platform.world ?? tauriWorldApi).writeSlot(charWrite, { path: world.path, expectSha: world.sha256, model: worldModel, edits: chests?.edits ?? [] })
+        : null;
+      const single = pair ? null : await platform.writeSave(doc.path, doc.sha256, model);
+      const backup = pair ? pair.backup : single!.backup;
+      const worldBackup = pair && pair.worldBackup ? pair.worldBackup : null;
+      // записанные модели и отпечатки становятся исходными для следующей записи
+      dispatch({
+        type: 'saved', from: doc,
+        result: {
+          model: pair ? pair.model : single!.model, sha256: pair ? pair.sha256 : single!.sha256,
+          world: world && pair ? { model: pair.worldModel, sha256: pair.worldSha256 } : undefined,
+        },
+      });
+      if (chests) setWorldEpoch((n) => n + 1);
+      setStatus({ kind: 'ok', text: !backup && worldBackup === null ? t('status.savedNoChange', lang)
+        : !backup && worldBackup !== null ? t('status.savedWorldOnly', lang, { world: worldBackup })
+        : worldBackup !== null
+          ? t('status.savedWorld', lang, { path: backup, world: worldBackup })
+          : t('status.saved', lang, { path: backup }) });
+    } catch (e) {
+      setStatus({ kind: 'error', text: errorText(e, lang, 'save') });
+    } finally {
+      busyRef.current = false;
+      setBusy(false);
+    }
+  };
+
+  // Общая проверка «Сохранить»: правки сундуков тоже считаются правками; недопустимое имя мира — запись закрыта
+  function saveCheck(st: EditorState, chests: ChestReport | null) {
+    if (chests?.badName) return { ok: false, reason: 'save.reason.worldName' as const };
+    return canSave({ ...st, dirty: st.dirty || chestDirty(chests) }, cat);
+  }
+  const cs = saveCheck(state, chestEdits);
+  const doc = state.doc;
+  return (
+    <div className="app">
+      <Header
+        lang={lang} mode={mode} onMode={setMode} canSave={cs.ok} reason={cs.reason} busy={busy}
+        hasDoc={!!doc} hasSlot={!!state.slot} onSave={() => setSaveOpen(true)} onBackups={() => setBackupsOpen(true)}
+        editorLocked={state.gameRunning}
+      />
+      {mode === 'editor' && (
+        <div className="app-tabs">
+          <Tabs
+            tabs={[
+              { id: 'character', label: t('tab.character', lang) },
+              { id: 'stats', label: statLabel(cat, 'attributeMenuHeader', lang) },
+              { id: 'recipes', label: t('tab.recipes', lang) },
+              { id: 'world', label: worldText(lang).tab },
+            ]}
+            active={tab} onChange={(id) => setTab(id as 'character' | 'stats' | 'recipes' | 'world')}
+          />
+        </div>
+      )}
+      <main className="app-main">
+        {mode === 'home' && (
+          <HomePage lang={lang} hide={homeHide} onHide={(v) => { setHomeHide(v); saveHomeAtStart(!v); }} />
+        )}
+        {/* трейнер не размонтируется при смене режима: иначе связь с игрой рвётся и включённое снимается */}
+        {trainerSeen && (
+          <div className="app-mode-page" hidden={mode !== 'trainer'}>
+            <TrainerPage platform={platform} cat={cat} lang={lang} onState={setTrainerState} />
+          </div>
+        )}
+        {mapSeen && (
+          <div className="app-mode-page" hidden={mode !== 'map'}>
+            <MapPage platform={platform} state={state} lang={lang} active={mode === 'map'}
+              top={<SaveBlock platform={platform} state={state} lang={lang} busy={busy} noSaves={error === 'no-saves'} onPick={requestOpen} />} />
+          </div>
+        )}
+        {/* редактор не размонтируется при переключении режима: дерево сохраняет масштаб и сдвиг */}
+        <div className="app-mode-page" hidden={mode !== 'editor'}>
+          {!doc && <div className="app-save-only"><SaveBlock platform={platform} state={state} lang={lang} busy={busy} noSaves={error === 'no-saves'} onPick={requestOpen} /></div>}
+          {!doc && error && error !== 'no-saves' && (
+            <p className="app-banner" role="alert">
+              {error === 'game-running' ? t('slot.gameRunning', lang) : errorText(error, lang, 'open')}
+            </p>
+          )}
+          {!doc && !error && <p>{t('app.loading', lang)}</p>}
+          {doc?.readOnly && <p className="app-banner" role="alert">{t('app.readOnly', lang, { msg: doc.readOnly })}</p>}
+          {/* «Персонаж» не размонтируется при переключении: дерево сохраняет масштаб и сдвиг */}
+          {doc && (
+            <div className="app-tab-page" hidden={tab !== 'character'}>
+              <CharacterTab state={state} dispatch={dispatch} cat={cat} lang={lang} loadouts={platform.loadouts}
+                top={<SaveBlock platform={platform} state={state} lang={lang} busy={busy} noSaves={error === 'no-saves'} onPick={requestOpen} />} />
+            </div>
+          )}
+          {doc && tab === 'stats' && <StatsTab state={state} cat={cat} lang={lang} />}
+          {doc && tab === 'recipes' && <RecipesTab state={state} dispatch={dispatch} cat={cat} lang={lang} worldPath={state.slot ? worldPathFor(state.slot.path) : null} />}
+          {doc && worldSeen && (
+            <div className="app-tab-page" hidden={tab !== 'world'}>
+              <WorldTab worldPath={doc.world?.path ?? null} cat={cat} lang={lang} busy={busy}
+                reloadKey={`${worldEpoch}:${doc.world?.path ?? ''}:${doc.world?.sha256 ?? ''}`} onEdits={setChestEdits}
+                blocked={!cs.ok && cs.reason && cs.reason !== 'save.reason.noChanges' ? t(cs.reason, lang) : null}
+                level={doc.character.level} api={platform.world} />
+            </div>
+          )}
+        </div>
+      </main>
+      <StatusBar lang={lang} onLang={onLang} message={status} onDismiss={() => setStatus(null)}
+        onAbout={() => setAboutOpen(true)} trainer={trainerState} />
+      <AboutDialog open={aboutOpen} onClose={() => setAboutOpen(false)} platform={platform} lang={lang} installedBuild={installedBuild} />
+      <VersionWarning open={!versionSeen && buildMatches(installedBuild) === false} onClose={() => setVersionSeen(true)} lang={lang} />
+
+      <SaveDialog open={saveOpen} state={state} cat={cat} lang={lang} extra={chestDirty(chestEdits) ? chestSaveLines(chestEdits!, lang) : []} onConfirm={() => void doSave()} onCancel={() => setSaveOpen(false)} />
+      {state.slot && (
+        <BackupsDialog
+          open={backupsOpen} platform={platform} slot={state.slot} lang={lang} gameRunning={state.gameRunning} dirty={anyDirty}
+          onClose={() => setBackupsOpen(false)}
+          onRestored={() => { setBackupsOpen(false); if (state.slot) void openSlot(state.slot); }}
+        />
+      )}
+      <ConfirmDialog
+        open={!!pendingSlot}
+        title={t('unsaved.title', lang)}
+        items={[t('unsaved.item', lang)]}
+        confirmLabel={t('unsaved.discard', lang)}
+        cancelLabel={t('unsaved.cancel', lang)}
+        danger
+        lang={lang}
+        onCancel={() => setPendingSlot(null)}
+        onConfirm={() => { const s = pendingSlot; setPendingSlot(null); if (s) void openSlot(s); }}
+      />
+      <ConfirmDialog
+        open={closeAsk}
+        title={t('unsaved.close.title', lang)}
+        items={[t('unsaved.close.item', lang, { name: state.doc?.name ?? '' })]}
+        confirmLabel={t('unsaved.close.confirm', lang)}
+        cancelLabel={t('unsaved.cancel', lang)}
+        danger
+        lang={lang}
+        onCancel={() => setCloseAsk(false)}
+        onConfirm={() => { setCloseAsk(false); void closeWindowNow(); }}
+      />
+    </div>
+  );
+}

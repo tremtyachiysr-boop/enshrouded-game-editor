@@ -1,0 +1,44 @@
+:root {
+  --color-gold: #c9a45c;
+  --color-gold-bright: #ecd08f;
+  --color-gold-dim: #8a7344;
+  --color-panel: #1b1730;
+  --color-panel-raised: #2a2442;
+  --color-panel-deep: #120f22;
+  --color-bg: #0c0a17;
+  --color-text: #e8e1d2;
+  --color-text-dim: #a199b3;
+  --color-danger: #d4574a;
+  --color-ok: #7fb069;
+  --font-text: 'Noto Serif', Georgia, serif;
+  --font-logo: 'Harmonique', 'Noto Serif', serif;
+  /* Цифры крупно (уровень, количество): Harmonique из игры, кириллицы в нём нет — только числа и латиница */
+  --font-digits: 'Harmonique', 'Noto Serif', serif;
+  --ease-out: cubic-bezier(.2, .7, .2, 1);
+  --shadow-soft: 0 6px 18px rgba(0, 0, 0, .45);
+  --line-gold: rgba(201, 164, 92, .25);
+}
+* { box-sizing: border-box; }
+html, body, #root { height: 100%; margin: 0; }
+body {
+  color: var(--color-text); font-family: var(--font-text); font-size: 15px;
+  /* Ночное небо Пелены: тёмный центр, узор панелей игры едва заметен */
+  background:
+    radial-gradient(ellipse 90% 70% at 50% 35%, rgba(58, 42, 96, .35), transparent 70%),
+    radial-gradient(ellipse at 50% 120%, rgba(201, 164, 92, .08), transparent 60%),
+    var(--color-bg);
+}
+button { font-family: inherit; color: inherit; }
+:root {
+  --rarity-common: #9d9aa8;
+  --rarity-uncommon: #5fae5a;
+  --rarity-rare: #4a8fd8;
+  --rarity-epic: #a561d6;
+  --rarity-legendary: #e0a23a;
+}
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after { animation: none !important; transition: none !important; }
+}
+
+/* Без прямоугольной обводки фокуса у кнопок, полей и вкладок (решение пользователя 02.12). */
+*:focus, *:focus-visible { outline: none !important; }

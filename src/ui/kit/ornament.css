@@ -1,0 +1,11 @@
+/* Свои орнаменты-линии вместо растянутых текстур игры (separator_line_horizontal, basic_widget_header, tab_highlight):
+   линия — CSS-градиент (чёткий на любой длине), знак у конца — маленький SVG фиксированного размера.
+   Выбран вариант B (пользователь 02.12): кольцо с точкой, как уголки рамок block-frame.svg, линия с лёгким ореолом.
+   Потребители: высота элемента var(--orn-h); фон «var(--orn-cap) <где> / var(--orn-cap-size) no-repeat, var(--orn-rail)»,
+   затухание к краям — маской. */
+:root {
+  --orn-h: 11px;
+  --orn-cap-size: 11px;
+  --orn-cap: url('./orn-ring.svg');
+  --orn-rail: linear-gradient(transparent 4px, rgba(201, 164, 92, .22) 4px 5px, #e3c47f 5px 6px, rgba(201, 164, 92, .22) 6px 7px, transparent 7px);
+}

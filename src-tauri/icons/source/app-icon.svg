@@ -1,0 +1,10 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1024" height="1024" viewBox="0 0 160 160">
+  <!-- Иконка программы: шестигранник с ползунками настройки, вокруг — прозрачно. Исходник для `npx tauri icon`. -->
+  <polygon points="80,8 142,44 142,116 80,152 18,116 18,44" fill="#1f2a3a" stroke="#7cc8da" stroke-width="8" stroke-linejoin="round"/>
+  <line x1="48" y1="56" x2="112" y2="56" stroke="#e8eef5" stroke-width="6" stroke-linecap="round"/>
+  <line x1="48" y1="80" x2="112" y2="80" stroke="#e8eef5" stroke-width="6" stroke-linecap="round"/>
+  <line x1="48" y1="104" x2="112" y2="104" stroke="#e8eef5" stroke-width="6" stroke-linecap="round"/>
+  <circle cx="94" cy="56" r="10" fill="#f2b84b"/>
+  <circle cx="62" cy="80" r="10" fill="#f2b84b"/>
+  <circle cx="86" cy="104" r="10" fill="#f2b84b"/>
+</svg>

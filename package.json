@@ -1,0 +1,39 @@
+{
+  "name": "enshrouded-save-editor",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "vite",
+    "build": "vite build",
+    "test": "vitest run",
+    "build:data": "tsx scripts/build-data.ts",
+    "build:assets": "tsx scripts/build-assets.ts",
+    "build:icons": "tsx scripts/build-item-icons.ts",
+    "tauri": "tauri",
+    "dist": "node scripts/dist.mjs",
+    "patch": "cargo run --release -p ens-cli -- patch",
+    "dist:test": "node scripts/dist.mjs --test",
+    "build:wasm": "cargo build -p ens-save-wasm --target wasm32-unknown-unknown --release && wasm-bindgen --target web --out-dir src/core/save/wasm src-tauri/target/wasm32-unknown-unknown/release/ens_save_wasm.wasm"
+  },
+  "dependencies": {
+    "@tauri-apps/api": "~2.12.0",
+    "@tauri-apps/plugin-dialog": "^2.8.4",
+    "react": "18.3.1",
+    "react-dom": "18.3.1"
+  },
+  "devDependencies": {
+    "@tauri-apps/cli": "^2.13.0",
+    "@testing-library/dom": "10.4.2",
+    "@testing-library/react": "16.3.3",
+    "@types/node": "^24",
+    "@types/react": "18.3.32",
+    "@types/react-dom": "18.3.7",
+    "@vitejs/plugin-react": "5.2.0",
+    "jsdom": "31.0.1",
+    "tsx": "^4",
+    "typescript": "^5",
+    "vite": "7.3.8",
+    "vitest": "^3"
+  }
+}

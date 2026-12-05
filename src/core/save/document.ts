@@ -1,0 +1,92 @@
+// Документ сейва персонажа: модель файла из ядра, представление для интерфейса (персонаж, знания) и правила
+// бюджета при сборке. Это API для интерфейса и тестов.
+import type { Catalog } from '../data/catalog';
+import type { OpenedSave } from '../../platform/types';
+import { earnedPoints, validateTree } from '../rules/skill-budget';
+import {
+  characterFromModel, characterToModel, unknownItemsUnchanged, type CharacterData,
+} from './character-view';
+import { knowledgeFromModel, knowledgeToModel, type KnowledgeBlock } from './knowledge-view';
+import { fogFromPayload } from './map-save';
+import { bodyOf, opaqueReason, stripKind, withBody, blockOf } from './model-access';
+import type { SaveModel } from './model.gen';
+import type { WorldDocument } from './world';
+
+export type CharacterDocument = {
+  /** Путь файла и отпечаток SHA-256 на момент открытия (запись сверяет файл с отпечатком). */
+  path: string;
+  sha256: string;
+  /** Модель файла как открыта: правки применяются поверх неё при сборке. */
+  model: SaveModel;
+  character: CharacterData;
+  knowledge: KnowledgeBlock;
+  name: string;
+  /** Причина, по которой документ только для чтения (ядро не разобрало блок); null — можно сохранять. */
+  readOnly: string | null;
+  /** Мир того же слота (worldN.ksd): знания мира для «Все рецепты»; null — файл мира не найден/не открыт. */
+  world?: WorldDocument | null;
+  /** Туман войны (блок fogofwar без заголовка): 1280×1280 байт, строка 0 = север, 0 закрыто / 255 открыто; только чтение. null — блока нет или формат другой. */
+  fog: Uint8Array | null;
+};
+
+/** Тела блоков, которые нужно запросить при открытии персонажа (остальное берётся из модели). */
+export const CHARACTER_PAYLOADS = ['fogofwar'];
+
+// Потолок уровня игрока: playerLevelCap в BalancingTable выгрузки build26430625.
+export const MAX_PLAYER_LEVEL = 50;
+
+export function characterDocument(path: string, opened: OpenedSave, cat: Catalog): CharacterDocument {
+  const model = opened.model;
+  if (!model) throw new Error('unreadable|no model');
+  const chBody = bodyOf(model, 'player_character', 'character');
+  const knBody = bodyOf(model, 'player_knowledge', 'knowledge');
+  const data = bodyOf(model, 'character_data', 'characterData');
+
+  let readOnly: string | null = null;
+  if (!blockOf(model, 'player_character')) throw new Error('unreadable|no player_character');
+  if (!blockOf(model, 'player_knowledge')) throw new Error('unreadable|no player_knowledge');
+  if (!chBody) readOnly = opaqueReason(opened, 'player_character');
+  else if (!knBody) readOnly = opaqueReason(opened, 'player_knowledge');
+
+  let character: CharacterData = { level: 1, xp: 0, skills: [], equipment: [], main: [], extra: [], _equipDoll: false };
+  if (chBody) {
+    const view = characterFromModel(stripKind(chBody), cat);
+    character = view.character;
+    if (view.unreadable && !readOnly) readOnly = 'player_character: unreadable items';
+  }
+  return {
+    path,
+    sha256: opened.sha256,
+    model,
+    character,
+    knowledge: knBody ? knowledgeFromModel(stripKind(knBody)) : { version: 0, entries: [] },
+    name: data?.name ?? '?',
+    readOnly,
+    fog: fogFromPayload(opened.payloads.fogofwar),
+  };
+}
+
+/**
+ * Собирает новую модель файла. Перед сборкой проверяет уровень, дерево навыков и неизменность неизвестных предметов.
+ * Байты получает платформа (`writeSave`) или `buildBytes` по исходному файлу.
+ */
+export function saveCharacter(doc: CharacterDocument, cat: Catalog): SaveModel {
+  if (doc.readOnly) throw new Error(`doc-read-only|${doc.readOnly}`);
+  const { character, knowledge } = doc;
+  if (!Number.isInteger(character.level) || character.level < 1 || character.level > MAX_PLAYER_LEVEL) {
+    throw new Error(`level-range|1..${MAX_PLAYER_LEVEL}: ${character.level}`);
+  }
+  const earned = earnedPoints(character.level, knowledge, cat).total;
+  const issues = validateTree(character.skills, earned, cat);
+  if (issues.length) throw new Error(`skill-tree-invalid|${JSON.stringify(issues)}`);
+
+  const chOrig = bodyOf(doc.model, 'player_character', 'character');
+  if (!chOrig) throw new Error('unreadable|player_character not parsed');
+  const origView = characterFromModel(stripKind(chOrig), cat).character;
+  if (!unknownItemsUnchanged(origView, character, (i) => cat.items.has(i))) {
+    throw new Error('items-locked');
+  }
+  const chNew = { kind: 'character' as const, ...characterToModel(character, stripKind(chOrig), cat) };
+  const knNew = { kind: 'knowledge' as const, ...knowledgeToModel(knowledge) };
+  return withBody(withBody(doc.model, 'player_character', chNew), 'player_knowledge', knNew);
+}

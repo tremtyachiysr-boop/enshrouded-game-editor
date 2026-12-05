@@ -1,0 +1,271 @@
+// Режим «Карта»: карта мира со всеми объектами, фильтры слева, прогресс из сейва (только чтение).
+// «Живая»: пока режим открыт, раз в несколько секунд проверяем дату сейва; игра пересохранилась —
+// перечитываем знания и туман войны, новые открытия на миг подсвечиваются.
+import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import { mapData, mapStates, fogShare, type MapSave, type PointState } from '../../core/rules/map';
+import { characterProgress, PROGRESS_PAYLOADS, worldProgress, WORLD_KNOWLEDGE_PAYLOADS } from '../../core/save/map-save';
+import { worldPathFor } from '../../core/save/world';
+import { t, type Lang, type MessageKey } from '../../i18n';
+import type { Platform } from '../../platform/types';
+import { liveStatusText } from './live-text';
+import { useAltars } from './use-altars';
+import { landingNear, type Landing } from './fast-travel';
+import { useLive } from './use-live';
+import type { EditorState } from '../state/document-store';
+import { Button, ContextMenu, Panel, Toggle } from '../kit';
+import { AltarIcon, MapCanvas } from './MapCanvas';
+import { iconUrl } from './map-assets';
+import { groupName } from './map-names';
+import './map.css';
+
+const POLL_MS = 4000;
+/** Своя группа фильтра для своих алтарей Пламени (их нет в данных карты: они из сейва мира). */
+const ALTARS_GROUP = 'own-altars';
+const FRESH_MS = 9000;
+const STORE_KEY = 'map.view';
+
+type Prefs = { off: string[]; regions: boolean; borders: boolean; hideDone: boolean; onlyFound: boolean; onlyMissing: boolean; fog: boolean };
+const DEFAULT_PREFS: Prefs = {
+  off: mapData.groups.filter((g) => !g.on).map((g) => g.id),
+  // туман войны по умолчанию включён; выбор пользователя запоминается (решение 03.12)
+  regions: true, borders: true, hideDone: false, onlyFound: false, onlyMissing: false, fog: true,
+};
+export function loadPrefs(): Prefs {
+  try {
+    const v = JSON.parse(localStorage.getItem(STORE_KEY) ?? 'null');
+    if (v && Array.isArray(v.off)) return { ...DEFAULT_PREFS, ...v };
+  } catch { /* нет хранилища — настройки по умолчанию */ }
+  return DEFAULT_PREFS;
+}
+
+
+type Live = { save: MapSave; modified: number | null; at: number };
+
+/** Причина отказа телепорта (код от трейнера) — простыми словами; неизвестная — общий текст. */
+export function tpText(code: string | null, lang: Lang): string | null {
+  if (!code) return null;
+  const key = `map.tp.${code}` as MessageKey;
+  if (/^tp-[a-z-]+$/.test(code) && key in TP_KEYS) return t(key, lang);
+  if (typeof console !== 'undefined') console.warn('teleport:', code);
+  return t('map.teleport.failed', lang);
+}
+const TP_KEYS = { 'map.tp.tp-version': 1, 'map.tp.tp-off-map': 1, 'map.tp.tp-dead': 1, 'map.tp.tp-retry': 1, 'map.tp.tp-unavailable': 1, 'map.tp.tp-not-armed': 1 };
+
+export function MapPage({ platform, state, lang, active, top }: {
+  platform: Platform; state: EditorState; lang: Lang; active: boolean; top: ReactNode;
+}) {
+  const doc = state.doc;
+  const slotPath = state.slot?.path ?? null;
+  const [live, setLive] = useState<Live | null>(null);
+  const [prefs, setPrefs] = useState<Prefs>(loadPrefs);
+  const [focusGroup, setFocusGroup] = useState<string | null>(null);
+  const [fresh, setFresh] = useState<Set<number>>(new Set());
+  // «Онлайн» не запоминается: игру начинаем читать только по щелчку в этом запуске программы
+  const [online, setOnline] = useState(false);
+  // Всё, что требует игры, само выключается без игры (решение 03.12): при включении игры нет — переключатель
+  // сразу гаснет; игру закрыли (процесса нет несколько проверок подряд) — выключаем по событию службы.
+  const [noGame, setNoGame] = useState(false);
+  const switchOnline = (v: boolean) => {
+    setNoGame(false);
+    if (!v) { setOnline(false); return; }
+    setOnline(true);
+    void Promise.resolve().then(() => platform.gameRunning()).catch(() => true).then((running) => { if (!running) { setOnline(false); setNoGame(true); } });
+  };
+  // Телепорт по карте идёт через трейнер: если он в сборке есть, «Онлайн» читает игру как страница «Трейнер».
+  const tp = platform.live.trainer?.teleport && platform.live.trainer.canTeleport ? platform.live.trainer : null;
+  const game = useLive(platform.live, online, { attributes: !!tp, onExit: () => { setOnline(false); setNoGame(true); } });
+  // Телепорт доступен: «Онлайн» на связи, игрок виден, запись трейнера включена, функция есть в этой версии игры.
+  const canTp = !!tp && game.status?.game === 'ready' && !!game.player && !!game.trainer?.armed
+    && !(game.trainer.unavailable ?? []).includes('teleport');
+  const [tpMenu, setTpMenu] = useState<{ x: number; y: number; to: Landing; ok: boolean } | null>(null);
+  const [tpError, setTpError] = useState<string | null>(null);
+  // Итог телепорта — в состоянии трейнера (счётчик растёт на каждом запросе): показываем неудачу,
+  // но не старую — только новый итог после открытия карты.
+  const tpSeen = useRef<number | null>(null);
+  const tpSeq = game.trainer?.tpSeq;
+  useEffect(() => {
+    if (tpSeq === undefined) return;
+    if (tpSeen.current !== null && tpSeq !== tpSeen.current) setTpError(tpText(game.trainer?.tpError ?? null, lang));
+    tpSeen.current = tpSeq;
+  }, [tpSeq]); // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => { if (!canTp) setTpMenu(null); }, [canTp]);
+  const altars = useAltars(platform, slotPath, online);
+  // щелчок рядом со шпилем или своим алтарём — точка приземления, как при быстром перемещении в игре
+  const openTpMenu = (wx: number, wz: number, x: number, y: number) => {
+    if (!tp?.canTeleport) return;
+    const to: Landing = landingNear(wx, wz, altars) ?? { x: wx, y: null, z: wz, kind: 'point' };
+    void tp.canTeleport(to.x, to.z, to.y ?? undefined).catch(() => false).then((ok) => setTpMenu({ x, y, to, ok }));
+  };
+  const teleport = (to: Landing) => {
+    setTpError(null);
+    void tp?.teleport?.(to.x, to.z, to.y ?? undefined).catch((e: unknown) => setTpError(tpText(e instanceof Error ? e.message : String(e), lang)));
+  };
+
+  useEffect(() => {
+    try { localStorage.setItem(STORE_KEY, JSON.stringify(prefs)); } catch { /* не страшно */ }
+  }, [prefs]);
+
+  // открытый в редакторе сейв — исходное состояние карты
+  useEffect(() => {
+    if (!doc) { setLive(null); return; }
+    setLive({ save: { player: doc.knowledge, world: doc.world?.knowledge ?? null, fog: doc.fog }, modified: state.slot?.modified ?? null, at: Date.now() });
+  }, [doc, state.slot?.modified]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  // слежение за файлом сейва, пока режим открыт
+  const liveRef = useRef(live);
+  liveRef.current = live;
+  useEffect(() => {
+    if (!active || !slotPath) return; // прогресс и туман из сейва обновляются всегда
+    let off = false, busy = false;
+    const tick = async () => {
+      if (busy) return;
+      busy = true;
+      try {
+        const slot = (await platform.listSaves()).find((s) => s.path === slotPath);
+        const prev = liveRef.current;
+        if (!slot || off || !prev || prev.modified === null || slot.modified <= prev.modified) return;
+        const ch = characterProgress(await platform.openSave(slotPath, { payloads: PROGRESS_PAYLOADS }));
+        const wp = worldPathFor(slotPath);
+        let world: MapSave['world'] = prev.save.world;
+        if (wp) { try { world = worldProgress(await platform.openSave(wp, { payloads: WORLD_KNOWLEDGE_PAYLOADS })); } catch { /* мир не прочитан — прежний */ } }
+        if (!off) setLive({ save: { player: ch.knowledge, world, fog: ch.fog }, modified: slot.modified, at: Date.now() });
+      } catch { /* игра пишет файл — попробуем в следующий раз */ } finally { busy = false; }
+    };
+    const id = setInterval(() => void tick(), POLL_MS);
+    return () => { off = true; clearInterval(id); };
+  }, [active, slotPath, platform]);
+
+  const { states, stats } = useMemo(() => mapStates(live?.save ?? null), [live]);
+
+  // новые открытия с прошлого чтения — подсветка
+  const prevStates = useRef<PointState[] | null>(null);
+  const prevSlot = useRef<string | null>(null);
+  useEffect(() => {
+    const prev = prevStates.current;
+    const sameSlot = prevSlot.current === slotPath;
+    prevStates.current = states;
+    prevSlot.current = slotPath;
+    if (!prev || !sameSlot || !live) return;
+    const rank = { hidden: 0, found: 1, done: 2 } as const;
+    const n = new Set<number>();
+    states.forEach((s, i) => { if (rank[s] > rank[prev[i]!]) n.add(i); });
+    if (!n.size) return;
+    setFresh(n);
+    const id = setTimeout(() => setFresh(new Set()), FRESH_MS);
+    return () => clearTimeout(id);
+  }, [states]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  const offSet = useMemo(() => new Set(prefs.off), [prefs.off]);
+  const toggleGroup = (id: string) => setPrefs((p) => ({ ...p, off: offSet.has(id) ? p.off.filter((x) => x !== id) : [...p.off, id] }));
+  const setAll = (on: boolean) => setPrefs((p) => ({ ...p, off: on ? [] : [ALTARS_GROUP, ...mapData.groups.map((g) => g.id)] }));
+
+  const totals = useMemo(() => {
+    let done = 0, completable = 0, found = 0;
+    mapData.points.forEach((p, i) => {
+      if (states[i] !== 'hidden') found++;
+      if (p.done) { completable++; if (states[i] === 'done') done++; }
+    });
+    return { done, completable, found, all: mapData.points.length };
+  }, [states]);
+  const fogPct = live?.save.fog ? Math.round(fogShare(live.save.fog) * 1000) / 10 : null;
+
+  return (
+    <div className="map-page" data-testid="map-page">
+      <div className="map-side">
+        {top}
+        <Panel>
+          <div className="map-online">
+            <Toggle checked={online} onChange={switchOnline} label={t('map.online', lang)} />
+          </div>
+          <p className="map-note map-online__desc">{t('map.online.desc', lang)}</p>
+          {noGame && !online && <p className="map-note map-note--warn" role="status">{t('map.live.noGame', lang)}</p>}
+          {game.failed !== null && (
+            <p className="map-live map-live--bad" role="status" data-testid="map-live-status">{t('map.live.failed', lang)}</p>
+          )}
+          {game.status && game.status.game !== 'off' && (
+            <p className={`map-live map-live--${game.status.game === 'ready' ? 'ok' : game.status.game === 'error' ? 'bad' : 'wait'}`}
+              role="status" data-testid="map-live-status">{liveStatusText(game.status, lang)}</p>
+          )}
+          {online && platform.live.simulated && <p className="map-note map-note--warn">{t('map.live.simulated', lang)}</p>}
+          {altars && (
+            <p className="map-note">{altars.length ? t('map.altars.count', lang, { n: altars.length }) : t('map.altars.none', lang)}</p>
+          )}
+          {!altars && online && !slotPath && <p className="map-note">{t('map.altars.openSave', lang)}</p>}
+          {game.status?.foreignPatches && <p className="map-note map-note--warn">{t('map.live.foreign', lang)}</p>}
+          {canTp && <p className="map-note" data-testid="map-teleport-hint">{t('map.teleport.hint', lang)}</p>}
+          {canTp && tpError && <p className="map-live map-live--bad" role="status" data-testid="map-teleport-error">{tpError}</p>}
+        </Panel>
+        <Panel title={t('map.filters', lang)}>
+          {!live && <p className="map-note map-note--warn">{t('map.noSave', lang)}</p>}
+          {live && (
+            <>
+              {!live.save.fog && <p className="map-note">{t('map.noFog', lang)}</p>}
+              <dl className="map-summary">
+                <div><dt>{t('map.foundTotal', lang)}</dt><dd>{totals.found}<small>/{totals.all}</small></dd></div>
+                <div><dt>{t('map.opened', lang)}</dt><dd>{fogPct === null ? '—' : `${fogPct}%`}</dd></div>
+                <div><dt>{t('map.doneTotal', lang)}</dt><dd>{totals.done}<small>/{totals.completable}</small></dd></div>
+              </dl>
+            </>
+          )}
+          <div className="map-allnone">
+            <Button variant="success" onClick={() => setAll(true)}>{t('map.all', lang)}</Button>
+            <Button variant="danger" onClick={() => setAll(false)}>{t('map.none', lang)}</Button>
+          </div>
+          <ul className="map-groups" onMouseLeave={() => setFocusGroup(null)}>
+            <li>
+              <button type="button" role="checkbox" className={`map-group${offSet.has(ALTARS_GROUP) ? '' : ' is-on'}`}
+                aria-checked={!offSet.has(ALTARS_GROUP)} onClick={() => toggleGroup(ALTARS_GROUP)} data-testid="map-group-altars">
+                <span className="map-group__check" aria-hidden="true" />
+                <span className="map-group__icon map-group__icon--altar"><AltarIcon /></span>
+                <span className="map-group__name">{t('map.altars.group', lang)}</span>
+                <span className="map-group__count">{altars ? altars.length : '—'}</span>
+              </button>
+            </li>
+            {mapData.groups.map((g) => {
+              const s = stats.get(g.id)!;
+              const on = !offSet.has(g.id);
+              const count = !live ? `${s.total}` : `${s.found}/${s.total}`;
+              const full = live && s.found === s.total;
+              return (
+                <li key={g.id}>
+                  <button
+                    type="button" role="checkbox" className={`map-group${on ? ' is-on' : ''}`} aria-checked={on}
+                    onClick={() => toggleGroup(g.id)} onMouseEnter={() => setFocusGroup(on ? g.id : null)}
+                    title={live ? t('map.count.found', lang) : undefined}
+                  >
+                    <span className="map-group__check" aria-hidden="true" />
+                    <span className="map-group__icon">
+                      {g.icon ? <img src={iconUrl(g.icon)} alt="" draggable={false} /> : <span className="map-group__text">Aa</span>}
+                    </span>
+                    <span className="map-group__name">{groupName(g, lang)}</span>
+                    <span className={`map-group__count${full ? ' is-full' : ''}`}>{count}</span>
+                  </button>
+                </li>
+              );
+            })}
+          </ul>
+          <div className="map-display">
+            <h4>{t('map.display', lang)}</h4>
+            <Toggle checked={prefs.regions} onChange={(v) => setPrefs((p) => ({ ...p, regions: v }))} label={t('map.regions', lang)} />
+            <Toggle checked={prefs.borders} onChange={(v) => setPrefs((p) => ({ ...p, borders: v }))} label={t('map.borders', lang)} />
+            <Toggle checked={prefs.hideDone} disabled={!live} onChange={(v) => setPrefs((p) => ({ ...p, hideDone: v }))} label={t('map.hideDone', lang)} />
+            <Toggle checked={prefs.onlyFound && !prefs.onlyMissing} disabled={!live?.save.fog || prefs.onlyMissing} onChange={(v) => setPrefs((p) => ({ ...p, onlyFound: v }))} label={t('map.onlyFound', lang)} />
+            <Toggle checked={prefs.onlyMissing} disabled={!live} onChange={(v) => setPrefs((p) => ({ ...p, onlyMissing: v }))} label={t('map.onlyMissing', lang)} />
+          </div>
+        </Panel>
+      </div>
+      <Panel>
+        <MapCanvas
+          lang={lang} states={states} off={offSet} prefs={prefs} focusGroup={focusGroup} fresh={fresh}
+          fog={live?.save.fog ?? null} hasSave={!!live} player={game.player} altars={offSet.has(ALTARS_GROUP) ? null : altars}
+          onFog={(v) => setPrefs((p) => ({ ...p, fog: v }))}
+          onPointMenu={canTp ? openTpMenu : undefined}
+        />
+        {tpMenu && canTp && (
+          <ContextMenu x={tpMenu.x} y={tpMenu.y} label={t('map.teleport', lang)} onClose={() => setTpMenu(null)}
+            items={[{ label: t('map.teleport', lang), disabled: !tpMenu.ok, onSelect: () => teleport(tpMenu.to) }]} />
+        )}
+      </Panel>
+    </div>
+  );
+}

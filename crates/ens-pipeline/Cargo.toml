@@ -1,0 +1,15 @@
+[package]
+name = "ens-pipeline"
+version = "0.1.0"
+edition.workspace = true
+license.workspace = true
+description = "Конвейер «новый патч»: данные редактора, слои карты, профиль трейнера, стопки, отчёт отличий"
+
+[dependencies]
+ens-kfc = { path = "../ens-kfc" }
+ens-reflect = { path = "../ens-reflect" }
+ens-assets = { path = "../ens-assets" }
+ens-live = { path = "../ens-live", default-features = false }
+serde = { workspace = true }
+serde_json = { workspace = true }
+png = "0.18"

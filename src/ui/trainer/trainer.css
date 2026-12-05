@@ -1,0 +1,22 @@
+/* Режим «Трейнер»: показатели игрока. Числа — моноширинным шрифтом, чтобы сверять с HUD игры. */
+.trainer-body { display: flex; flex-direction: column; gap: 10px; padding: 10px 12px 12px; }
+.trainer-row__value { font-family: ui-monospace, Consolas, 'Courier New', monospace; font-variant-numeric: tabular-nums; }
+
+/* Страница — колонка блоков с прокруткой. */
+.trainer-page { display: flex; flex-direction: column; gap: 12px; overflow-y: auto; padding-right: 4px; }
+/* Строки раздела — две колонки, как у привычных трейнеров. */
+.trainer-rows { list-style: none; margin: 0; padding: 10px 12px 12px; display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 6px 16px; }
+.trainer-body .trainer-rows { padding: 0; }
+.trainer-row { display: grid; grid-template-columns: minmax(0, 1fr) auto auto; gap: 10px; align-items: center; min-height: 34px; padding: 4px 8px; border: 1px solid var(--line-gold); border-radius: 6px; background: rgba(10, 8, 20, .45); }
+.trainer-row__name { color: var(--color-gold-bright); display: flex; flex-direction: column; line-height: 1.2; }
+.trainer-row__dev { font-size: 11px; color: var(--color-text-dim); }
+.trainer-adapted { margin: 6px 0 0; font-size: 12px; line-height: 1.3; color: var(--color-gold); }
+.trainer-row--dev .trainer-row__name { color: var(--color-text-dim); }
+.trainer-row__value { font-size: 13px; white-space: nowrap; }
+.trainer-number .kit-number__input { width: 64px; }
+.trainer-ctl-pair { display: flex; gap: 8px; align-items: center; }
+/* «Применить» — той же высоты, что переключатель Выкл/Вкл (дорожка .kit-toggle__track 45px; отзыв пользователя 02.12) */
+.trainer-row .kit-button--small { height: 45px; }
+/* Строка во всю ширину (время суток: ряд кнопок); кнопки — сеткой одной ширины. */
+.trainer-row--wide { grid-column: 1 / -1; }
+.trainer-choice { display: grid; gap: 6px; }

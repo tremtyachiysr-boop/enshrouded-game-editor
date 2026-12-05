@@ -1,0 +1,7 @@
+{
+  "$schema": "../gen/schemas/desktop-schema.json",
+  "identifier": "default",
+  "description": "Минимальные права: ядро, диалог выбора файла, закрытие окна после подтверждения и кнопки своей рамки окна (свернуть, развернуть, закрыть, перетаскивание). Файлы читает и пишет собственный код на Rust.",
+  "windows": ["main"],
+  "permissions": ["core:default", "dialog:allow-open", "core:window:allow-destroy", "core:window:allow-close", "core:window:allow-minimize", "core:window:allow-toggle-maximize", "core:window:allow-internal-toggle-maximize", "core:window:allow-is-maximized", "core:window:allow-start-dragging"]
+}

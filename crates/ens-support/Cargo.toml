@@ -1,0 +1,17 @@
+[package]
+name = "ens-support"
+version = "0.1.0"
+edition.workspace = true
+license.workspace = true
+description = "Файл поддержки версии игры: формат, подпись Ed25519, схема, выбор файла. Без сети и без записи."
+
+[features]
+# Создание ключей и подпись (только ens-cli). В программе — лишь проверка подписи.
+sign = ["dep:getrandom"]
+
+[dependencies]
+serde = { workspace = true }
+serde_json = { workspace = true }
+ed25519-dalek = { version = "2", default-features = false, features = ["std"] }
+base64 = "0.21"
+getrandom = { version = "0.2", optional = true }

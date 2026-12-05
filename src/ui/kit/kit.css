@@ -1,0 +1,276 @@
+/* Дизайн-система: текстуры игры (src/assets/ui) на тёмно-фиолетовой палитре.
+   Рамки блоков — своя векторная block-frame.svg (чёткая на любом размере; решение пользователя 02.12). */
+
+/* ---------- Панель ---------- */
+.kit-panel { position: relative; color: var(--color-text); }
+.kit-panel__title {
+  position: relative; margin: 0; padding: 10px 20px 8px;
+  font-size: 15px; font-weight: 700; letter-spacing: .08em; font-variant-caps: all-small-caps;
+  color: var(--color-gold-bright);
+}
+/* Под заголовком — свой орнамент (ornament.css): знак слева, линия тает вправо */
+.kit-panel__title::before {
+  content: ''; position: absolute; left: 0; right: 0; bottom: -5px; height: var(--orn-h); z-index: 0; pointer-events: none; opacity: .9;
+  background: var(--orn-cap) left center / var(--orn-cap-size) no-repeat, var(--orn-rail);
+  -webkit-mask: linear-gradient(90deg, #000 35%, transparent); mask: linear-gradient(90deg, #000 35%, transparent);
+}
+.kit-panel__body { position: relative; padding: 14px 20px 18px; }
+
+.kit-panel--full {
+  border: 24px solid transparent;
+  border-image: url('./block-frame.svg') 24 fill / 24px stretch;
+  background:
+    linear-gradient(rgba(27, 23, 48, .9), rgba(18, 15, 34, .94)),
+    url('../../assets/ui/fancy_box_background_pattern.webp') center / 512px;
+  background-clip: padding-box;
+}
+.kit-panel--full > .kit-panel__title { margin: 0; padding: 4px 8px 6px; }
+.kit-panel--full > .kit-panel__body { padding: 6px 8px 6px; min-width: 0; }
+
+.kit-panel--simple, .kit-panel--minimal {
+  border-style: solid; border-color: transparent; border-width: 22px 0;
+  background: linear-gradient(rgba(27, 23, 48, .7), rgba(18, 15, 34, .78));
+  background-clip: padding-box;
+}
+.kit-panel--simple {
+  border-image: url('../../assets/ui/fancy_box_frame_simple.webp') 80 0 80 0 / 22px 0 22px 0 stretch;
+}
+.kit-panel--minimal {
+  border-image: url('../../assets/ui/fancy_box_frame_minimal.webp') 110 0 110 0 / 18px 0 18px 0 stretch;
+  background: linear-gradient(rgba(27, 23, 48, .45), rgba(18, 15, 34, .5));
+  background-clip: padding-box;
+}
+
+/* ---------- Кнопка ---------- */
+.kit-button {
+  position: relative; isolation: isolate; cursor: pointer;
+  min-width: 140px; height: 48px; padding: 0 24px; margin: 0;
+  background: none; border: 0; font-size: 15px; font-weight: 700; letter-spacing: .04em;
+  color: var(--color-text);
+  transition: transform .08s, filter .15s;
+}
+.kit-button::before, .kit-button__ornament, .kit-button__glow {
+  content: ''; position: absolute; inset: 0; pointer-events: none;
+  border-style: solid; border-color: transparent; border-width: 0 20px;
+}
+.kit-button::before { z-index: -3; border-image: url('../../assets/ui/fancy_button_standalone_base.webp') 0 40 fill / 0 20px stretch; }
+.kit-button__ornament { z-index: -2; border-image: url('../../assets/ui/fancy_button_standalone_ornament.webp') 0 40 fill / 0 20px stretch; }
+.kit-button__glow { z-index: -1; opacity: 0; transition: opacity .18s; border-image: url('../../assets/ui/fancy_button_standalone_backglow.webp') 0 40 fill / 0 20px stretch; }
+.kit-button:hover:not(:disabled) .kit-button__glow { opacity: .45; } /* мягкая подсветка наведения */
+.kit-button:active:not(:disabled) { transform: translateY(1px); }
+.kit-button:focus-visible { outline: 2px solid var(--color-gold-bright); outline-offset: 3px; }
+.kit-button__label { position: relative; text-shadow: 0 1px 2px #000; }
+
+.kit-button--secondary { color: var(--color-gold); }
+.kit-button--secondary::before { filter: sepia(.6) saturate(1.3) brightness(.95); }
+.kit-button--secondary:hover:not(:disabled) { color: var(--color-gold-bright); }
+.kit-button--primary { color: var(--color-gold-bright); }
+.kit-button--primary::before { filter: sepia(.6) saturate(1.3) brightness(1.05); }
+.kit-button--danger { color: #ffd9d2; }
+.kit-button--danger::before { border-image-source: url('../../assets/ui/fancy_button_standalone_destructive.webp'); }
+.kit-button--danger .kit-button__glow { filter: hue-rotate(-40deg) saturate(1.4) brightness(.75); }
+/* Цвета классов (дуги кольца): та же приглушённая основа, что у «danger» (красная), меняется только оттенок */
+.kit-button--success { color: #d6f0d4; }
+.kit-button--success::before { border-image-source: url('../../assets/ui/fancy_button_standalone_destructive.webp'); filter: hue-rotate(115deg); }
+.kit-button--success .kit-button__glow { filter: hue-rotate(80deg) saturate(1.2) brightness(.75); }
+.kit-button--info { color: #d3e2ff; }
+.kit-button--info::before { border-image-source: url('../../assets/ui/fancy_button_standalone_destructive.webp'); filter: hue-rotate(215deg); }
+.kit-button--info .kit-button__glow { filter: hue-rotate(170deg) saturate(1.3) brightness(.75); }
+/* у цветных кнопок свечение ещё тише — без белой засветки */
+.kit-button--danger:hover:not(:disabled) .kit-button__glow,
+.kit-button--success:hover:not(:disabled) .kit-button__glow,
+.kit-button--info:hover:not(:disabled) .kit-button__glow { opacity: .3; }
+.kit-button--static { cursor: default; pointer-events: none; display: inline-block; line-height: 38px; white-space: nowrap; }
+.kit-button--small { min-width: 0; height: 38px; padding: 0 18px; font-size: 13px; letter-spacing: .02em; }
+.kit-button--small::before, .kit-button--small .kit-button__ornament, .kit-button--small .kit-button__glow { border-width: 0 14px; border-image-width: 0 14px; }
+/* Группа кнопок: все кнопки блока одной ширины — по самой широкой; текст в одну строку */
+.kit-button-group { display: grid; grid-template-columns: max-content; justify-content: center; gap: 8px; width: max-content; max-width: 100%; }
+.kit-button-group--row { grid-template-columns: none; grid-auto-flow: column; grid-auto-columns: 1fr; }
+.kit-button-group--end { margin-left: auto; }
+.kit-button-group--center { margin-inline: auto; }
+.kit-button-group .kit-button { width: 100%; white-space: nowrap; }
+.kit-button:disabled { cursor: not-allowed; filter: grayscale(.9) brightness(.55); }
+
+/* ---------- Переключатель ---------- */
+.kit-toggle {
+  display: inline-flex; align-items: center; gap: 12px; padding: 2px 4px;
+  background: none; border: 0; cursor: pointer; font-size: 15px; color: var(--color-text);
+}
+.kit-toggle__track {
+  position: relative; flex: none; width: 68px; height: 45px;
+  background: center / 100% 100% no-repeat url('../../assets/ui/fancy_button_toggle_off.webp');
+}
+.kit-toggle--on .kit-toggle__track { background-image: url('../../assets/ui/fancy_button_toggle_on.webp'); }
+.kit-toggle__glow {
+  position: absolute; inset: 0; opacity: 0; transition: opacity .18s;
+  background: center / 100% 100% no-repeat url('../../assets/ui/fancy_button_toggle_backglow.webp');
+}
+/* свечение при наведении убрано (решение пользователя 29.11) */
+.kit-toggle:focus-visible { outline: 2px solid var(--color-gold-bright); outline-offset: 2px; }
+.kit-toggle:disabled { cursor: not-allowed; opacity: .45; filter: grayscale(.7); }
+
+/* ---------- Числовое поле ---------- */
+.kit-number { display: inline-flex; flex-direction: column; gap: 4px; }
+.kit-number__label { font-size: 12px; letter-spacing: .08em; font-variant-caps: all-small-caps; color: var(--color-text-dim); }
+.kit-number__row { display: inline-flex; align-items: stretch; }
+.kit-number__input {
+  width: 84px; height: 36px; padding: 0 8px; text-align: center;
+  font: 700 16px var(--font-text); color: var(--color-gold-bright);
+  background: var(--color-panel-deep); border: 1px solid var(--color-gold-dim); border-left: 0; border-right: 0;
+  outline: none;
+}
+.kit-number__input:focus { box-shadow: inset 0 0 0 1px var(--color-gold), 0 0 10px rgba(201, 164, 92, .35); border-color: var(--color-gold); }
+.kit-number__step {
+  width: 34px; height: 36px; padding: 0; cursor: pointer; font-size: 20px; line-height: 1;
+  color: var(--color-gold); background: var(--color-panel-raised); border: 1px solid var(--color-gold-dim);
+}
+.kit-number__step:first-child { border-radius: 4px 0 0 4px; }
+.kit-number__step:last-child { border-radius: 0 4px 4px 0; }
+.kit-number__step:hover:not(:disabled) { background: #38305a; color: var(--color-gold-bright); }
+.kit-number__step:disabled { cursor: not-allowed; opacity: .4; }
+.kit-number__step:focus-visible { outline: 2px solid var(--color-gold-bright); outline-offset: 1px; }
+/* «Макс.» — отдельная кнопка справа от поля */
+.kit-number__max {
+  margin-left: 8px; height: 36px; padding: 0 12px; cursor: pointer; border-radius: 4px;
+  font: 600 13px/1 var(--font-text); letter-spacing: .04em; color: var(--color-gold);
+  background: var(--color-panel-raised); border: 1px solid var(--color-gold-dim);
+}
+.kit-number__max:hover:not(:disabled) { background: #38305a; color: var(--color-gold-bright); }
+.kit-number__max:disabled { cursor: not-allowed; opacity: .4; }
+.kit-number__max:focus-visible { outline: 2px solid var(--color-gold-bright); outline-offset: 1px; }
+
+/* ---------- Вкладки ---------- */
+.kit-tabs { display: flex; gap: 6px; justify-content: center; }
+.kit-tab {
+  position: relative; isolation: isolate; padding: 10px 34px 9px; cursor: pointer; background: none; border: 0;
+  font: 700 18px var(--font-text); letter-spacing: .12em; font-variant-caps: all-small-caps;
+  color: var(--color-text-dim); transition: color .2s var(--ease-out), text-shadow .2s;
+}
+/* Свечение активной вкладки — мягкий CSS-градиент от нижней кромки (вместо растянутой tab_highlight) */
+.kit-tab::before {
+  content: ''; position: absolute; inset: -6px 0 0; z-index: -1; pointer-events: none;
+  background: radial-gradient(ellipse 60% 85% at 50% 100%, rgba(201, 164, 92, .55), transparent 70%);
+  opacity: 0; transition: opacity .25s var(--ease-out);
+}
+.kit-tab:hover:not(:disabled) { color: var(--color-text); }
+.kit-tab:hover:not(:disabled)::before { opacity: .18; }
+.kit-tab--active { color: var(--color-gold-bright); text-shadow: 0 0 16px rgba(236, 208, 143, .55), 0 1px 2px #000; }
+.kit-tab--active::before { opacity: .42; }
+/* Под активной вкладкой — свой орнамент: знак по центру, линия тает к обоим краям */
+.kit-tab--active::after {
+  content: ''; position: absolute; left: 8px; right: 8px; bottom: -5px; height: var(--orn-h); pointer-events: none;
+  background: var(--orn-cap) center / var(--orn-cap-size) no-repeat, var(--orn-rail);
+  -webkit-mask: linear-gradient(90deg, transparent, #000 30% 70%, transparent); mask: linear-gradient(90deg, transparent, #000 30% 70%, transparent);
+}
+.kit-tab:disabled { cursor: not-allowed; }
+.kit-tab:focus-visible { outline: 2px solid var(--color-gold-bright); outline-offset: -2px; }
+
+/* ---------- Заголовок группы ---------- */
+.kit-heading {
+  display: flex; align-items: center; gap: 10px; margin: 0 0 10px;
+  font: 700 15px var(--font-text); letter-spacing: .1em; font-variant-caps: all-small-caps;
+  color: var(--color-gold-bright); text-shadow: 0 1px 2px #000;
+}
+/* Свой орнамент (ornament.css): знак перед названием; после — знак и линия, тающая к счётчику/краю */
+.kit-heading::before, .kit-heading::after { content: ''; height: var(--orn-h); opacity: .9; }
+.kit-heading::before { flex: 0 0 var(--orn-cap-size); background: var(--orn-cap) center / var(--orn-cap-size) no-repeat; }
+.kit-heading::after {
+  flex: 1 1 14px; min-width: 10px;
+  background: var(--orn-cap) left center / var(--orn-cap-size) no-repeat, var(--orn-rail);
+  -webkit-mask: linear-gradient(90deg, #000 35%, transparent); mask: linear-gradient(90deg, #000 35%, transparent);
+}
+.kit-heading__text { min-width: 0; text-align: center; overflow-wrap: break-word; }
+.kit-heading__aside { flex: none; }
+.kit-heading__aside { order: 3; font: 400 12px var(--font-text); letter-spacing: 0; font-variant-caps: normal; color: var(--color-text-dim); }
+
+/* ---------- Модальное окно ---------- */
+.kit-modal__backdrop {
+  position: fixed; inset: 0; z-index: 100; display: grid; place-items: center; padding: 24px;
+  background: rgba(6, 4, 14, .72); backdrop-filter: blur(3px);
+}
+.kit-modal {
+  width: min(520px, 100%); max-height: 100%; overflow: auto;
+  border: 24px solid transparent;
+  border-image: url('./block-frame.svg') 24 fill / 24px stretch;
+  background:
+    linear-gradient(rgba(27, 23, 48, .96), rgba(18, 15, 34, .98)),
+    url('../../assets/ui/fancy_box_background_pattern.webp') center / 512px;
+  background-clip: padding-box;
+  box-shadow: 0 24px 60px rgba(0, 0, 0, .6);
+}
+.kit-modal--wide { width: min(860px, 100%); }
+/* Подтверждение: две равные кнопки с длинными надписями («Закрыть без сохранения») — окно шире, чтобы текст
+   помещался в кнопку. */
+.kit-modal:has(.kit-confirm__actions) { width: min(640px, 100%); }
+.kit-modal--danger {
+  border: 2px solid var(--color-danger); border-image: none;
+  background: linear-gradient(rgba(42, 20, 30, .97), rgba(22, 12, 22, .98));
+  box-shadow: 0 0 0 1px rgba(212, 87, 74, .3), 0 0 40px rgba(212, 87, 74, .25), 0 24px 60px rgba(0, 0, 0, .6);
+}
+.kit-modal__head { display: flex; align-items: center; gap: 10px; padding: 14px 18px 10px; border-bottom: 1px solid rgba(201, 164, 92, .25); }
+.kit-modal--danger .kit-modal__head { border-bottom-color: rgba(212, 87, 74, .4); }
+.kit-modal__icon { font-size: 22px; color: var(--color-danger); }
+.kit-modal__title { flex: 1; margin: 0; font-size: 19px; letter-spacing: .05em; color: var(--color-gold-bright); }
+.kit-modal--danger .kit-modal__title { color: #ffb3a8; }
+.kit-modal__close, .kit-close {
+  /* как кнопка закрытия в заголовке окна (titlebar__btn--close), решение пользователя 02.12 */
+  flex: none; width: 34px; height: 24px; padding: 0; display: grid; place-items: center; cursor: pointer;
+  color: #fff; border: 1px solid var(--color-gold); border-radius: 2px;
+  box-shadow: inset 0 0 0 1px #3b2d12, inset 0 0 0 2px rgba(236, 208, 143, .25), 0 1px 2px #000;
+  background: #a8281d;
+  transition: background .12s, color .12s;
+}
+.kit-modal__close svg, .kit-close svg { fill: none; stroke: currentColor; stroke-width: 1.2; }
+.kit-modal__close:hover, .kit-close:hover { background: #c4352a; color: #fff; }
+.kit-modal__close:active, .kit-close:active { background: #7d1a14; color: #fff; }
+.kit-modal__close:focus-visible { outline: 2px solid var(--color-gold-bright); }
+.kit-modal__body { padding: 16px 18px 18px; }
+.kit-confirm__items { margin: 0 0 18px; padding: 0 0 0 20px; max-height: 40vh; overflow: auto; line-height: 1.6; color: var(--color-text); }
+.kit-confirm__items li::marker { color: var(--color-gold); }
+.kit-confirm__actions { margin-left: auto; gap: 12px; }
+
+/* ---------- Подсказка ---------- */
+.kit-tooltip { position: relative; display: inline-block; }
+.kit-tooltip__bubble {
+  position: fixed; z-index: 1000;
+  width: max-content; max-width: 260px; padding: 8px 12px; font-size: 13px; line-height: 1.4; pointer-events: none;
+  color: var(--color-text); background: var(--color-panel-deep);
+  border: 1px solid var(--color-gold-dim); border-radius: 4px; box-shadow: 0 6px 18px rgba(0, 0, 0, .55);
+}
+.kit-tooltip__bubble::after {
+  content: ''; position: absolute; left: var(--arrow-x, 50%); top: 100%; transform: translateX(-50%);
+  border: 6px solid transparent; border-top-color: var(--color-gold-dim);
+}
+.kit-tooltip__bubble--below::after { top: auto; bottom: 100%; border-top-color: transparent; border-bottom-color: var(--color-gold-dim); }
+
+/* ---------- Полоса прокрутки ---------- */
+* { scrollbar-width: thin; scrollbar-color: var(--color-gold-dim) transparent; }
+::-webkit-scrollbar { width: 12px; height: 12px; }
+::-webkit-scrollbar-track { background: rgba(12, 10, 23, .6); }
+::-webkit-scrollbar-thumb {
+  background: center / 100% 100% no-repeat url('../../assets/ui/fancy_scrollbar.webp') var(--color-gold-dim);
+  border-radius: 6px; border: 2px solid transparent; background-clip: padding-box;
+}
+::-webkit-scrollbar-thumb:hover { background-color: var(--color-gold); }
+
+/* ---------- Контекстное меню (правая кнопка) ---------- */
+.kit-menu {
+  position: fixed; z-index: 1100; min-width: 180px; padding: 4px;
+  display: flex; flex-direction: column;
+  background: var(--color-panel-deep); border: 1px solid var(--color-gold-dim); border-radius: 4px;
+  box-shadow: 0 6px 18px rgba(0, 0, 0, .55); font-family: var(--font-text);
+}
+.kit-menu__item {
+  all: unset; box-sizing: border-box; padding: 6px 12px; font-size: 14px; line-height: 1.3;
+  color: var(--color-text); border-radius: 3px; cursor: pointer;
+}
+.kit-menu__item:hover:not(:disabled), .kit-menu__item:focus-visible { background: var(--color-panel-raised); color: var(--color-gold-bright); }
+.kit-menu__item:disabled { color: var(--color-text-dim); opacity: .55; cursor: default; }
+.kit-menu__item--danger:not(:disabled) { color: #ffb3a8; }
+.kit-menu__item--danger:hover:not(:disabled), .kit-menu__item--danger:focus-visible { color: #ffd9d2; }
+
+/* Бегущая строка: текст не влезает — плавно ездит влево-вправо с паузами у краёв (Marquee.tsx) */
+.kit-marquee { display: block; min-width: 0; overflow: hidden; white-space: nowrap; }
+.kit-marquee__text { display: inline-block; }
+.kit-marquee.is-moving .kit-marquee__text { animation: kit-marquee var(--marquee-dur, 8s) ease-in-out infinite; }
+@keyframes kit-marquee { 0%, 15% { transform: translateX(0); } 50%, 65% { transform: translateX(var(--marquee-shift)); } 100% { transform: translateX(0); } }

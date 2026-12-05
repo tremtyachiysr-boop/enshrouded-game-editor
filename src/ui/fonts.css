@@ -1,0 +1,7 @@
+/* Noto Serif — весь текст; Harmonique — только логотип (латиница/цифры). */
+@font-face { font-family: 'Noto Serif'; font-weight: 400; font-style: normal; src: url('../assets/fonts/NotoSerif-Regular.ttf') format('truetype'); font-display: swap; }
+@font-face { font-family: 'Noto Serif'; font-weight: 700; font-style: normal; src: url('../assets/fonts/NotoSerif-Bold.ttf') format('truetype'); font-display: swap; }
+@font-face { font-family: 'Noto Serif'; font-weight: 400; font-style: italic; src: url('../assets/fonts/NotoSerif-Italic.ttf') format('truetype'); font-display: swap; }
+@font-face { font-family: 'Noto Serif'; font-weight: 700; font-style: italic; src: url('../assets/fonts/NotoSerif-BoldItalic.ttf') format('truetype'); font-display: swap; }
+@font-face { font-family: 'Harmonique'; font-weight: 400; src: url('../assets/fonts/Harmonique-Regular.otf') format('opentype'); font-display: swap; }
+@font-face { font-family: 'Harmonique'; font-weight: 700; src: url('../assets/fonts/Harmonique-Bold.otf') format('opentype'); font-display: swap; }

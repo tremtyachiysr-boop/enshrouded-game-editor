@@ -1,0 +1,20 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 220 24" width="220" height="24">
+  <defs>
+    <linearGradient id="g" x1="0" x2="1">
+      <stop offset="0" stop-color="#ecd08f" stop-opacity="0"/>
+      <stop offset=".35" stop-color="#c9a45c"/>
+      <stop offset="1" stop-color="#ecd08f"/>
+    </linearGradient>
+  </defs>
+  <!-- линия сходит на нет к внешнему краю, у статуса — ромб и завитки -->
+  <path d="M4 12 H176" stroke="url(#g)" stroke-width="1.6"/>
+  <path d="M40 12 H170" stroke="#ecd08f" stroke-width=".6" transform="translate(0,-3)" opacity=".55"/>
+  <path d="M40 12 H170" stroke="#ecd08f" stroke-width=".6" transform="translate(0,3)" opacity=".55"/>
+  <circle cx="58" cy="12" r="2.2" fill="#c9a45c"/>
+  <circle cx="58" cy="12" r="4.6" fill="none" stroke="#c9a45c" stroke-width=".9"/>
+  <path d="M120 12 l5 -4 l5 4 l-5 4 z" fill="#c9a45c"/>
+  <path d="M176 12 c6 -9 16 -9 18 -2 c1 4 -3 6 -6 4" fill="none" stroke="#ecd08f" stroke-width="1.4" stroke-linecap="round"/>
+  <path d="M176 12 c6 9 16 9 18 2 c1 -4 -3 -6 -6 -4" fill="none" stroke="#ecd08f" stroke-width="1.4" stroke-linecap="round"/>
+  <path d="M200 12 l8 -7 l8 7 l-8 7 z" fill="#1b1730" stroke="#ecd08f" stroke-width="1.6"/>
+  <path d="M204.5 12 l3.5 -3 l3.5 3 l-3.5 3 z" fill="#ecd08f"/>
+</svg>

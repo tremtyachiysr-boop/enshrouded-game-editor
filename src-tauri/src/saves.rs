@@ -1,0 +1,428 @@
+// Команды Tauri: поиск сейвов, открытие, запись модели с бэкапом, откат, открытие папки.
+// Формат сейва, проверки записи и бэкапы — в `ens_save::io`; здесь только проверка «игра запущена».
+use ens_save::{io, SaveModel};
+use serde::{Deserialize, Serialize};
+use std::fs;
+use std::path::Path;
+
+use crate::game;
+
+const GAME_RUNNING_MSG: &str = "game-running";
+
+/// Журнал неудачных записей сейва: в окне — понятная фраза, а подробная причина (какой блок, какая
+/// проверка) — сюда, в папку данных программы, чтобы по ней можно было найти ошибку.
+const ERROR_LOG: &str = "save-errors.log";
+/// Больше — журнал начинается заново (старые записи не нужны).
+const ERROR_LOG_MAX: u64 = 256 * 1024;
+
+fn logged<T>(what: &str, path: &str, result: Result<T, String>) -> Result<T, String> {
+    if let Err(e) = &result {
+        if e != GAME_RUNNING_MSG {
+            if let Some(dir) = dirs::data_local_dir().map(|d| d.join("local.enshrouded.editor")) {
+                log_error(&dir.join(ERROR_LOG), &format!("{} {what} {path}: {e}
+", io::stamp_now()));
+            }
+        }
+    }
+    result
+}
+
+fn log_error(file: &Path, line: &str) {
+    use std::io::Write;
+    if fs::metadata(file).is_ok_and(|m| m.len() > ERROR_LOG_MAX) {
+        let _ = fs::remove_file(file);
+    }
+    if let Some(d) = file.parent() {
+        let _ = fs::create_dir_all(d);
+    }
+    if let Ok(mut f) = fs::OpenOptions::new().create(true).append(true).open(file) {
+        let _ = f.write_all(line.as_bytes());
+    }
+}
+
+#[derive(Serialize)]
+pub struct SaveEntry {
+    path: String,
+    source: &'static str,
+    slot: u32,
+    modified: u64,
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct WriteResult {
+    /// Путь бэкапа; пустая строка — файл не менялся.
+    backup: String,
+    /// SHA-256 файла после записи.
+    sha256: String,
+    /// Модель записанного файла: следующая запись идёт от неё.
+    model: SaveModel,
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct PairResult {
+    backup: String,
+    world_backup: String,
+    sha256: String,
+    world_sha256: String,
+    model: SaveModel,
+    world_model: SaveModel,
+}
+
+fn mtime_ms(p: &Path) -> u64 {
+    fs::metadata(p)
+        .and_then(|m| m.modified())
+        .ok()
+        .and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok())
+        .map_or(0, |d| d.as_millis() as u64)
+}
+
+/// `character<N>.ksd` -> Some(N); `character.ksd` -> Some(0); остальное -> None.
+fn slot_of(name: &str) -> Option<u32> {
+    let lower = name.to_ascii_lowercase();
+    let mid = lower.strip_prefix("character")?.strip_suffix(".ksd")?;
+    if mid.is_empty() {
+        return Some(0);
+    }
+    if mid.bytes().all(|b| b.is_ascii_digit()) {
+        mid.parse().ok()
+    } else {
+        None
+    }
+}
+
+fn scan_dir(dir: &Path, source: &'static str, out: &mut Vec<SaveEntry>) {
+    let Ok(rd) = fs::read_dir(dir) else { return };
+    for e in rd.flatten() {
+        let p = e.path();
+        let Some(slot) = p.file_name().and_then(|n| n.to_str()).and_then(slot_of) else { continue };
+        if !p.is_file() {
+            continue;
+        }
+        out.push(SaveEntry { path: p.to_string_lossy().into_owned(), source, slot, modified: mtime_ms(&p) });
+    }
+}
+
+#[tauri::command(async)]
+pub fn list_saves() -> Vec<SaveEntry> {
+    let mut out = Vec::new();
+    for root in crate::steam::steam_roots() {
+        let Ok(rd) = fs::read_dir(root.join("userdata")) else { continue };
+        for u in rd.flatten() {
+            scan_dir(&u.path().join("1203620").join("remote"), "steam", &mut out);
+        }
+    }
+    if let Some(home) = dirs::home_dir() {
+        let local = home.join("Saved Games").join("keen games").join("Enshrouded").join("default");
+        scan_dir(&local, "local", &mut out);
+    }
+    out.sort_by(|a, b| a.source.cmp(b.source).then(a.slot.cmp(&b.slot)).then(a.path.cmp(&b.path)));
+    out
+}
+
+/// Открыть сейв: Rust сам читает файл; в интерфейс уходят отпечаток, модель и распакованные
+/// тела запрошенных блоков (base64), байты файла — нет.
+#[tauri::command(async)]
+pub fn save_open(path: String, payloads: Vec<String>, model: bool) -> Result<io::Opened, String> {
+    // Пока игра запущена, сейв не открываем (она держит его в работе). Исключение — только чтение
+    // отдельных блоков мира без модели (свои алтари на карте в «Онлайн»): файл не меняется, неудачное
+    // чтение (игра пишет файл) интерфейс просто пропускает.
+    let world_peek = !model && crate::world_commands::is_world_file(Path::new(&path));
+    if game::is_running() && !world_peek {
+        return Err(GAME_RUNNING_MSG.into());
+    }
+    io::open(Path::new(&path), &payloads, model)
+}
+
+/// Имя и уровень персонажа для списка слотов.
+#[tauri::command(async)]
+pub fn save_summary(path: String) -> Result<io::Summary, String> {
+    if game::is_running() {
+        return Err(GAME_RUNNING_MSG.into());
+    }
+    io::summary(Path::new(&path))
+}
+
+/// Записать модель в открытый файл. Все проверки и сама запись — в `ens_save::io::write_model`.
+#[tauri::command(async)]
+pub fn save_write(path: String, expect_sha256: String, model: SaveModel) -> Result<WriteResult, String> {
+    let result = save_write_inner(&path, &expect_sha256, &model);
+    logged("save_write", &path, result)
+}
+
+fn save_write_inner(path: &str, expect_sha256: &str, model: &SaveModel) -> Result<WriteResult, String> {
+    if game::is_running() {
+        return Err(GAME_RUNNING_MSG.into());
+    }
+    let root = io::backup_root()?;
+    let done = io::write_model(Path::new(path), expect_sha256, model, &root, &io::stamp_now())?;
+    Ok(WriteResult { backup: done.backup, sha256: done.sha256, model: done.model })
+}
+
+/// Один файл пары: путь, отпечаток при открытии, модель.
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct WriteArg {
+    path: String,
+    expect_sha256: String,
+    model: SaveModel,
+}
+
+impl WriteArg {
+    fn as_write(&self) -> io::ModelWrite<'_> {
+        io::ModelWrite { path: Path::new(&self.path), expect_sha: &self.expect_sha256, model: &self.model }
+    }
+}
+
+/// Персонаж и мир слота одной записью: оба отпечатка сверяются и обе модели проверяются до
+/// записи (`ens_save::io::write_model_pair`); не вышло — ни один файл не меняется.
+#[tauri::command(async)]
+pub fn save_write_pair(character: WriteArg, world: WriteArg) -> Result<PairResult, String> {
+    let result = save_write_pair_inner(&character, &world);
+    logged("save_write_pair", &character.path, result)
+}
+
+fn save_write_pair_inner(character: &WriteArg, world: &WriteArg) -> Result<PairResult, String> {
+    if game::world_busy() {
+        return Err(GAME_RUNNING_MSG.into());
+    }
+    let root = io::backup_root()?;
+    let (c, w) = io::write_model_pair(character.as_write(), world.as_write(), &root, &io::stamp_now())?;
+    Ok(PairResult {
+        backup: c.backup,
+        world_backup: w.backup,
+        sha256: c.sha256,
+        world_sha256: w.sha256,
+        model: c.model,
+        world_model: w.model,
+    })
+}
+
+/// Мир слота для общей записи: модель (рецепты мира) и/или правки сундуков и имени мира.
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct WorldWriteArg {
+    path: String,
+    expect_sha256: String,
+    model: Option<SaveModel>,
+    edits: Vec<ens_save::world::WorldEdit>,
+}
+
+/// Общая кнопка «Сохранить»: персонаж и мир слота (рецепты мира, сундуки, имя мира) одной записью.
+/// Мир собирается из модели, затем к ним применяются правки сундуков (те же проверки, что были у
+/// отдельной записи мира). Оба файла собираются и проверяются до записи; не вышло — ни один не меняется.
+#[tauri::command(async)]
+pub fn save_write_slot(character: WriteArg, world: WorldWriteArg) -> Result<PairResult, String> {
+    let result = save_write_slot_inner(&character, &world);
+    logged("save_write_slot", &character.path, result)
+}
+
+fn save_write_slot_inner(character: &WriteArg, world: &WorldWriteArg) -> Result<PairResult, String> {
+    use crate::world_commands::{catalog, edit_err, is_world_file};
+    if !is_world_file(Path::new(&world.path)) {
+        return Err("not-world".into());
+    }
+    if game::world_busy() {
+        return Err(GAME_RUNNING_MSG.into());
+    }
+    let root = io::backup_root()?;
+    let codec = ens_save::DefaultCodec::default();
+    let (c, w) = io::write_pair_with(
+        character.as_write(),
+        Path::new(&world.path),
+        &world.expect_sha256,
+        |orig| {
+            let built = match &world.model {
+                Some(m) => io::build_checked(orig, m)?,
+                None => orig.to_vec(),
+            };
+            let built = if world.edits.is_empty() {
+                built
+            } else {
+                ens_save::world::apply_edits(&built, &world.edits, catalog()?, &codec).map_err(edit_err)?
+            };
+            // игру могли запустить, пока собирали файлы
+            if game::world_busy() {
+                return Err(GAME_RUNNING_MSG.into());
+            }
+            Ok(built)
+        },
+        &root,
+        &io::stamp_now(),
+    )?;
+    Ok(PairResult {
+        backup: c.backup,
+        world_backup: w.backup,
+        sha256: c.sha256,
+        world_sha256: w.sha256,
+        model: c.model,
+        world_model: w.model,
+    })
+}
+
+#[tauri::command(async)]
+pub fn list_backups(path: String) -> Result<Vec<io::BackupEntry>, String> {
+    io::list_backups(&io::backup_root()?, Path::new(&path))
+}
+
+/// Откат: сначала бэкап текущего файла, потом запись содержимого бэкапа.
+/// Принимается только бэкап этого же файла (программы или игры), читаемый как сейв.
+#[tauri::command(async)]
+pub fn restore_backup(backup: String, target: String) -> Result<(), String> {
+    // мир держит и выделенный сервер
+    let world = Path::new(&target).file_name().and_then(|n| n.to_str()).is_some_and(|n| n.to_ascii_lowercase().starts_with("world"));
+    if (world && game::world_busy()) || (!world && game::is_running()) {
+        return Err(GAME_RUNNING_MSG.into());
+    }
+    let root = io::backup_root()?;
+    io::restore_backup(Path::new(&backup), Path::new(&target), &root, &io::stamp_now())
+}
+
+/// Папки сейвов: Steam (userdata, id игры 1203620, папка remote) и локальные «Saved Games», плюс корень бэкапов программы.
+pub(crate) fn save_roots() -> Vec<std::path::PathBuf> {
+    let mut v = Vec::new();
+    for root in crate::steam::steam_roots() {
+        let Ok(rd) = fs::read_dir(root.join("userdata")) else { continue };
+        for u in rd.flatten() {
+            v.push(u.path().join("1203620").join("remote"));
+        }
+    }
+    if let Some(home) = dirs::home_dir() {
+        v.push(home.join("Saved Games").join("keen games").join("Enshrouded").join("default"));
+    }
+    if let Ok(b) = io::backup_root() {
+        v.push(b);
+    }
+    v
+}
+
+/// Можно ли показать путь в проводнике: он лежит внутри папки сейвов/бэкапов (или в папке, где
+/// есть файл персонажа — для сейва, открытого вручную). Файл показываем только `.ksd`.
+fn folder_allowed(path: &Path, roots: &[std::path::PathBuf]) -> bool {
+    // сетевые и устройственные пути не разбираем: canonicalize уже обращается к сети
+    if path.to_string_lossy().starts_with("\\\\") || path.to_string_lossy().starts_with("//") {
+        return false;
+    }
+    let Ok(real) = path.canonicalize() else { return false };
+    if real.is_file() && !real.extension().is_some_and(|x| x.eq_ignore_ascii_case("ksd")) {
+        return false;
+    }
+    if roots.iter().filter_map(|r| r.canonicalize().ok()).any(|r| real.starts_with(&r)) {
+        return true;
+    }
+    let dir = if real.is_file() { real.parent().map(Path::to_path_buf) } else { Some(real) };
+    let Some(dir) = dir else { return false };
+    fs::read_dir(dir).is_ok_and(|rd| rd.flatten().any(|e| e.path().is_file() && e.file_name().to_str().is_some_and(|n| slot_of(n).is_some() || n.to_ascii_lowercase().starts_with("world"))))
+}
+
+#[tauri::command]
+pub fn open_folder(path: String) -> Result<(), String> {
+    let p = Path::new(&path);
+    if !folder_allowed(p, &save_roots()) {
+        return Err("folder-not-allowed".into());
+    }
+    let mut cmd = std::process::Command::new("explorer");
+    if p.is_file() {
+        cmd.arg(format!("/select,{}", p.display()));
+    } else {
+        cmd.arg(p);
+    }
+    // explorer возвращает ненулевой код даже при успехе — смотрим только на запуск
+    cmd.spawn().map(|_| ()).map_err(|e| format!("open-failed|{e}"))
+}
+
+/// Страница донатов (окно «О программе»). Адрес зашит: страница не может открыть произвольную ссылку.
+const DONATE_URL: &str = "https://ko-fi.com/sergeiromanovi4";
+
+#[tauri::command]
+pub fn open_donate() -> Result<(), String> {
+    // explorer с адресом открывает браузер по умолчанию; код возврата у explorer ненадёжен — смотрим только на запуск
+    std::process::Command::new("explorer")
+        .arg(DONATE_URL)
+        .spawn()
+        .map(|_| ())
+        .map_err(|e| format!("open-failed|{e}"))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn error_log_appends_and_restarts_when_big() {
+        let tmp = tempfile::tempdir().unwrap();
+        let f = tmp.path().join("x").join(ERROR_LOG);
+        log_error(&f, "a
+");
+        log_error(&f, "b
+");
+        assert_eq!(fs::read_to_string(&f).unwrap(), "a
+b
+");
+        fs::write(&f, vec![b'z'; ERROR_LOG_MAX as usize + 1]).unwrap();
+        log_error(&f, "c
+");
+        assert_eq!(fs::read_to_string(&f).unwrap(), "c
+");
+    }
+
+    #[test]
+    fn slot_parsing() {
+        assert_eq!(slot_of("character0.ksd"), Some(0));
+        assert_eq!(slot_of("character12.ksd"), Some(12));
+        assert_eq!(slot_of("character.ksd"), Some(0));
+        assert_eq!(slot_of("character0.ksd.tmp"), None);
+        assert_eq!(slot_of("characterX.ksd"), None);
+        assert_eq!(slot_of("world.ksd"), None);
+    }
+
+    #[test]
+    fn open_folder_is_limited_to_save_and_backup_folders() {
+        let d = tempfile::tempdir().unwrap();
+        let (saves, other, manual) = (d.path().join("saves"), d.path().join("other"), d.path().join("manual"));
+        for x in [&saves, &other, &manual] {
+            fs::create_dir_all(x.join("sub")).unwrap();
+        }
+        fs::write(manual.join("character0.ksd"), b"x").unwrap();
+        fs::write(saves.join("character0.ksd"), b"x").unwrap();
+        fs::write(saves.join("note.txt"), b"x").unwrap();
+        let roots = vec![saves.clone()];
+        assert!(folder_allowed(&saves, &roots));
+        assert!(folder_allowed(&saves.join("sub"), &roots));
+        assert!(folder_allowed(&saves.join("character0.ksd"), &roots));
+        assert!(!folder_allowed(&saves.join("note.txt"), &roots));
+        assert!(folder_allowed(&manual, &roots), "папка с файлом персонажа");
+        assert!(!folder_allowed(&other, &roots));
+        assert!(!folder_allowed(&saves.join("..").join("other"), &roots));
+        assert!(!folder_allowed(&d.path().join("missing"), &roots));
+    }
+
+    #[test]
+    fn answers_and_arguments_follow_the_contract() {
+        let empty = || SaveModel { header: Default::default(), blocks: vec![] };
+        let one = WriteResult { backup: "b".into(), sha256: "s".into(), model: empty() };
+        assert_eq!(
+            serde_json::to_string(&one).unwrap(),
+            r#"{"backup":"b","sha256":"s","model":{"header":"","blocks":[]}}"#
+        );
+        let pair = PairResult {
+            backup: "b".into(),
+            world_backup: "wb".into(),
+            sha256: "s".into(),
+            world_sha256: "ws".into(),
+            model: empty(),
+            world_model: empty(),
+        };
+        let json = serde_json::to_value(&pair).unwrap();
+        let keys: Vec<&str> = json.as_object().unwrap().keys().map(String::as_str).collect();
+        assert_eq!(keys, ["backup", "model", "sha256", "worldBackup", "worldModel", "worldSha256"]);
+        let arg: WriteArg = serde_json::from_str(
+            r#"{"path":"D:/s/character0.ksd","expectSha256":"ab","model":{"header":"","blocks":[]}}"#,
+        )
+        .unwrap();
+        assert_eq!((arg.path.as_str(), arg.expect_sha256.as_str()), ("D:/s/character0.ksd", "ab"));
+        assert!(arg.as_write().model.blocks.is_empty());
+        assert!(serde_json::from_str::<WriteArg>(r#"{"path":"p","expectSha256":"ab","bytes":[1]}"#).is_err());
+    }
+}

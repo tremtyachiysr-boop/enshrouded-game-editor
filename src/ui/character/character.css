@@ -1,0 +1,107 @@
+/* ---------- Прогресс ---------- */
+.char-progress { display: flex; flex-direction: column; gap: 12px; }
+.char-progress .kit-heading { margin-bottom: 0; }
+/* Медальон-поле: − [щит с числом] + */
+.char-medal-field { display: flex; align-items: center; justify-content: center; gap: 14px; padding: 4px 0; }
+.char-medal-field__step {
+  flex: none; display: grid; place-items: center; width: 30px; height: 30px; padding: 0; cursor: pointer; border-radius: 50%;
+  line-height: 1; color: var(--color-gold-bright);
+  background: radial-gradient(circle at 50% 35%, #3a3058, #17132a); border: 1px solid var(--color-gold-dim);
+  box-shadow: 0 2px 6px rgba(0, 0, 0, .5); transition: border-color .15s, box-shadow .15s, transform .08s;
+}
+.char-medal-field__step:hover:not(:disabled) { border-color: var(--color-gold-bright); box-shadow: 0 0 10px rgba(236, 208, 143, .45); }
+.char-medal-field__step:active:not(:disabled) { transform: translateY(1px); }
+.char-medal-field__step svg { display: block; }
+.char-medal-field__step:disabled { cursor: not-allowed; opacity: .35; }
+.char-medal-field__step:focus-visible { outline: 2px solid var(--color-gold-bright); outline-offset: 2px; }
+.char-medal__label { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+.char-medal__input {
+  position: relative; width: 2.2em; margin-top: -4px; padding: 0; text-align: center; cursor: text;
+  font: 700 34px/1 var(--font-digits); color: var(--color-gold-bright); background: none; border: 0; border-radius: 4px; outline: none;
+  text-shadow: 0 2px 3px #000, 0 0 18px rgba(236, 208, 143, .5); transition: background .15s, box-shadow .15s;
+}
+.char-medal__input:hover { background: rgba(236, 208, 143, .06); }
+.char-medal__input:focus { background: rgba(12, 10, 23, .55); box-shadow: 0 0 0 1px var(--color-gold), 0 0 12px rgba(201, 164, 92, .4); }
+.char-progress__xpbox { display: flex; flex-direction: column; gap: 6px; margin: -4px 0 0; }
+.char-progress__xpbar { margin: 0 2px; }
+.char-progress__xp { display: flex; justify-content: space-between; align-items: baseline; margin: 0 4px; font-size: 13px; }
+.char-progress__xp span { color: var(--color-text-dim); }
+.char-progress__xp b { font-family: var(--font-digits); color: var(--color-text); }
+.char-budget__icon { width: 18px; height: 18px; margin-right: 3px; vertical-align: -4px; filter: drop-shadow(0 1px 2px #000); }
+
+/* Медальон уровня: орнамент повышения уровня игры медленно вращается за щитом с числом */
+.char-medal { position: relative; flex: none; width: 96px; height: 96px; display: grid; place-items: center; }
+.char-medal__ornament, .char-medal__badge { position: absolute; pointer-events: none; }
+.char-medal__ornament {
+  inset: -12px; background: var(--color-gold); opacity: .55;
+  -webkit-mask: url('../../assets/ui/levelup_ornament.webp') center / contain no-repeat;
+  mask: url('../../assets/ui/levelup_ornament.webp') center / contain no-repeat;
+  animation: medal-turn 90s linear infinite;
+}
+.char-medal__badge {
+  inset: 18px 22px 15px;
+  background: linear-gradient(180deg, #4a3a6e, #1d1734 70%);
+  -webkit-mask: url('../../assets/ui/character_level_badge_background.webp') center / 100% 100% no-repeat;
+  mask: url('../../assets/ui/character_level_badge_background.webp') center / 100% 100% no-repeat;
+  filter: drop-shadow(0 0 1px var(--color-gold-bright)) drop-shadow(0 0 10px rgba(201, 164, 92, .45));
+}
+@keyframes medal-turn { to { transform: rotate(360deg); } }
+
+/* Плитки бюджета */
+.char-budget { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; }
+.char-budget__tile {
+  display: flex; flex-direction: column; align-items: center; gap: 2px; padding: 8px 4px 7px;
+  background: linear-gradient(180deg, rgba(42, 36, 66, .7), rgba(18, 15, 34, .8));
+  border: 1px solid rgba(201, 164, 92, .2); border-radius: 6px;
+  box-shadow: inset 0 1px 0 rgba(236, 208, 143, .08);
+  transition: border-color .2s, box-shadow .2s;
+}
+.char-budget__label { font-size: 11px; letter-spacing: .06em; font-variant-caps: all-small-caps; color: var(--color-text-dim); }
+.char-budget__value { font: 700 24px/1.1 var(--font-digits); color: var(--color-text); }
+.char-budget__tile--free .char-budget__value { color: var(--color-gold-bright); }
+.char-progress--over .char-budget__tile--spent { border-color: rgba(212, 87, 74, .7); box-shadow: 0 0 12px rgba(212, 87, 74, .3); }
+.char-progress--over .char-budget__tile--spent .char-budget__value,
+.char-progress--over .char-budget__tile--free .char-budget__value { color: #ff8f80; }
+
+/* Полоса: тёмная пустая дорожка в тонкой золотой рамке, заполненная часть — яркое золото
+   (пользователь 02.12: части были почти одного цвета) */
+.char-budget__bar {
+  position: relative; height: 12px; margin: -4px 2px 0;
+  background: linear-gradient(#07050f, #120e22);
+  border: 1px solid rgba(201, 164, 92, .55); border-radius: 3px;
+  box-shadow: inset 0 1px 3px rgba(0, 0, 0, .8);
+}
+.char-budget__bar > span {
+  position: absolute; left: 1px; top: 1px; bottom: 1px; width: calc((100% - 2px) * var(--fill));
+  background: linear-gradient(#fff0c2, #f2cd72 45%, #c9962f);
+  border-radius: 2px; box-shadow: 0 0 8px rgba(255, 214, 120, .6);
+  transition: width .35s var(--ease-out);
+}
+.char-progress--over .char-budget__bar > span { background: linear-gradient(90deg, #8f2f25, #e0685a); box-shadow: 0 0 10px rgba(212, 87, 74, .6); }
+
+.char-progress__over {
+  align-self: center; margin: -4px 0 0; padding: 2px 12px; border-radius: 999px;
+  font: 700 13px var(--font-text); color: #ffd0c8; background: rgba(212, 87, 74, .22); border: 1px solid rgba(212, 87, 74, .6);
+}
+.char-progress__actions { display: flex; flex-wrap: wrap; gap: 6px; }
+.char-progress__act { flex: 1 1 140px; min-width: 0; display: flex; flex-direction: column; gap: 4px; }
+.char-progress__act .kit-button { width: 100%; white-space: nowrap; }
+.char-progress__hint { margin: 0 2px; font-size: 11px; line-height: 1.35; color: var(--color-text-dim); }
+/* «Сбросить до законного» / «Вернуть все очки» — высота 45 px (малая кнопка — 38; пользователь 02.12) */
+.char-progress__actions .kit-button--small { height: 45px; }
+
+.char-attrs {
+  /* в узкой колонке — один столбец, чтобы числа не наезжали и не обрезались */
+  margin: 0; padding: 10px 0 0; list-style: none; display: grid; grid-template-columns: repeat(auto-fit, minmax(132px, 1fr)); gap: 2px 18px;
+  border-top: 1px solid var(--line-gold); font-size: 13px;
+}
+.char-attrs li { min-width: 0; display: flex; justify-content: space-between; gap: 8px; padding: 2px 0; }
+.char-attrs span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--color-text-dim); }
+.char-attrs b { flex: none; font-family: var(--font-digits); color: var(--color-gold-bright); }
+
+/* ---------- Корни и Колодцы ---------- */
+.char-points { display: flex; flex-direction: column; gap: 10px; }
+.char-points__warning { margin: 0; font-size: 12px; line-height: 1.4; color: var(--color-text-dim); }
+.char-points__refusal { display: block; color: var(--color-danger); font-size: 12px; }
+.char-points__kind { display: flex; flex-direction: column; gap: 2px; }
+.char-points__hint { margin: 0 0 0 4px; font-size: 12px; line-height: 1.4; color: var(--color-text-dim); }

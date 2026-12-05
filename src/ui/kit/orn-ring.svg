@@ -1,0 +1,5 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 12 12" width="12" height="12">
+  <!-- знак орнамента: кольцо с точкой, как уголки рамки block-frame.svg -->
+  <circle cx="6" cy="6" r="4.2" fill="#15112a" stroke="#d9b870" stroke-width="1.4"/>
+  <circle cx="6" cy="6" r="1.6" fill="#ecd08f"/>
+</svg>

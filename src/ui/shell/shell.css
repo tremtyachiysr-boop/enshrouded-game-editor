@@ -1,0 +1,198 @@
+/* Каркас окна: шапка, вкладки, три колонки, строка состояния; страница не прокручивается, колонки — внутри. */
+/* Минимум области под заголовком 1300×732 (в tauri.conf.json minHeight 764 = 732 + 32 заголовок своей рамки): ~1300 нужно шапке со всеми кнопками, высота — 16:9 от ширины */
+.app { display: flex; flex-direction: column; height: 100vh; min-width: 1300px; min-height: 732px; overflow: hidden; }
+.app-header {
+  position: relative; display: flex; align-items: center; gap: 18px; padding: 10px 24px 12px; flex: none;
+  background:
+    linear-gradient(180deg, rgba(27, 23, 48, .92), rgba(14, 11, 28, .96)),
+    url('../../assets/ui/fancy_box_background_pattern.webp') center / 420px;
+  box-shadow: 0 8px 24px rgba(0, 0, 0, .45);
+  z-index: 2;
+}
+/* Нижняя кромка шапки — свой орнамент (kit/ornament.css): знак по центру, линия тает к краям окна */
+.app-header::after {
+  content: ''; position: absolute; left: 0; right: 0; bottom: -6px; height: var(--orn-h); pointer-events: none; opacity: .85;
+  background: var(--orn-cap) center / var(--orn-cap-size) no-repeat, var(--orn-rail);
+  -webkit-mask: linear-gradient(90deg, transparent, #000 25% 75%, transparent); mask: linear-gradient(90deg, transparent, #000 25% 75%, transparent);
+}
+.app-header__logo { height: 116px; margin: -6px 0; width: auto; filter: drop-shadow(0 2px 6px rgba(0, 0, 0, .7)); }
+/* Блоки-режимы в шапке: «Редактор сейвов» и «Трейнер» — одинаковые рамки игры; выбранный подсвечен */
+.app-header__modes { display: flex; gap: 14px; min-width: 0; }
+/* Режимы — строго по центру окна (решение пользователя 02.12): шапка — три колонки, логотип слева, кнопки справа */
+.app-header { display: grid; grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr); }
+/* Логотип (решение пользователя 03.12): +25% (116 → 145 px) и по центру над левой колонкой вкладки:
+   рамка шириной колонки (330 px, на узком окне 300), сдвиг −6 px = отступ .app-main (18) − отступ шапки (24).
+   Отрицательные поля по вертикали — чтобы шапка почти не выросла. */
+.app-header__logo { justify-self: start; height: 145px; width: 330px; object-fit: contain; margin: -18px 0 -18px -6px; }
+@media (max-width: 1400px) { .app-header__logo { width: 300px; margin-left: 2px; } } /* отступ шапки там 16 px: 18 − 16 */
+.app-header__spacer { display: none; }
+.app-header__actions { justify-self: end; }
+.mode-card {
+  display: flex; flex-direction: column; justify-content: center; align-items: center; gap: 2px; min-width: 260px; flex: none; padding: 2px 10px; text-align: center;
+  font: inherit; color: var(--color-text-dim); cursor: pointer;
+  border: 18px solid transparent;
+  border-image: url('../kit/block-frame.svg') 24 fill / 18px stretch;
+  background: linear-gradient(rgba(27, 23, 48, .85), rgba(18, 15, 34, .9)); background-clip: padding-box;
+  filter: brightness(.8) saturate(.8); transition: filter .15s;
+}
+.mode-card:hover { filter: none; }
+.mode-card:disabled { opacity: .45; cursor: not-allowed; }
+.mode-card { position: relative; }
+/* Свечение выбранного режима — мягкое облако за блоком, без прямоугольного контура (пользователь 02.12:
+   drop-shadow обводил рамку резким прямоугольником). Блок без filter — облако уходит под него. */
+.mode-card[aria-pressed='true'] { filter: none; }
+.mode-card[aria-pressed='true']::before {
+  content: ''; position: absolute; inset: -30px -40px; z-index: -1; pointer-events: none;
+  background: radial-gradient(closest-side, rgba(220, 180, 100, .32), rgba(201, 164, 92, .12) 55%, transparent);
+  filter: blur(10px);
+}
+.mode-card[aria-pressed='true'] .mode-card__title { text-shadow: 0 2px 3px #000, 0 0 16px rgba(255, 214, 140, .45); }
+.mode-card:focus-visible { outline: 2px solid var(--color-gold-bright); outline-offset: 2px; }
+.mode-card__title {
+  font: 700 22px/1.1 var(--font-text); letter-spacing: .06em; font-variant-caps: small-caps;
+  color: var(--color-gold-bright); text-shadow: 0 2px 3px #000, 0 0 18px rgba(236, 208, 143, .2);
+}
+.mode-card[aria-pressed='false'] .mode-card__title { color: var(--color-gold); }
+.mode-card__sub { font-size: 12px; color: var(--color-text-dim); white-space: nowrap; }
+/* название режима — в одну строку: высота шапки не прыгает */
+.mode-card__title { white-space: nowrap; }
+/* Режим под шапкой и блок выбора сохранения */
+.app-mode-page { flex: 1; min-height: 0; display: flex; flex-direction: column; }
+.app-mode-page[hidden] { display: none; }
+.app-save-only { width: 330px; margin-bottom: 12px; }
+.save-block { display: flex; align-items: center; gap: 12px; min-width: 0; }
+/* выбор сейва — на всю ширину блока (с учётом отступов), имя слева, стрелка справа */
+.save-block > * { flex: 1; min-width: 0; }
+.save-block .slot-button { width: 100%; max-width: 100%; }
+.save-block .slot-button__label { flex: 1; min-width: 0; text-align: left; }
+.trainer-page { flex: 1; min-height: 0; }
+.app-header__spacer { flex: 1; }
+/* кнопки в строку, под «Сохранить» — строка причины (место под неё есть всегда: высота не прыгает) */
+.app-header__actions { display: grid; grid-template-columns: 1fr 1fr; column-gap: 10px; row-gap: 4px; align-items: center; }
+.app-header__actions.is-hidden { visibility: hidden; }
+/* кнопки шапки чуть крупнее обычных маленьких (+~17%, решение 02.12) */
+.app-header__actions .kit-button { min-width: 150px; height: 44px; padding: 0 18px; font-size: 15px; }
+.app-header__reason { grid-column: 2; min-height: 1.3em; max-width: 150px; justify-self: center; text-align: center; font-size: 12px; line-height: 1.3; font-style: italic; }
+.app-header__reason--warn { color: var(--color-danger); font-style: normal; }
+.app-header__reason--dim { color: var(--color-text-dim); }
+/* «Бэкапы» и «Сохранить» — по центру шапки по высоте (пользователь 02.12): строка причины не занимает
+   места в сетке, а висит под «Сохранить» */
+.app-header__actions { align-self: center; position: relative; }
+.app-header__reason { position: absolute; top: calc(100% + 4px); right: 0; width: 150px; max-width: none; }
+
+.slot-button {
+  display: inline-flex; align-items: center; gap: 10px; padding: 4px 12px 4px 6px; cursor: pointer; max-width: 420px;
+  background: rgba(12, 10, 23, .5); border: 1px solid rgba(201, 164, 92, .3); border-radius: 999px;
+  font-size: 17px; transition: border-color .2s, box-shadow .2s, background .2s;
+}
+.slot-button__label { flex: 0 1 auto; min-width: 0; color: var(--color-text); } /* бегущая строка (Marquee) */
+.slot-button:hover:not(:disabled) { border-color: var(--color-gold); background: rgba(42, 36, 66, .6); box-shadow: 0 0 12px rgba(201, 164, 92, .25); }
+.slot-button:focus-visible { outline: 2px solid var(--color-gold-bright); outline-offset: 2px; }
+.slot-button:disabled { cursor: not-allowed; opacity: .6; }
+/* Метка источника: значок + «Steam» / «Local» / «File» (без перевода) */
+.slot-badge {
+  display: inline-flex; align-items: center; gap: 6px; padding: 3px 10px 3px 7px; border-radius: 999px;
+  /* Steam — синяя */
+  font: 700 11.5px var(--font-text); letter-spacing: .06em; color: #eef5ff;
+  background: linear-gradient(180deg, #2f6fb8, #1a3c6e); border: 1px solid rgba(120, 190, 255, .7);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, .12), 0 0 10px rgba(80, 160, 255, .3);
+}
+.slot-badge__icon { display: inline-flex; width: 15px; height: 15px; color: #bfe0ff; }
+.slot-badge__icon svg { width: 100%; height: 100%; }
+.slot-badge--local { color: #eef6e6; background: linear-gradient(180deg, #3d5a2a, #1d2a15); border-color: rgba(143, 200, 98, .6); box-shadow: inset 0 1px 0 rgba(255, 255, 255, .08), 0 0 10px rgba(143, 200, 98, .18); }
+.slot-badge--local .slot-badge__icon { color: #a8dc7c; }
+.slot-badge--manual { color: var(--color-text); background: linear-gradient(180deg, #3a3446, #1d1a24); border-color: var(--color-gold-dim); box-shadow: none; }
+.slot-badge--manual .slot-badge__icon { color: var(--color-gold-bright); }
+.slot-group h3 { margin: 12px 0 6px; }
+.slot-group ul, .backups-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 4px; }
+.slot-item { display: flex; align-items: center; justify-content: space-between; gap: 12px; width: 100%; padding: 8px 12px; cursor: pointer; text-align: left; background: var(--color-panel-raised); border: 1px solid transparent; border-radius: 4px; }
+.slot-item:hover { border-color: var(--color-gold); }
+.slot-item[aria-current] { border-color: var(--color-gold-dim); }
+.slot-item__name { flex: 1; min-width: 0; text-align: left; } /* бегущая строка (Marquee) */
+.slot-item__level { flex: none; color: var(--color-text-dim); }
+.slot-list { list-style: none; margin: 0 0 12px; padding: 0; display: flex; flex-direction: column; gap: 6px; }
+.slot-actions { gap: 12px; margin: 16px 0 0 auto; }
+.backups-list li { display: flex; align-items: center; gap: 16px; }
+
+.backups-list__size { color: var(--color-text-dim); }
+.backups-files { gap: 8px; margin: 0 0 10px; }
+.backups-list__what { display: flex; flex-direction: column; flex: 1; min-width: 0; }
+.backups-list__hint { color: var(--color-text-dim); font-size: .85em; }
+.backups-error, .backups-warn { color: var(--color-danger); margin: 8px 0; }
+
+.app-tabs { flex: none; padding-top: 6px; }
+.app-main { flex: 1; min-height: 0; display: flex; flex-direction: column; padding: 14px 18px 12px; }
+.app-banner { margin: 0 0 8px; color: var(--color-danger); }
+
+.app-tab-page { flex: 1; min-height: 0; display: flex; flex-direction: column; }
+.app-tab-page[hidden] { display: none; }
+.char-tab {
+  flex: 1; min-height: 0; display: grid; grid-template-columns: 330px minmax(0, 1fr) 320px; gap: 18px; align-items: start;
+  /* одна прокрутка на всю вкладку: колонки и инвентарь рисуются целиком (решение пользователя 29.11) */
+  overflow-y: auto; overflow-x: hidden; padding-right: 6px;
+  /* место под полосу прокрутки всегда: дерево навыков не меняет ширину и не дёргается при заходе */
+  scrollbar-gutter: stable;
+}
+.char-tab__col { min-width: 0; display: flex; flex-direction: column; gap: 14px; }
+.char-tab__center { min-width: 0; display: flex; flex-direction: column; gap: 14px; container-type: inline-size; }
+/* Центральные блоки — в той же рамке с узорами, что и боковые панели (kit-panel--full: block-frame.svg) */
+.char-tab__tree {
+  /* дерево — фиксированной высоты (под окно, не ниже 380px); остальное ниже прокручивается вместе со страницей */
+  flex: none; height: max(380px, calc(100vh - 520px - var(--window-chrome-h, 0px))); display: flex; flex-direction: column;
+  border: 24px solid transparent;
+  border-image: url('../kit/block-frame.svg') 24 / 24px stretch;
+  background: #0b0816; background-clip: padding-box;
+  filter: drop-shadow(0 10px 18px rgba(0, 0, 0, .45));
+}
+.char-tab__tree > .tree { flex: 1; }
+.char-tab__bag {
+  flex: none; min-width: 0; display: flex; flex-direction: column; gap: 10px; padding: 0 4px 2px;
+  border: 24px solid transparent;
+  border-image: url('../kit/block-frame.svg') 24 fill / 24px stretch;
+  background:
+    linear-gradient(rgba(27, 23, 48, .9), rgba(18, 15, 34, .94)),
+    url('../../assets/ui/fancy_box_background_pattern.webp') center / 512px;
+  background-clip: padding-box;
+}
+.char-tab__tree > .tree { min-height: 0; }
+/* Развёрнутое окно: дерево — всё место над быстрым доступом и инвентарём (не ниже 240px),
+   центр вкладки помещается без прокрутки при любом размере инвентаря (решение пользователя 02.12). */
+:root[data-maximized] .char-tab { container-type: size; }
+:root[data-maximized] .char-tab__center { min-height: 100cqh; }
+:root[data-maximized] .char-tab__tree { flex: 1 1 0; height: auto; min-height: 240px; }
+.char-tab__inventory { padding: 4px 6px 4px 2px; } /* инвентарь всегда целиком, без своей прокрутки */
+
+@media (max-width: 1400px) {
+  .char-tab { grid-template-columns: 300px minmax(0, 1fr) 280px; gap: 14px; }
+  .char-tab .equip { --slot-size: 62px; }
+  .char-tab .equip__cards { column-gap: 4px; }
+  .mode-card__title { font-size: 19px; }
+  .mode-card { min-width: 220px; }
+  /* на узком окне промежутки в шапке меньше: кнопки в строку помещаются при минимуме 1300 */
+  .app-header { gap: 12px; padding-inline: 16px; }
+  .app-header__modes { gap: 10px; }
+}
+
+.version-warning { display: flex; flex-direction: column; gap: 14px; max-width: 460px; line-height: 1.45; }
+.version-warning p { margin: 0; }
+.version-warning__actions { display: flex; justify-content: flex-end; }
+
+/* Публичная сборка: ненавязчивое сообщение, что шрифт игры не найден */
+
+/* Окно «О программе» */
+.about { display: grid; gap: 10px; max-width: 560px; }
+.about p { margin: 0; }
+.about__name { font-family: var(--font-logo); font-size: 22px; color: var(--color-text); }
+.about__meta, .about__note { color: var(--color-text-dim); font-size: 13px; }
+.about__head { margin: 8px 0 0; font-size: 15px; }
+.about__thanks { margin: 0; padding-left: 18px; display: grid; gap: 4px; font-size: 13px; }
+.about__actions { gap: 12px; margin: 8px 0 0; justify-content: start; }
+.about__support-add { justify-content: start; margin: 0; }
+
+/* Узкое окно (до минимальной ширины 1312): блоки режимов и кнопки шапки уже, чтобы «Бэкапы» и «Сохранить»
+   не наезжали на «Трейнер» (отзыв пользователя 02.12). */
+@media (max-width: 1500px) {
+  .mode-card { min-width: 230px; }
+  .app-header__actions .kit-button { min-width: 118px; padding: 0 14px; }
+  .app-header__reason { max-width: 118px; }
+}

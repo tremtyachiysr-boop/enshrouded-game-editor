@@ -1,0 +1,41 @@
+[package]
+name = "ens-live"
+version = "0.1.0"
+edition.workspace = true
+license.workspace = true
+description = "Трейнер и «Онлайн» Enshrouded Game Editor: чтение/запись памяти запущенной игры"
+
+# Запись в игру (трейнер). Без признака (--no-default-features) в библиотеке нет ни кода записи,
+# ни дескриптора с правом записи. Приложение пробрасывает свой `trainer-write` сюда.
+[features]
+default = ["trainer-write"]
+trainer-write = []
+# Тестовая сборка для проверки в игре: включает функции «держать», ещё не проверенные в игре
+# (как отладочная сборка).
+trainer-unverified = []
+# Выпуск «1.0» (данные из установленной игры): высоты земли и таблица стопок не вшиты —
+# программа задаёт их из кэша (`ground::set_grid`, `profile::set_stacks`).
+external-data = []
+
+[dependencies]
+serde = { workspace = true }
+serde_json = { workspace = true }
+sha2 = { workspace = true }
+dirs = "5"
+chrono = "0.4"
+zstd = { workspace = true }
+
+[target.'cfg(windows)'.dependencies]
+windows-sys = { version = "0.61", features = [
+  "Win32_Foundation",
+  "Win32_Security",
+  "Win32_System_Diagnostics_Debug",
+  "Win32_System_Diagnostics_ToolHelp",
+  "Win32_System_Memory",
+  "Win32_System_ProcessStatus",
+  "Win32_System_Threading",
+  "Win32_UI_WindowsAndMessaging",
+] }
+
+[dev-dependencies]
+tempfile = "3"

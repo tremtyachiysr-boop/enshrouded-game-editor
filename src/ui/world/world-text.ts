@@ -1,0 +1,93 @@
+// Тексты вкладки «Сундуки» (ru/en). Свой словарь: общие файлы i18n правят параллельные сессии.
+import type { Lang } from '../../i18n';
+
+const RU = {
+  tab: 'Сундуки',
+  title: 'Сундуки',
+  name: 'Имя мира',
+  rename: 'Новое имя мира',
+  search: 'Найти предмет',
+  found: 'Найдено в сундуках: {c}, всего {t} шт.',
+  nothing: 'В сундуках мира такого нет',
+  chest: 'Сундук {n}',
+  slots: '{n}/{cap}',
+  empty: 'Сундук пуст',
+  noChests: 'В сейве мира сундуки не найдены',
+  readOnlyChest: 'Только просмотр',
+  upgrade: 'Улучшить сундук',
+  upgradeHint: 'Улучшить сундук: станет {cap} ячеек',
+  enchant: 'Зачаровать',
+  enchantHint: 'Зачаровать сундук: станет магическим, предметы останутся',
+  slot: 'Ячейка',
+  item: 'Предмет',
+  count: 'Количество',
+  level: 'Уровень',
+  cell: 'ячейка {n}',
+  pending: 'Изменений: {n}',
+  blocked: 'Сохранить сейчас нельзя: {why}',
+  reset: 'Отменить изменения',
+  noWorld: 'Файл мира не найден: {path}',
+  loading: 'Чтение мира…',
+  name_: {
+    empty: 'Имя пустое',
+    spaces: 'Без пробелов по краям',
+    long: 'Имя слишком длинное: не больше 30 латинских или 15 русских букв',
+    control: 'Недопустимые знаки',
+  },
+  confirm: {
+    rename: 'Имя мира: «{a}» → «{b}»',
+    chests: 'Сундуков изменено: {n}',
+    upgraded: 'Сундуков улучшено: {n}',
+  },
+  setLeft: 'Не поместилось в сундук: {n}',
+} as const;
+
+type Dict = typeof RU;
+type Widen<T> = { [K in keyof T]: T[K] extends string ? string : Widen<T[K]> };
+
+const EN: Widen<Dict> = {
+  tab: 'Chests',
+  title: 'Chests',
+  name: 'World name',
+  rename: 'New world name',
+  search: 'Find item',
+  found: 'Found in chests: {c}, {t} in total',
+  nothing: 'No such item in the world chests',
+  chest: 'Chest {n}',
+  slots: '{n}/{cap}',
+  empty: 'The chest is empty',
+  noChests: 'No chests found in the world save',
+  readOnlyChest: 'View only',
+  upgrade: 'Upgrade the chest',
+  upgradeHint: 'Upgrade the chest: it will have {cap} slots',
+  enchant: 'Enchant',
+  enchantHint: 'Enchant chest: it becomes magical, items stay',
+  slot: 'Slot',
+  item: 'Item',
+  count: 'Amount',
+  level: 'Level',
+  cell: 'slot {n}',
+  pending: 'Changes: {n}',
+  blocked: 'Cannot save right now: {why}',
+  reset: 'Discard changes',
+  noWorld: 'World file not found: {path}',
+  loading: 'Reading the world…',
+  name_: {
+    empty: 'The name is empty',
+    spaces: 'No leading or trailing spaces',
+    long: 'The name is too long: 30 Latin or 15 Russian letters at most',
+    control: 'Invalid characters',
+  },
+  confirm: {
+    rename: 'World name: “{a}” → “{b}”',
+    chests: 'Chests changed: {n}',
+    upgraded: 'Chests upgraded: {n}',
+  },
+  setLeft: 'Did not fit into the chest: {n}',
+};
+
+export type WorldText = Widen<Dict>;
+export const worldText = (lang: Lang): WorldText => (lang === 'en' ? EN : RU);
+
+/** Подстановка {ключ} в строку. */
+export const fill = (s: string, vars: Record<string, string | number>) => s.replace(/\{(\w+)\}/g, (m, k: string) => (k in vars ? String(vars[k]) : m));

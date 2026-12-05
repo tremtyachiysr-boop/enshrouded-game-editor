@@ -1,0 +1,13 @@
+[package]
+name = "ens-save-wasm"
+version = "0.1.0"
+edition.workspace = true
+license.workspace = true
+
+[lib]
+crate-type = ["cdylib", "rlib"]
+
+[dependencies]
+ens-save = { path = "../ens-save", default-features = false, features = ["pure-zstd"] }
+wasm-bindgen = "=0.2.130"
+serde_json.workspace = true

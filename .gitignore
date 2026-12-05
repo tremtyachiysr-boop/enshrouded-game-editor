@@ -1,0 +1,20 @@
+node_modules/
+dist/
+src-tauri/target/
+src-tauri/gen/
+src-tauri/target-public/
+src-tauri/target-test/
+src-tauri/target-gamedata/
+# Закрытые ключи подписи файлов поддержки — никогда в git (см. support/README.md)
+*.key
+
+# Справочные данные из игры — не коммитим (собираются локально из файлов игры)
+src/data/*
+!src/data/unobtainable-items.json
+!src/data/backpack-capacities.json
+src/assets/*
+!src/assets/fonts/
+src/assets/fonts/*
+!src/assets/fonts/NotoSerif-*.ttf
+crates/ens-live/data/
+crates/ens-live/profiles/*-stacks.json

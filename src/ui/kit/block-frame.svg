@@ -1,0 +1,20 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 72 72" width="72" height="72">
+  <defs>
+    <linearGradient id="g" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#f3dc9c"/><stop offset=".5" stop-color="#c9a45c"/><stop offset="1" stop-color="#9c7f45"/>
+    </linearGradient>
+    <g id="c">
+      <!-- уголок: кольцо с точкой на стыке линий и короткая скоба внутрь -->
+      <circle cx="7" cy="7" r="4.2" fill="#15112a" stroke="url(#g)" stroke-width="1.4"/>
+      <circle cx="7" cy="7" r="1.6" fill="#ecd08f"/>
+      <path d="M14 11.5 H20 M11.5 14 V20" stroke="#ecd08f" stroke-width="1.1" stroke-linecap="round"/>
+    </g>
+  </defs>
+  <!-- двойная линия: основная золотая и тонкая внутренняя -->
+  <rect x="7" y="7" width="58" height="58" fill="none" stroke="url(#g)" stroke-width="1.5"/>
+  <rect x="10.5" y="10.5" width="51" height="51" fill="none" stroke="#c9a45c" stroke-opacity=".38" stroke-width=".8"/>
+  <use href="#c"/>
+  <use href="#c" transform="translate(72 0) scale(-1 1)"/>
+  <use href="#c" transform="translate(0 72) scale(1 -1)"/>
+  <use href="#c" transform="translate(72 72) scale(-1 -1)"/>
+</svg>

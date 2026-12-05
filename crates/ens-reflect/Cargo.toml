@@ -1,0 +1,11 @@
+[package]
+name = "ens-reflect"
+version = "0.1.0"
+edition.workspace = true
+license.workspace = true
+
+[dependencies]
+thiserror.workspace = true
+
+[dev-dependencies]
+ens-kfc = { path = "../ens-kfc" }
