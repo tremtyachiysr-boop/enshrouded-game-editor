@@ -29,6 +29,7 @@ The program and this repository contain no game materials. On the first start th
 
 Ready-to-run builds:
 
+- **Nexus Mods:** https://www.nexusmods.com/enshrouded/mods/491
 - **GitHub:** the [Releases](https://github.com/tremtyachiysr-boop/enshrouded-game-editor/releases) page of this repository
 
 The program is a single `.exe`. Run it; no installer is needed.
