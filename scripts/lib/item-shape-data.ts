@@ -45,6 +45,8 @@ export function buildItemShape(src: DumpSource): {
   }
 
   const apply = (j: any, def: ItemDef): void => {
+    // краска: своя раскраска и нет явного запрета IsNonTintable («Этот предмет нельзя окрасить»)
+    if (j.itemColorCombinationSetup?.isSet && !(j.flags ?? []).includes('IsNonTintable')) def.paint = 1;
     if (!(j.flags ?? []).includes('HasPIDE')) return;
     const g: string = j.pidEntity;
     let tpl: ItemDef['tpl'];

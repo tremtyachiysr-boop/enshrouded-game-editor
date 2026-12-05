@@ -3,6 +3,7 @@
 // Любая отказанная операция возвращает ту же модель (===). Неизвестные предметы (unknown) нельзя
 // двигать, править, удалять и заменять; в рюкзак кладём только в ячейки раскладки (cells).
 import type { Catalog } from '../data/catalog';
+import { ARMOR_SLOTS } from '../data/types';
 import { flagsOf, type ItemEntry } from './character-view';
 import { entryAt, replaceSlots, type InventoryModel } from './inventory-cells';
 import {
@@ -23,13 +24,17 @@ export type ItemPatch = {
   upgradesApplied?: number;
   /** Самоцвет в гнезде: id и уровень; null — гнездо пустое. */
   gem?: { itemId: number; level: number } | null;
-  /** Краска вещи внешнего вида: id предмета палитры; null — без краски. */
+  /** Краска брони (и вещей внешнего вида): id предмета палитры; null — без краски. */
   color?: number | null;
 };
 
-/** Красить можно вещи внешнего вида (в игре краска встречается только у них). */
-export const isPaintable = (def: { debugName: string; category: string } | undefined): boolean =>
-  !!def && def.category === 'Equipment' && def.debugName.startsWith('Vanity_');
+/**
+ * Красить можно броню пяти слотов (голова, тело, руки, ноги, ступни) — и обычную, и вещи внешнего вида (Vanity_*):
+ * в слоты внешнего вида кладут и обычную броню. Только если игра разрешает (paint: своя раскраска
+ * itemColorCombinationSetup и нет флага IsNonTintable), иначе она пишет «Этот предмет нельзя окрасить». Кольца, оружие и прочее не красим.
+ */
+export const isPaintable = (def: { category: string; slot?: string; paint?: 1 } | undefined): boolean =>
+  !!def && def.category === 'Equipment' && !!def.paint && (ARMOR_SLOTS as readonly (string | undefined)[]).includes(def.slot);
 
 export const isEditable = (e: ItemEntry | null): e is ItemEntry => !!e && e.count > 0 && !e.unknown;
 

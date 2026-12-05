@@ -1,3 +1,6 @@
+/** Пять слотов брони (голова, тело, руки, ноги, ступни) — в этом порядке. */
+export const ARMOR_SLOTS = ['Armour_Head', 'Armour_UpperBody', 'Armour_Arms', 'Armour_LowerBody', 'Armour_Feet'] as const;
+
 export type ItemDef = {
   id: number;
   guid: string;
@@ -28,6 +31,8 @@ export type ItemDef = {
   perkMask?: number;
   /** gemSlotOverride.isSet: у оружия всегда есть гнездо камня. */
   gemOverride?: 1;
+  /** Игра даёт красить: itemColorCombinationSetup.isSet и нет флага IsNonTintable (иначе «Этот предмет нельзя окрасить»). */
+  paint?: 1;
 };
 
 /** Семейство предметов окна выбора (подраздел группы: «Голова», «Кровати», «Здоровье»); parent* — вкладка меню крафта над подразделом. */

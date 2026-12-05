@@ -3,7 +3,7 @@ import { useEffect, useState } from 'react';
 import { displayVersion } from './app-version';
 import { t, type Lang } from '../../i18n';
 import type { Platform, SupportStatus } from '../../platform/types';
-import { Button, Modal } from '../kit';
+import { Button, Marquee, Modal } from '../kit';
 import { GameBuildInfo } from './game-build';
 
 const THANKS = ['about.thanks.community', 'about.thanks.noto', 'about.thanks.keen'] as const;
@@ -59,10 +59,10 @@ export function AboutDialog({ open, onClose, platform, lang, installedBuild = nu
         <p>{t('about.what', lang)}</p>
         <GameBuildInfo lang={lang} installedBuild={installedBuild} />
         {sup && <SupportInfo sup={sup} lang={lang} note={note} />}
-        {/* Отдельной строкой: втроём с «Ko-fi» и «Закрыть» кнопки одинаковой ширины не помещались в окно (05.12). */}
+        {/* Все кнопки окна — одной колонкой одинаковой ширины (.about__buttons): в ряд они плыли и обрезали текст (05.12). */}
         {platform.support && (
-          <div className="kit-button-group about__support-add">
-            <Button variant="info" onClick={() => void add()}>{t('about.support.add', lang)}</Button>
+          <div className="kit-button-group about__buttons">
+            <Button variant="info" onClick={() => void add()}><Marquee>{t('about.support.add', lang)}</Marquee></Button>
           </div>
         )}
         <p className="about__note">{t('about.unofficial', lang)}</p>
@@ -71,9 +71,9 @@ export function AboutDialog({ open, onClose, platform, lang, installedBuild = nu
         <ul className="about__thanks">
           {THANKS.map((k) => <li key={k}>{t(k, lang)}</li>)}
         </ul>
-        <div className="kit-button-group kit-button-group--row about__actions">
-          <Button variant="success" onClick={() => void platform.openDonate().catch(() => {})}>{t('about.donate', lang)}</Button>
-          <Button variant="danger" onClick={onClose}>{t('about.close', lang)}</Button>
+        <div className="kit-button-group about__buttons about__actions">
+          <Button variant="success" onClick={() => void platform.openDonate().catch(() => {})}><Marquee>{t('about.donate', lang)}</Marquee></Button>
+          <Button variant="danger" onClick={onClose}><Marquee>{t('about.close', lang)}</Marquee></Button>
         </div>
         <p className="about__note about__donate-hint">{t('about.donate.hint', lang)}</p>
       </div>

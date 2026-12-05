@@ -188,9 +188,10 @@
 .about__meta, .about__note { color: var(--color-text-dim); font-size: 13px; }
 .about__head { margin: 8px 0 0; font-size: 15px; }
 .about__thanks { margin: 0; padding-left: 18px; display: grid; gap: 4px; font-size: 13px; }
-.about__actions { gap: 12px; margin: 8px auto 0; width: 420px; max-width: 100%; }
-/* «Добавить поддержку» — по центру, шириной как ряд кнопок ниже */
-.about__support-add { margin: 0 auto; width: 420px; max-width: 100%; grid-template-columns: 1fr; }
+/* Кнопки окна: одна колонка, ширина одна на всё окно — края кнопок на одной линии; длинная надпись бежит строкой */
+.about__buttons { grid-template-columns: 1fr; width: 320px; max-width: 100%; margin: 0 auto; }
+.about__buttons .kit-button__label { display: block; min-width: 0; }
+.about__actions { margin-top: 8px; }
 .about__donate-hint { text-align: center; }
 .about__support { display: grid; gap: 6px; }
 

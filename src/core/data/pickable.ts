@@ -2,7 +2,7 @@
 // в локализации и без иконки; Customization и ColorPalette (внешность) в инвентарь не кладутся.
 import { plainText } from './plain-text';
 import type { Catalog } from './catalog';
-import type { ItemDef } from './types';
+import { ARMOR_SLOTS, type ItemDef } from './types';
 import { MISC_GROUP } from './groups';
 import unobtainable from '../../data/unobtainable-items.json';
 
@@ -112,7 +112,7 @@ export function itemSignature(def: ItemDef, cat: Catalog): string {
   const desc = def.descKey !== undefined ? `${cat.text(def.descKey, 'ru') ?? ''}\n${cat.text(def.descKey, 'en') ?? ''}` : '';
   return JSON.stringify([
     def.category, def.slot, def.rarity, def.maxStack, def.levelMin, def.levelMax,
-    def.tpl, def.liquidMax, def.durMul, def.genRarity, def.noRarity, def.perkMask, def.gemOverride,
+    def.tpl, def.liquidMax, def.durMul, def.genRarity, def.noRarity, def.perkMask, def.gemOverride, def.paint,
     cat.itemInfo.items[def.id] ?? null, cat.stats.items[def.id] ?? null, desc,
   ]);
 }
@@ -213,7 +213,7 @@ const rawFood = (c: PickCell): number => (c.variants.every((v) => /^_?Food_.*_ra
 // и бейдж числа вариантов работают так же, как в обычной сетке.
 
 /** Слоты брони в порядке показа: шлем, нагрудник, перчатки, штаны, обувь. */
-export const SET_SLOTS = ['Armour_Head', 'Armour_UpperBody', 'Armour_Arms', 'Armour_LowerBody', 'Armour_Feet'] as const;
+export const SET_SLOTS = ARMOR_SLOTS;
 /** Классы по порядку сортировки; MultiClass — «любой класс». */
 export const SET_CLASSES = ['Warrior', 'Ranger', 'Mage', 'MultiClass'] as const;
 const SET_PART = /_(Helmet|Hood|Hat|Mask|Head|Chest|Arms|Gloves|Legs|Pants|Boots|Feet)(_.*)?$/i;

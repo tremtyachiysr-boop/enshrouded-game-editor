@@ -14,7 +14,15 @@ use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 
 /// Версия нашего извлечения: меняется вместе с логикой сборщиков или составом кэша → кэш пересобирается.
-pub const EXTRACTOR: u32 = 3; // 2: + картинки интерфейса, иконки, шрифт Harmonique; 3: + карта, высоты и стопки трейнера
+pub const EXTRACTOR: u32 = 4; // 2: + картинки интерфейса, иконки, шрифт Harmonique; 3: + карта, высоты и стопки трейнера; 4: + признак краски брони (paint)
+
+/// Самая старая версия извлечения, чей кэш годится как запасной и как источник готовых картинок (`reuse`):
+/// у 3 тот же состав файлов, нет только признака краски (без него краска просто не предлагается).
+pub const EXTRACTOR_COMPATIBLE: u32 = 3;
+
+fn compatible(m: &Manifest) -> bool {
+    (EXTRACTOR_COMPATIBLE..=EXTRACTOR).contains(&m.extractor)
+}
 
 /// Файлы данных, которые программа считает из игры (имена в `data/`). Остальные данные пока вшиты.
 pub const DATA_FILES: &[&str] = &[
@@ -199,7 +207,7 @@ pub(crate) fn data_files_present(dir: &Path) -> bool {
     DATA_FILES.iter().all(|f| std::fs::metadata(dir.join("data").join(f)).is_ok_and(|m| m.is_file() && m.len() > 0))
 }
 
-/// Прежний готовый кэш (любой версии игры, нашей версии извлечения; самый новый) — запасной,
+/// Прежний готовый кэш (любой версии игры, совместимой версии извлечения; самый новый) — запасной,
 /// если извлечь не удалось.
 pub fn latest_cache(root: &Path) -> Option<u64> {
     std::fs::read_dir(root)
@@ -208,7 +216,7 @@ pub fn latest_cache(root: &Path) -> Option<u64> {
         .filter_map(|n| n.parse::<u64>().ok())
         .filter(|&b| {
             let dir = build_dir(root, b);
-            read_manifest(&dir).is_some_and(|m| m.extractor == EXTRACTOR && complete(&dir, &m))
+            read_manifest(&dir).is_some_and(|m| compatible(&m) && complete(&dir, &m))
         })
         .max()
 }
@@ -260,7 +268,7 @@ pub fn reuse(prev: Option<&(PathBuf, Manifest)>, tmp: &Path, rel: &str, key: &st
     !bytes.is_empty() && write_synced(&dest, &bytes).is_ok()
 }
 
-/// Прежний готовый кэш нашей версии извлечения (для `reuse`): самый новый.
+/// Прежний готовый кэш совместимой версии извлечения (для `reuse`; картинки сверяются по ключам): самый новый.
 pub fn previous(root: &Path) -> Option<(PathBuf, Manifest)> {
     let b = latest_cache(root)?;
     let dir = build_dir(root, b);
@@ -504,6 +512,15 @@ mod tests {
         old.extractor = EXTRACTOR + 1;
         std::fs::write(build_dir(&root, 100).join("manifest.json"), serde_json::to_vec(&old).unwrap()).unwrap();
         assert!(!cache_ready(&root, &g));
+        assert_eq!(latest_cache(&root), None);
+        // кэш прежней совместимой версии извлечения: не готов (пересобрать), но годится запасным
+        old.extractor = EXTRACTOR_COMPATIBLE;
+        std::fs::write(build_dir(&root, 100).join("manifest.json"), serde_json::to_vec(&old).unwrap()).unwrap();
+        assert!(!cache_ready(&root, &g));
+        assert_eq!(latest_cache(&root), Some(100));
+        old.extractor = EXTRACTOR_COMPATIBLE - 1;
+        std::fs::write(build_dir(&root, 100).join("manifest.json"), serde_json::to_vec(&old).unwrap()).unwrap();
+        assert_eq!(latest_cache(&root), None);
     }
 
     #[test]

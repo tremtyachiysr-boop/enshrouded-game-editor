@@ -8,7 +8,7 @@ import { buildBytes } from '../../src/core/save/core';
 import { saveCharacter, type CharacterDocument } from '../../src/core/save/document';
 import { entryAt, layoutOf, type InventoryModel } from '../../src/core/save/inventory-cells';
 import {
-  addAt, changedCells, duplicateAt, duplicateMaxAt, moveItem, rarityOptions, refill, removeAt, repair, sameInventory, setCount, setFields,
+  addAt, changedCells, isPaintable, duplicateAt, duplicateMaxAt, moveItem, rarityOptions, refill, removeAt, repair, sameInventory, setCount, setFields,
 } from '../../src/core/save/inventory-edit';
 import { newEntry } from '../../src/core/save/new-entry';
 import { durabilityMaxOf } from '../../src/core/rules/item-rarity';
@@ -377,11 +377,25 @@ describe('«Дублировать» из меню: копия с максима
   });
 });
 
-describe('краска вещей внешнего вида', () => {
-  const vanity = [...cat.items.values()].find((d) => d.debugName.startsWith('Vanity_') && d.category === 'Equipment')!;
+describe('краска брони и вещей внешнего вида', () => {
+  const vanity = [...cat.items.values()].find((d) => d.debugName.startsWith('Vanity_') && d.category === 'Equipment' && d.paint)!;
   const palette = [...cat.items.values()].find((d) => d.category === 'ColorPalette')!;
 
-  it('ставится и снимается только у вещей внешнего вида, переживает сохранение', async () => {
+  it('красится броня пяти слотов — и вещи внешнего вида, и обычная; кольца и оружие нет', () => {
+    const defs = [...cat.items.values()];
+    expect(isPaintable(vanity)).toBe(true);
+    expect(isPaintable(defs.find((d) => d.debugName.startsWith('Armor_') && d.slot === 'Armour_LowerBody' && d.paint))).toBe(true);
+    // броня без своей раскраски — игра пишет «Этот предмет нельзя окрасить»
+    const bare = defs.find((d) => d.category === 'Equipment' && d.slot === 'Armour_Feet' && !d.paint);
+    expect(bare).toBeDefined();
+    expect(isPaintable(bare)).toBe(false);
+    // явный запрет игры IsNonTintable (маска ныряльщика): раскраска есть, но красить нельзя
+    expect(isPaintable(defs.find((d) => d.debugName === 'Armor_T6_Unique_Water_DivingMask_Helmet'))).toBe(false);
+    expect(isPaintable(defs.find((d) => d.slot === 'Armour_Ring'))).toBe(false);
+    expect(isPaintable(palette)).toBe(false);
+  });
+
+  it('ставится и снимается у брони, переживает сохранение', async () => {
     const free = [...cells].find((c) => c.startsWith('main:') && !entryAt(model, c))!;
     const m0 = addAt(model, free, newEntry(vanity.id, 0, 1, 1, cat), cat, cells);
     const painted = setFields(m0, free, { color: palette.id }, cat);
@@ -390,8 +404,9 @@ describe('краска вещей внешнего вида', () => {
     expect(e.flags & 0x08).toBe(0x08);
     // не палитра — краска не ставится
     expect(entryAt(setFields(m0, free, { color: material.id }, cat), free)!.color).toBeUndefined();
-    // не вещь внешнего вида — поле не появляется
-    expect(entryAt(setFields(model, 'main:16', { color: palette.id }, cat), 'main:16')!.color).toBeUndefined();
+    // не броня — поле не появляется
+    const plain = [...cells].find((c) => { const x = entryAt(model, c); return !!x && !isPaintable(cat.items.get(x.itemId)) && x.color === undefined; })!;
+    expect(entryAt(setFields(model, plain, { color: palette.id }, cat), plain)!.color).toBeUndefined();
     const off = entryAt(setFields(painted, free, { color: null }, cat), free)!;
     expect(off.color).toBeUndefined();
     expect(off.flags & 0x08).toBe(0);
