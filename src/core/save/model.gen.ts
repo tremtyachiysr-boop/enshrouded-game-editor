@@ -88,6 +88,10 @@ durability: Durability | null,
  */
 pair: [number, number] | null, 
 /**
+ * Признак 0x08: краска, id предмета палитры (`ColorPalette_*`).
+ */
+color: number | null, 
+/**
  * Признак 0x10.
  */
 upgrades: Upgrades | null, 

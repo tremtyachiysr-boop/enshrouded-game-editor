@@ -40,6 +40,16 @@ The program is a single `.exe`. Run it; no installer is needed.
 - Microsoft Edge WebView2 Runtime (already included in current Windows 10/11)
 - Enshrouded installed on the same computer
 
+## Using mods
+
+Mods that change game files (EML, Kiln, Ember and similar) can stop the program from reading the game on the first start. If that happens:
+
+1. Restore the original game files: in Steam, Enshrouded → Properties → Installed Files → **Verify integrity of game files**.
+2. Start the program once and let it read the game.
+3. Turn your mods back on.
+
+The program keeps what it read, so this is needed only once per game version. If the first start fails, the window shows the reason, and the same text is written to `first-run.log` in `%LOCALAPPDATA%\local.enshrouded.editor`. Please attach this file when you report a problem.
+
 ## Safety notes
 
 - Edit saves only when the game is closed. The program checks that the file did not change since you opened it.

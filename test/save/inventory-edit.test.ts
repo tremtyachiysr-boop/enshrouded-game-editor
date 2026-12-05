@@ -376,3 +376,29 @@ describe('«Дублировать» из меню: копия с максима
     expect(duplicateMaxAt(model, empty, bagOf(model), cat)).toBe(model); // пустая ячейка
   });
 });
+
+describe('краска вещей внешнего вида', () => {
+  const vanity = [...cat.items.values()].find((d) => d.debugName.startsWith('Vanity_') && d.category === 'Equipment')!;
+  const palette = [...cat.items.values()].find((d) => d.category === 'ColorPalette')!;
+
+  it('ставится и снимается только у вещей внешнего вида, переживает сохранение', async () => {
+    const free = [...cells].find((c) => c.startsWith('main:') && !entryAt(model, c))!;
+    const m0 = addAt(model, free, newEntry(vanity.id, 0, 1, 1, cat), cat, cells);
+    const painted = setFields(m0, free, { color: palette.id }, cat);
+    const e = entryAt(painted, free)!;
+    expect(e.color).toBe(palette.id);
+    expect(e.flags & 0x08).toBe(0x08);
+    // не палитра — краска не ставится
+    expect(entryAt(setFields(m0, free, { color: material.id }, cat), free)!.color).toBeUndefined();
+    // не вещь внешнего вида — поле не появляется
+    expect(entryAt(setFields(model, 'main:16', { color: palette.id }, cat), 'main:16')!.color).toBeUndefined();
+    const off = entryAt(setFields(painted, free, { color: null }, cat), free)!;
+    expect(off.color).toBeUndefined();
+    expect(off.flags & 0x08).toBe(0);
+
+    const d = await openCharacter(bytes, cat);
+    d.character.main = painted.main; d.character.extra = painted.extra; d.character.equipment = painted.equipment;
+    const back = await openCharacter(buildBytes(bytes, saveCharacter(d, cat)), cat);
+    expect(entryAt({ equipment: back.character.equipment, main: back.character.main, extra: back.character.extra }, free)!.color).toBe(palette.id);
+  });
+});

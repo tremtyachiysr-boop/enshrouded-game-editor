@@ -180,14 +180,19 @@
 /* Публичная сборка: ненавязчивое сообщение, что шрифт игры не найден */
 
 /* Окно «О программе» */
-.about { display: grid; gap: 10px; max-width: 560px; }
+/* Окно «О программе» шире обычного: содержимое не вылезает за правый край, кнопки по центру. */
+.kit-modal:has(.about) { width: min(620px, 100%); }
+.about { display: grid; gap: 10px; width: 100%; min-width: 0; }
 .about p { margin: 0; }
 .about__name { font-family: var(--font-logo); font-size: 22px; color: var(--color-text); }
 .about__meta, .about__note { color: var(--color-text-dim); font-size: 13px; }
 .about__head { margin: 8px 0 0; font-size: 15px; }
 .about__thanks { margin: 0; padding-left: 18px; display: grid; gap: 4px; font-size: 13px; }
-.about__actions { gap: 12px; margin: 8px 0 0; justify-content: start; }
-.about__support-add { justify-content: start; margin: 0; }
+.about__actions { gap: 12px; margin: 8px auto 0; width: 420px; max-width: 100%; }
+/* «Добавить поддержку» — по центру, шириной как ряд кнопок ниже */
+.about__support-add { margin: 0 auto; width: 420px; max-width: 100%; grid-template-columns: 1fr; }
+.about__donate-hint { text-align: center; }
+.about__support { display: grid; gap: 6px; }
 
 /* Узкое окно (до минимальной ширины 1312): блоки режимов и кнопки шапки уже, чтобы «Бэкапы» и «Сохранить»
    не наезжали на «Трейнер» (отзыв пользователя 02.12). */
@@ -196,3 +201,4 @@
   .app-header__actions .kit-button { min-width: 118px; padding: 0 14px; }
   .app-header__reason { max-width: 118px; }
 }
+.app-banner--unread { margin: 16px 0; max-width: 760px; line-height: 1.5; user-select: text; }

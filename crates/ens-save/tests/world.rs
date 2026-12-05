@@ -229,3 +229,24 @@ fn upgraded_chests_442_are_editable() {
     let caps: Vec<u16> = cs.iter().map(|c| c.capacity).collect();
     assert_eq!(&caps[..2], &[32, 40]);
 }
+
+/// Мир из отчёта об ошибке: сундуки читаются, покрашенные вещи в них — обычные записи.
+#[test]
+fn issue_world_chests_with_paint() {
+    let p = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+        .join("../../../сейвы-копии/чужие/issue1-Proxy1Nick/files/remote/world0.ksd");
+    if !p.is_file() {
+        eprintln!("пропуск: нет {}", p.display());
+        return;
+    }
+    let w = fs::read(p).unwrap();
+    let cat = catalog();
+    let v = world_view(&w, &cat, &DefaultCodec::default()).unwrap();
+    assert!(v.problem.is_none());
+    let items: usize = v.chests.iter().map(|c| c.items.len()).sum();
+    let painted = v.chests.iter().flat_map(|c| &c.items).filter(|i| i.item.color.is_some()).count();
+    let read_only = v.chests.iter().filter(|c| c.read_only.is_some()).count();
+    eprintln!("сундуков {}, записей {items}, покрашенных {painted}, только чтение {read_only}", v.chests.len());
+    assert!(v.chests.len() > 0);
+    assert_eq!(edit(&w, &[], &cat).unwrap(), w);
+}

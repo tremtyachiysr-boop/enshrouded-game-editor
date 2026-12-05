@@ -75,7 +75,7 @@ export function AboutDialog({ open, onClose, platform, lang, installedBuild = nu
           <Button variant="success" onClick={() => void platform.openDonate().catch(() => {})}>{t('about.donate', lang)}</Button>
           <Button variant="danger" onClick={onClose}>{t('about.close', lang)}</Button>
         </div>
-        <p className="about__note">{t('about.donate.hint', lang)}</p>
+        <p className="about__note about__donate-hint">{t('about.donate.hint', lang)}</p>
       </div>
     </Modal>
   );

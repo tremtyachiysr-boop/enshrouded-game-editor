@@ -49,6 +49,11 @@ const isTextTarget = (el: EventTarget | null) => {
   return !!n && (n.isContentEditable || ['INPUT', 'TEXTAREA', 'SELECT'].includes(n.tagName));
 };
 
+/** Сейв, открытый в прошлый раз (путь файла персонажа). */
+const LAST_SAVE_KEY = 'ens.lastSave';
+const loadLastSave = (): string | null => { try { return localStorage.getItem(LAST_SAVE_KEY); } catch { return null; } };
+const saveLastSave = (path: string) => { try { localStorage.setItem(LAST_SAVE_KEY, path); } catch { /* не страшно */ } };
+
 export function App({ platform }: { platform: Platform }) {
   const [lang, setLang] = useState<Lang>(loadLang);
   const cat = useMemo(() => loadCatalog(), []);
@@ -135,14 +140,20 @@ function Shell({ platform, cat, lang, onLang, state, dispatch }: {
     }
   }, [readSlot, dispatch, lang]);
 
+  // Открытый сейв запоминается: при следующем запуске откроется он
+  useEffect(() => { if (state.slot?.path) saveLastSave(state.slot.path); }, [state.slot?.path]);
+
   // Первый сейв открывается сам (и снова — после «Закройте Enshrouded», если сейв не был открыт)
   useEffect(() => {
     if (state.doc) return;
     let off = false;
     (async () => {
       try {
-        // открываем первый сейв, который прошёл проверку (читается); нечитаемые не выдаём за персонажа
-        const slot = (await platform.listSaves()).find((s) => !s.problem);
+        // открываем сейв прошлого запуска, если он есть и читается, иначе — первый, который прошёл проверку;
+        // нечитаемые не выдаём за персонажа
+        const slots = (await platform.listSaves()).filter((s) => !s.problem);
+        const last = loadLastSave();
+        const slot = slots.find((s) => s.path === last) ?? slots[0];
         if (!slot) {
           const running = await platform.gameRunning().catch(() => false);
           if (!off) setError(running ? 'game-running' : 'no-saves');
@@ -309,9 +320,16 @@ function Shell({ platform, cat, lang, onLang, state, dispatch }: {
             </p>
           )}
           {!doc && !error && <p>{t('app.loading', lang)}</p>}
-          {doc?.readOnly && <p className="app-banner" role="alert">{t('app.readOnly', lang, { msg: doc.readOnly })}</p>}
+          {doc?.readOnly && !doc.unreadCharacter && <p className="app-banner" role="alert">{t('app.readOnly', lang, { msg: doc.readOnly })}</p>}
+          {doc?.unreadCharacter && tab !== 'character' && <p className="app-banner" role="alert">{t('app.unreadCharacter', lang, { file: doc.path })}</p>}
           {/* «Персонаж» не размонтируется при переключении: дерево сохраняет масштаб и сдвиг */}
-          {doc && (
+          {doc?.unreadCharacter && tab === 'character' && (
+            <div className="app-tab-page">
+              <SaveBlock platform={platform} state={state} lang={lang} busy={busy} noSaves={error === 'no-saves'} onPick={requestOpen} />
+              <p className="app-banner app-banner--unread" role="alert">{t('app.unreadCharacter', lang, { file: doc.path })}</p>
+            </div>
+          )}
+          {doc && !doc.unreadCharacter && (
             <div className="app-tab-page" hidden={tab !== 'character'}>
               <CharacterTab state={state} dispatch={dispatch} cat={cat} lang={lang} loadouts={platform.loadouts}
                 top={<SaveBlock platform={platform} state={state} lang={lang} busy={busy} noSaves={error === 'no-saves'} onPick={requestOpen} />} />

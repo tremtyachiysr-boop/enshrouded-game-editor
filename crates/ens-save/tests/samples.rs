@@ -68,3 +68,61 @@ fn level_edit_on_every_character_sample() {
     }
     eprintln!("правка уровня проверена на {edited} файлах");
 }
+
+/// Сейв из отчёта об ошибке (покрашенные вещи): персонаж читается целиком, сборка без правок
+/// даёт те же байты, краска сохраняется при правке. Файла нет — тест пропускается.
+#[test]
+fn painted_items_are_read() {
+    let Some(dir) = samples_dir() else { return };
+    let path = dir.join("чужие/issue1-Proxy1Nick/files/remote/character0.ksd");
+    if !path.is_file() {
+        eprintln!("пропуск: нет {}", path.display());
+        return;
+    }
+    let bytes = std::fs::read(&path).unwrap();
+    let model = parse(&bytes).unwrap();
+    let ch = model
+        .blocks
+        .iter()
+        .find_map(|b| match &b.body {
+            Body::Character(ch) => Some(ch),
+            _ => None,
+        })
+        .expect("player_character не разобран");
+    let painted = ch
+        .equipment
+        .iter()
+        .chain(&ch.main)
+        .chain(&ch.extra)
+        .filter(|i| matches!(i, ens_save::model::Item::Known(k) if k.color.is_some()))
+        .count();
+    assert!(painted > 0, "в образце есть покрашенные вещи");
+    assert_eq!(build(&bytes, &model).unwrap(), bytes);
+
+    let mut edited = model.clone();
+    for block in &mut edited.blocks {
+        if let Body::Character(ch) = &mut block.body {
+            ch.level += 1;
+        }
+    }
+    let out = build(&bytes, &edited).unwrap();
+    let again = parse(&out).unwrap();
+    let ch2 = again
+        .blocks
+        .iter()
+        .find_map(|b| match &b.body {
+            Body::Character(ch) => Some(ch),
+            _ => None,
+        })
+        .unwrap();
+    assert_eq!(ch2.main, ch.main);
+    assert_eq!(ch2.equipment, ch.equipment);
+    for i in ch.equipment.iter().chain(&ch.main).chain(&ch.extra) {
+        if let ens_save::model::Item::Known(k) = i {
+            if let Some(c) = k.color {
+                eprintln!("покрашено: {} краска {} флаги {:?}", k.id, c, (k.level, k.durability.is_some(), k.upgrades.is_some()));
+            }
+        }
+    }
+    eprintln!("покрашенных вещей: {painted}");
+}

@@ -161,6 +161,9 @@ pub async fn game_data_open(app: AppHandle) -> Result<GameInfo, String> {
     let app2 = app.clone();
     let st = tauri::async_runtime::spawn_blocking(move || game_data_status(app2)).await.map_err(|e| e.to_string())??;
     let info = st.game.ok_or("game-not-found")?;
+    if let Ok(dir) = local_dir(&app) {
+        let _ = LOG_FILE.set(dir.join(FIRST_RUN_LOG));
+    }
     let dir = info.dir.clone();
     let game = on_big_stack(move || dump::open(Path::new(&dir)))
         .await
@@ -185,6 +188,35 @@ pub fn game_data_forget(app: AppHandle, build: u64) -> Result<(), String> {
 }
 
 /// Закрыть игру (после извлечения или при ошибке): освобождает память индекса.
+/// Журнал сбоев первого запуска: точная причина, по которой не прочитались данные игры, и ресурсы игры,
+/// пропущенные при чтении (например, изменённые модами).
+const FIRST_RUN_LOG: &str = "first-run.log";
+static LOG_FILE: OnceLock<PathBuf> = OnceLock::new();
+
+/// Записать в журнал ресурсы, пропущенные или разобранные не до конца (не больше 20 строк на раз).
+fn note_skipped(what: &str, lines: &[String]) {
+    if lines.is_empty() {
+        return;
+    }
+    let Some(file) = LOG_FILE.get() else { return };
+    let mut text = format!("{} {what}: ресурсов с отклонениями {}
+", ens_save::io::stamp_now(), lines.len());
+    for l in lines.iter().take(20) {
+        text.push_str(&format!("  {l}
+"));
+    }
+    crate::saves::log_error(file, &text);
+}
+
+/// Записать строку о сбое первого запуска в журнал в папке данных программы; возвращает путь журнала.
+#[tauri::command(async)]
+pub fn game_data_log(app: AppHandle, line: String) -> Result<String, String> {
+    let file = local_dir(&app)?.join(FIRST_RUN_LOG);
+    crate::saves::log_error(&file, &format!("{} {line}
+", ens_save::io::stamp_now()));
+    Ok(file.display().to_string())
+}
+
 #[tauri::command]
 pub fn game_data_close() {
     *SESSION.lock().unwrap_or_else(|p| p.into_inner()) = None;
@@ -401,7 +433,8 @@ fn fill_cache(
         let ground: Vec<u8> = world.base_height.iter().flat_map(|v| v.to_le_bytes()).collect();
         stage_file(&tmp, TRAINER_GROUND, &ground)?;
         written.insert(TRAINER_GROUND.into(), format!("ground-{}", s.info.build));
-        let items = dump::dump_types(&s.game, &["ItemInfo".to_string()], ens_pipeline::par::default_threads())?;
+        let (items, skipped) = dump::dump_types_tolerant(&s.game, &["ItemInfo".to_string()], ens_pipeline::par::default_threads())?;
+        note_skipped("таблица стопок", &skipped);
         let docs = items.into_values().next().unwrap_or_default();
         let table = ens_pipeline::stacks::collect_docs(docs.iter().map(|d| d.1.as_slice()))?;
         stage_file(&tmp, TRAINER_STACKS, ens_pipeline::stacks::to_json(s.info.steam_build, &table).as_bytes())?;
@@ -585,9 +618,33 @@ fn session_route(s: &Session, parts: &[&str], query: &str) -> Result<Vec<u8>, St
                 .copied()
                 .collect();
             let infos: Vec<ens_kfc::ResourceInfo> = page.iter().map(|x| x.1).collect();
-            let docs = dump::docs(g, &infos, ens_pipeline::par::default_threads())?;
-            let names: Vec<String> = page.iter().map(|x| format!("{}.json", x.0)).collect();
-            let mut out = format!("{{\"total\":{},\"names\":{},\"docs\":[", all.len(), serde_json::to_string(&names).map_err(|e| e.to_string())?).into_bytes();
+            // Ресурс, который не разобрался (файлы игры изменены модами), пропускается вместе со своим именем.
+            let mut docs = Vec::with_capacity(page.len());
+            let mut names = Vec::with_capacity(page.len());
+            let mut skipped = Vec::new();
+            for (x, r) in page.iter().zip(dump::docs_all(g, &infos, ens_pipeline::par::default_threads())) {
+                match r {
+                    Ok(d) => {
+                        if let Some(why) = d.incomplete {
+                            skipped.push(format!("не до конца {}: {why}", x.0));
+                        }
+                        docs.push(d.json);
+                        names.push(format!("{}.json", x.0));
+                    }
+                    Err(e) => skipped.push(format!("пропущен {}: {e}", x.0)),
+                }
+            }
+            let failed: Vec<String> = skipped.iter().filter(|x| x.starts_with("пропущен")).cloned().collect();
+            dump::too_many_skipped(failed.len(), page.len(), &failed)?;
+            note_skipped(&format!("чтение {ty}"), &skipped);
+            // `taken` — сколько ресурсов страница взяла (с пропущенными): окно сдвигает `from` на это число.
+            let mut out = format!(
+                "{{\"total\":{},\"taken\":{},\"names\":{},\"docs\":[",
+                all.len(),
+                page.len(),
+                serde_json::to_string(&names).map_err(|e| e.to_string())?
+            )
+            .into_bytes();
             for (i, d) in docs.iter().enumerate() {
                 if i > 0 {
                     out.push(b',');
@@ -602,7 +659,11 @@ fn session_route(s: &Session, parts: &[&str], query: &str) -> Result<Vec<u8>, St
             let idx = s.index(ty)?;
             let stem = file_stem(name);
             let hit = idx.iter().find(|x| x.0 == stem).ok_or_else(|| format!("нет {ty}/{name}"))?;
-            Ok(dump::docs(g, &[hit.1], 1)?.remove(0))
+            let doc = dump::docs_all(g, &[hit.1], 1).remove(0).map_err(|e| format!("{ty}/{name}: {e}"))?;
+            if let Some(why) = &doc.incomplete {
+                note_skipped(&format!("чтение {ty}"), &[format!("не до конца {name}: {why}")]);
+            }
+            Ok(doc.json)
         }
         ["map", "layers", dir] => {
             let names = s.map()?.names(dir).ok_or_else(|| format!("нет папки слоёв {dir}"))?;
@@ -610,7 +671,8 @@ fn session_route(s: &Session, parts: &[&str], query: &str) -> Result<Vec<u8>, St
         }
         // Все ресурсы типа: JSON-массив документов по порядку имён файлов выгрузки.
         ["dump", ty] if plain(ty) => {
-            let all = dump::dump_types(g, &[ty.to_string()], ens_pipeline::par::default_threads())?;
+            let (all, skipped) = dump::dump_types_tolerant(g, &[ty.to_string()], ens_pipeline::par::default_threads())?;
+            note_skipped(&format!("чтение {ty}"), &skipped);
             let docs = all.into_values().next().unwrap_or_default();
             let mut out = Vec::with_capacity(docs.iter().map(|d| d.1.len() + 1).sum::<usize>() + 2);
             out.push(b'[');
@@ -634,8 +696,8 @@ fn session_route(s: &Session, parts: &[&str], query: &str) -> Result<Vec<u8>, St
             let info = found.first().ok_or_else(|| format!("нет {ty}/{guid}"))?;
             let mut parser = ens_reflect::ResourceParser::new(&g.reg);
             let doc = dump::resource_json(&g.reg, &mut parser, &mut g.archive.reader(), info)?;
-            if let Some(why) = doc.incomplete {
-                return Err(format!("{ty}/{guid}: {why}"));
+            if let Some(why) = &doc.incomplete {
+                note_skipped(&format!("чтение {ty}"), &[format!("не до конца {guid}: {why}")]);
             }
             Ok(doc.json)
         }

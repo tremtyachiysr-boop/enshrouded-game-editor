@@ -14,3 +14,5 @@
 .first-run__problem { margin: 0; line-height: 1.45; color: #e8a27a; }
 .first-run__actions { display: flex; gap: 10px; flex-wrap: wrap; }
 .first-run__actions > * { flex: 1 1 0; }
+.first-run__detail { margin: 0; font-size: 13px; opacity: 0.8; line-height: 1.4; word-break: break-word; user-select: text; }
+.first-run__hint { word-break: break-word; }

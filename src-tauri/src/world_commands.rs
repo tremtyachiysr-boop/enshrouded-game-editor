@@ -97,7 +97,7 @@ mod tests {
             r#"[{"kind":"count","chest":10,"prefab":1,"slot":2,"item":3,"count":4},
                 {"kind":"level","chest":10,"prefab":1,"slot":2,"item":3,"level":5},
                 {"kind":"chest","chest":10,"prefab":1,"before":[],"after":[{"slot":0,"id":3,"count":1,"level":null,
-                  "durability":null,"pair":null,"upgrades":null,"gem":null,"rest":""}]},
+                  "durability":null,"pair":null,"color":null,"upgrades":null,"gem":null,"rest":""}]},
                 {"kind":"rename","name":"SR"}]"#,
         )
         .unwrap();

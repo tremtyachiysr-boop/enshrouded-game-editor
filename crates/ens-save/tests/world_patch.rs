@@ -274,7 +274,7 @@ fn set_chest(c: &Chest, after: Vec<KnownItem>) -> WorldEdit {
 }
 
 fn plain(slot: u8, id: u32, count: u16) -> KnownItem {
-    KnownItem { slot, id, count, level: None, durability: None, pair: None, upgrades: None, gem: None, rest: Default::default() }
+    KnownItem { slot, id, count, level: None, durability: None, pair: None, color: None, upgrades: None, gem: None, rest: Default::default() }
 }
 
 /// Складываемый предмет из справочника (тот, что уже лежит в сундуках мира).

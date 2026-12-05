@@ -27,7 +27,7 @@ fn logged<T>(what: &str, path: &str, result: Result<T, String>) -> Result<T, Str
     result
 }
 
-fn log_error(file: &Path, line: &str) {
+pub(crate) fn log_error(file: &Path, line: &str) {
     use std::io::Write;
     if fs::metadata(file).is_ok_and(|m| m.len() > ERROR_LOG_MAX) {
         let _ = fs::remove_file(file);

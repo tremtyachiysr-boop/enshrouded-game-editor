@@ -6,13 +6,15 @@ import { open } from '@tauri-apps/plugin-dialog';
 import { loadLang, t, type Lang, type MessageKey } from '../i18n';
 import { Button } from '../ui/kit/Button';
 import { revealWindow } from '../ui/shell/reveal';
-import { ExtractError, extract, forgetCache, gameDataStatus, loadData, setGameDir, type Status } from './loader';
+import { ExtractError, errorText, extract, forgetCache, gameDataStatus, loadData, logFailure, setGameDir, type Status } from './loader';
 import './first-run.css';
 
 type Step = 'find' | 'read' | 'load';
 type View =
   | { kind: 'busy'; step: Step; part: number; status: Status | null }
-  | { kind: 'problem'; message: MessageKey; vars?: Record<string, string | number>; status: Status | null; retry: boolean };
+  | { kind: 'problem'; message: MessageKey; vars?: Record<string, string | number>; status: Status | null; retry: boolean;
+      /** Точная причина сбоя и файл журнала, куда она записана. */
+      detail?: string; log?: string | null };
 
 const STEPS: Step[] = ['find', 'read', 'load'];
 
@@ -34,10 +36,10 @@ export function FirstRun({ onReady }: { onReady: () => void }) {
       await loadData(build);
       onReady();
     } catch (e) {
-      console.error('first run:', e);
+      const log = await logFailure('загрузка сохранённых данных', e, build);
       // Сохранённые данные не открылись (повреждены): забываем их — «Повторить» прочитает игру заново.
       await forgetCache(build).catch(() => {});
-      setView({ kind: 'problem', message: 'boot.fail.load', status, retry: true });
+      setView({ kind: 'problem', message: 'boot.fail.load', status, retry: true, detail: errorText(e), log });
     }
   }, [onReady]);
 
@@ -59,12 +61,12 @@ export function FirstRun({ onReady }: { onReady: () => void }) {
         const stage = e instanceof ExtractError ? e.stage : 'read';
         // «unsupported|…» при записи — картинка игры не получилась: это версия игры, а не диск.
         const disk = stage === 'save' && !String((e as Error)?.message ?? e).includes('unsupported|');
-        console.error('first run:', e);
-        setView({ kind: 'problem', message: disk ? 'boot.fail.save' : 'boot.fail.read', status: st, retry: true });
+        const log = await logFailure('чтение данных игры', e, st.game.build);
+        setView({ kind: 'problem', message: disk ? 'boot.fail.save' : 'boot.fail.read', status: st, retry: true, detail: errorText(e), log });
       }
     } catch (e) {
-      console.error('first run:', e);
-      setView({ kind: 'problem', message: 'boot.fail.load', status: null, retry: true });
+      const log = await logFailure('первый запуск', e);
+      setView({ kind: 'problem', message: 'boot.fail.load', status: null, retry: true, detail: errorText(e), log });
     } finally {
       running.current = false;
     }
@@ -81,8 +83,8 @@ export function FirstRun({ onReady }: { onReady: () => void }) {
     try {
       st = await setGameDir(dir);
     } catch (e) {
-      console.error('first run:', e);
-      return setView({ kind: 'problem', message: 'boot.fail.save', status: view.status, retry: true });
+      const log = await logFailure('выбор папки игры', e);
+      return setView({ kind: 'problem', message: 'boot.fail.save', status: view.status, retry: true, detail: errorText(e), log });
     }
     void run(st);
   };
@@ -118,6 +120,8 @@ export function FirstRun({ onReady }: { onReady: () => void }) {
         {view.kind === 'problem' && (
           <>
             <p className="first-run__problem" role="alert">{t(view.message, lang, view.vars)}</p>
+            {view.detail && <p className="first-run__detail">{t('boot.detail', lang, { text: view.detail })}</p>}
+            {view.log && <p className="first-run__hint">{t('boot.logged', lang, { path: view.log })}</p>}
             {view.status?.fallback != null && (
               <p className="first-run__hint">{t('boot.useOldHint', lang, { v: view.status.fallback })}</p>
             )}

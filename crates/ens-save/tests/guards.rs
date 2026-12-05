@@ -45,6 +45,7 @@ fn plain_item(slot: u8, id: u32) -> Item {
         level: None,
         durability: None,
         pair: None,
+        color: None,
         upgrades: None,
         gem: None,
         rest: Bytes::default(),

@@ -113,6 +113,20 @@ declare global {
 /** Забыть кэш версии игры, который не открылся: следующая попытка считает данные из игры заново. */
 export const forgetCache = (build: number) => invoke('game_data_forget', { build });
 
+/** Причина сбоя одной строкой: текст ошибки как есть. */
+export const errorText = (e: unknown): string => {
+  if (e instanceof ExtractError) return `${e.stage}: ${e.message}`;
+  if (e instanceof Error) return e.message || e.name;
+  return String(e);
+};
+
+/** Записать причину сбоя в журнал первого запуска; путь журнала или null, если записать не вышло. */
+export async function logFailure(where: string, e: unknown, build?: number): Promise<string | null> {
+  console.error('first run:', e);
+  const line = `${where}${build ? ` (версия игры ${build})` : ''}: ${errorText(e)}`;
+  return invoke<string>('game_data_log', { line }).catch(() => null);
+}
+
 /** Выбрать кэш версии игры и загрузить все файлы данных в общий объект. */
 export async function loadData(build: number): Promise<void> {
   await invoke('game_data_use', { build });

@@ -125,6 +125,7 @@ fn main() {
         game_data::game_data_put_image,
         game_data::game_data_tiles_todo,
         game_data::game_data_put_tile,
+        game_data::game_data_log,
     ]);
     // Команды данных из игры — по приставке имени, остальное — общий список.
     let builder = builder.invoke_handler(move |invoke| {

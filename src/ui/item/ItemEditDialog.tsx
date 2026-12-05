@@ -1,11 +1,11 @@
-// Окно «Предмет»: иконка, живая подсказка и поля правки (количество, редкость, уровень, улучшения, прочность, жидкость, самоцвет).
+// Окно «Предмет»: иконка, живая подсказка и поля правки (количество, редкость, уровень, улучшения, прочность, жидкость, самоцвет, краска).
 // Показываются только поля, которые есть у записи: набор флагов записи не меняется. Данные приходят целиком
 // от хранилища, поэтому подсказка пересчитывается сразу после каждой правки.
 import { useMemo } from 'react';
 import type { Catalog } from '../../core/data/catalog';
 import { gemOf } from '../../core/rules/item-info';
 import type { ItemEntry } from '../../core/save/character-view';
-import { rarityOptions, upgradesCap, type ItemPatch } from '../../core/save/inventory-edit';
+import { isPaintable, rarityOptions, upgradesCap, type ItemPatch } from '../../core/save/inventory-edit';
 import { levelBounds, RARITY_NAMES, baseBounds, levelCap } from '../../core/rules/item-rarity';
 import { t, type Lang, type MessageKey } from '../../i18n';
 import { ItemSlot } from '../character/ItemSlot';
@@ -32,6 +32,9 @@ export function ItemEditDialog({ open, entry, cat, lang, onEdit, onAction, onRem
   const def = cat.items.get(entry.itemId);
   const gems = useMemo(() => [...cat.items.values()]
     .filter((d) => d.category === 'WeaponGem' && d.nameKey !== undefined && cat.text(d.nameKey, lang))
+    .sort((a, b) => itemName(cat, a.id, lang).localeCompare(itemName(cat, b.id, lang), lang)), [cat, lang]);
+  const palettes = useMemo(() => [...cat.items.values()]
+    .filter((d) => d.category === 'ColorPalette' && d.nameKey !== undefined && cat.text(d.nameKey, lang))
     .sort((a, b) => itemName(cat, a.id, lang).localeCompare(itemName(cat, b.id, lang), lang)), [cat, lang]);
   if (!def) return null;
 
@@ -122,6 +125,19 @@ export function ItemEditDialog({ open, entry, cat, lang, onEdit, onAction, onRem
                   onChange={(level) => setGem(gem.itemId, level)} />
               )}
             </div>
+          )}
+          {(isPaintable(def) || entry.color !== undefined) && (
+            <label className="item-edit__label">
+              <span>{t('inv.edit.color', lang)}</span>
+              <select className="item-edit__select item-edit__color" value={entry.color ?? 0}
+                onChange={(e) => onEdit({ patch: { color: Number(e.target.value) || null } })}>
+                <option value={0}>{t('inv.edit.colorNone', lang)}</option>
+                {/* краска из сейва, которой нет в каталоге, остаётся выбранной */}
+                {entry.color !== undefined && !palettes.some((p) => p.id === entry.color) &&
+                  <option value={entry.color}>{itemName(cat, entry.color, lang)}</option>}
+                {palettes.map((p) => <option key={p.id} value={p.id}>{itemName(cat, p.id, lang)}</option>)}
+              </select>
+            </label>
           )}
         </div>
       </div>

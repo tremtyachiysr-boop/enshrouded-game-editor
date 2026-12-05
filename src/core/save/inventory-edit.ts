@@ -23,7 +23,13 @@ export type ItemPatch = {
   upgradesApplied?: number;
   /** Самоцвет в гнезде: id и уровень; null — гнездо пустое. */
   gem?: { itemId: number; level: number } | null;
+  /** Краска вещи внешнего вида: id предмета палитры; null — без краски. */
+  color?: number | null;
 };
+
+/** Красить можно вещи внешнего вида (в игре краска встречается только у них). */
+export const isPaintable = (def: { debugName: string; category: string } | undefined): boolean =>
+  !!def && def.category === 'Equipment' && def.debugName.startsWith('Vanity_');
 
 export const isEditable = (e: ItemEntry | null): e is ItemEntry => !!e && e.count > 0 && !e.unknown;
 
@@ -104,6 +110,12 @@ export function setFields<M extends InventoryModel>(model: M, key: string, patch
     const gd = patch.gem && cat.items.get(patch.gem.itemId);
     if (patch.gem === null || !gd || gd.category !== 'WeaponGem') n.gem = new Uint8Array(5);
     else { const r = levelBounds(gd); n.gem = encodeGem(patch.gem.itemId, r ? clampInt(patch.gem.level, r.min, r.max) : clampInt(patch.gem.level, 1, 105)); }
+  }
+  if (patch.color !== undefined && (isPaintable(def) || e.color !== undefined)) {
+    const pd = patch.color !== null ? cat.items.get(patch.color) : undefined;
+    if (patch.color === null) delete n.color;
+    else if (pd?.category === 'ColorPalette' && isPaintable(def)) n.color = patch.color;
+    n.flags = flagsOf(n);
   }
   return sameEntry(e, n) ? model : replaceSlots(model, [[key, n]]);
 }
@@ -218,7 +230,7 @@ export function sameEntry(a: ItemEntry | null | undefined, b: ItemEntry | null |
   return a.slot === b.slot && a.itemId === b.itemId && a.count === b.count && a.level === b.level &&
     a.durability === b.durability && a.durabilityMax === b.durabilityMax && a.liquid === b.liquid &&
     a.liquidMax === b.liquidMax && a.upgradesMax === b.upgradesMax && a.upgradesApplied === b.upgradesApplied &&
-    bytesEq(a.gem, b.gem) && !!a.unknown === !!b.unknown;
+    a.color === b.color && bytesEq(a.gem, b.gem) && !!a.unknown === !!b.unknown;
 }
 
 const sameList = (a: ItemEntry[], b: ItemEntry[]): boolean => {

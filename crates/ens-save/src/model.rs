@@ -179,6 +179,9 @@ pub struct KnownItem {
     /// Признак 0x04: два числа, смысл не установлен.
     #[serde(deserialize_with = "required")]
     pub pair: Option<[u32; 2]>,
+    /// Признак 0x08: краска, id предмета палитры (`ColorPalette_*`).
+    #[serde(deserialize_with = "required")]
+    pub color: Option<u32>,
     /// Признак 0x10.
     #[serde(deserialize_with = "required")]
     pub upgrades: Option<Upgrades>,

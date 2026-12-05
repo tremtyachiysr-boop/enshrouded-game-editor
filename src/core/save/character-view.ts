@@ -11,7 +11,7 @@ export type ItemEntry = {
   slot: number;
   itemId: number;
   count: number;
-  /** Какие поля заполнены (0x01 уровень, 0x02 прочность, 0x04 жидкость, 0x10 улучшения, 0x20 камень); считается из полей. */
+  /** Какие поля заполнены (0x01 уровень, 0x02 прочность, 0x04 жидкость, 0x08 краска, 0x10 улучшения, 0x20 камень); считается из полей. */
   flags: number;
   level?: number;
   durability?: number;
@@ -20,6 +20,8 @@ export type ItemEntry = {
   liquidMax?: number;
   upgradesMax?: number;
   upgradesApplied?: number;
+  /** Краска (признак 0x08): id предмета палитры; переносится без изменений. */
+  color?: number;
   /** Гнездо камня, 5 байт: u32 id (LE) и u8 уровень. */
   gem?: Uint8Array;
   /** Предмета нет в каталоге: запись переносится без изменений. */
@@ -47,7 +49,7 @@ export type CharacterView = {
   unreadable: number;
 };
 
-const FLAG_LEVEL = 0x01, FLAG_DURABILITY = 0x02, FLAG_LIQUID = 0x04, FLAG_UPGRADES = 0x10, FLAG_GEM = 0x20;
+const FLAG_LEVEL = 0x01, FLAG_DURABILITY = 0x02, FLAG_LIQUID = 0x04, FLAG_COLOR = 0x08, FLAG_UPGRADES = 0x10, FLAG_GEM = 0x20;
 const LOW_CELLS = 0xffff;
 const DOLL_CELLS = 16;
 
@@ -76,7 +78,7 @@ export function gemFromBytes(b: Uint8Array): { id: number; level: number } {
 /** Флаги записи по заполненным полям. */
 export function flagsOf(e: Omit<ItemEntry, 'flags'>): number {
   return (e.level !== undefined ? FLAG_LEVEL : 0) | (e.durability !== undefined ? FLAG_DURABILITY : 0) |
-    (e.liquid !== undefined ? FLAG_LIQUID : 0) | (e.upgradesMax !== undefined ? FLAG_UPGRADES : 0) |
+    (e.liquid !== undefined ? FLAG_LIQUID : 0) | (e.color !== undefined ? FLAG_COLOR : 0) | (e.upgradesMax !== undefined ? FLAG_UPGRADES : 0) |
     (e.gem !== undefined ? FLAG_GEM : 0);
 }
 
@@ -85,6 +87,7 @@ export function entryFromItem(it: KnownItem, cat: Catalog): ItemEntry {
   if (it.level !== null) e.level = it.level;
   if (it.durability) { e.durability = it.durability.current; e.durabilityMax = it.durability.max; }
   if (it.pair) { e.liquid = it.pair[0]; e.liquidMax = it.pair[1]; }
+  if (it.color !== null) e.color = it.color;
   if (it.upgrades) { e.upgradesMax = it.upgrades.slots; e.upgradesApplied = it.upgrades.used; }
   if (it.gem) e.gem = gemToBytes(it.gem);
   if (!cat.items.has(it.id)) e.unknown = true;
@@ -101,6 +104,7 @@ export function itemFromEntry(e: ItemEntry, slot: number): Known {
     level: e.level ?? null,
     durability: e.durability !== undefined ? { current: e.durability, max: e.durabilityMax ?? 0 } : null,
     pair: e.liquid !== undefined ? [e.liquid, e.liquidMax ?? 0] : null,
+    color: e.color ?? null,
     upgrades: e.upgradesMax !== undefined ? { slots: e.upgradesMax, used: e.upgradesApplied ?? 0 } : null,
     gem: e.gem !== undefined ? gemFromBytes(e.gem) : null,
     rest: '',
@@ -181,7 +185,7 @@ export function characterToModel(v: CharacterData, orig: Character, cat: Catalog
 }
 
 const signature = (e: ItemEntry) => JSON.stringify([
-  e.slot, e.itemId, e.count, e.level, e.durability, e.durabilityMax, e.liquid, e.liquidMax,
+  e.slot, e.itemId, e.count, e.level, e.durability, e.durabilityMax, e.liquid, e.liquidMax, e.color,
   e.upgradesMax, e.upgradesApplied, e.gem && [...e.gem],
 ]);
 

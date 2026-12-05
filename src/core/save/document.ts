@@ -23,6 +23,8 @@ export type CharacterDocument = {
   name: string;
   /** Причина, по которой документ только для чтения (ядро не разобрало блок); null — можно сохранять. */
   readOnly: string | null;
+  /** Персонаж не разобран: показывать нечего (вместо пустого персонажа — объяснение). */
+  unreadCharacter?: boolean;
   /** Мир того же слота (worldN.ksd): знания мира для «Все рецепты»; null — файл мира не найден/не открыт. */
   world?: WorldDocument | null;
   /** Туман войны (блок fogofwar без заголовка): 1280×1280 байт, строка 0 = север, 0 закрыто / 255 открыто; только чтение. null — блока нет или формат другой. */
@@ -62,6 +64,7 @@ export function characterDocument(path: string, opened: OpenedSave, cat: Catalog
     knowledge: knBody ? knowledgeFromModel(stripKind(knBody)) : { version: 0, entries: [] },
     name: data?.name ?? '?',
     readOnly,
+    unreadCharacter: !chBody,
     fog: fogFromPayload(opened.payloads.fogofwar),
   };
 }

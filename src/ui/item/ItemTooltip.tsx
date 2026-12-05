@@ -154,6 +154,12 @@ export function ItemTooltip({ entry, cat, lang, extra }: { entry: ItemRef; cat: 
           {gemDesc && <span className="itip__desc itip__gem-desc"><GameText text={gemDesc} /></span>}
         </span>
       )}
+      {entry.color !== undefined && (
+        <span className="itip__block">
+          <span className="itip__sub">{t('inv.edit.color', lang)}</span>{' '}
+          <b>{plainText(text(cat.items.get(entry.color)?.nameKey)) ?? `#${entry.color}`}</b>
+        </span>
+      )}
       {d.perks.length > 0 && (
         <span className="itip__block">
           {upgradesLine}

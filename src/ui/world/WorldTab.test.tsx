@@ -25,7 +25,7 @@ const fenrig = byDebug('NPC_Assistant_Crafter_Farmer_01_Fenrig');
 // магические сундуки (id предметов): 24, 32, 40, 56
 const [M24, M32, M40, M56] = [4044650321, 2463706463, 3681207826, 4157937420];
 const rec =(slot: number, id: number, count: number, level: number | null = null): KnownItem =>
-  ({ slot, id, count, level, durability: null, pair: null, upgrades: null, gem: null, rest: '' });
+  ({ slot, id, count, level, durability: null, pair: null, color: null, upgrades: null, gem: null, rest: '' });
 const item = (r: KnownItem): WorldItem => ({ slot: r.slot, id: r.id, count: r.count, flags: r.level !== null ? 1 : 0, level: r.level, item: r });
 
 const chests: WorldChest[] = [

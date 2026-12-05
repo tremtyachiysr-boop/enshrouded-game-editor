@@ -49,7 +49,7 @@ export function weaponBaseDamage(w: { m: number; s: number }, L: number, st: Sta
 
 /** Запись предмета: полная из сейва или «голый» предмет каталога (достаточно itemId и, если известно, level). */
 export type ItemRef = { itemId: number } & Partial<Pick<ItemEntry,
-  'level' | 'count' | 'durability' | 'durabilityMax' | 'upgradesApplied' | 'upgradesMax' | 'gem'>>;
+  'level' | 'count' | 'durability' | 'durabilityMax' | 'upgradesApplied' | 'upgradesMax' | 'gem' | 'color'>>;
 
 /** Вставленный самоцвет (оружие): поле gem сейва — 5 байт: u32 id предмета-самоцвета (LE) + u8 уровень самоцвета. */
 export type GemRef = { itemId: number; level: number };

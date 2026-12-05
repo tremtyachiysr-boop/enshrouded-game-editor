@@ -34,8 +34,35 @@ pub fn load_registry(game: &Path) -> Result<TypeRegistry, String> {
 }
 
 /// Описания типов из exe и индекс архива `.kfc` из папки игры.
+///
+/// Загрузчики модов (EML, Kiln) переписывают `enshrouded.kfc`, а исходный индекс хранят рядом в
+/// `enshrouded.kfc.bak`; изменённые ресурсы они только дописывают в конец файлов ресурсов. Если копия есть
+/// и она от той же версии игры, читаем по ней — это данные игры без модов.
 pub fn open(game: &Path) -> Result<Game, String> {
-    Ok(Game { reg: load_registry(game)?, archive: Archive::open(game).map_err(|e| e.to_string())? })
+    let archive = Archive::open(game).map_err(|e| e.to_string())?;
+    let archive = original_index(game, &archive).unwrap_or(archive);
+    Ok(Game { reg: load_registry(game)?, archive })
+}
+
+fn prefix<T: PartialEq>(a: &[T], b: &[T]) -> bool {
+    a.len() <= b.len() && a == &b[..a.len()]
+}
+
+/// Исходный индекс из `enshrouded.kfc.bak` той же версии игры; иначе `None`.
+fn original_index(game: &Path, current: &Archive) -> Option<Archive> {
+    let bytes = std::fs::read(game.join(format!("{}.bak", ens_kfc::KFC_FILE))).ok()?;
+    let bak = Archive::parse(game, &bytes).ok()?;
+    if bak.build().raw != current.build().raw || bak.build().game_build == 0 {
+        return None;
+    }
+    // Загрузчик модов только дописывает: чанки ресурсов и файлы `.dat` копии — начало текущих таблиц, и файлы
+    // на диске не короче. Иначе копия от другого состояния файлов — не берём.
+    let len = |p: PathBuf| std::fs::metadata(p).map(|m| m.len()).unwrap_or(0);
+    let ok = prefix(bak.chunks(), current.chunks())
+        && prefix(bak.dat_files(), current.dat_files())
+        && len(bak.resources_path()) >= bak.resources_file_size()
+        && bak.dat_files().iter().enumerate().all(|(i, d)| len(bak.dat_path(i as u16)) >= d.size);
+    ok.then_some(bak)
 }
 
 /// Короткое имя типа для папки выгрузки: последняя часть полного имени.
@@ -121,6 +148,44 @@ pub type Named = (String, Vec<u8>);
 /// неполными). Результат: короткое имя типа → ресурсы по порядку имён файлов (как `readdir` папки выгрузки).
 /// `types` — короткие или полные имена типов; тип без ресурсов в этой версии игры — ошибка.
 pub fn dump_types(g: &Game, types: &[String], threads: usize) -> Result<BTreeMap<String, Vec<Named>>, String> {
+    let (by_type, mut errors, incomplete) = dump_types_all(g, types, threads)?;
+    errors.extend(incomplete);
+    if !errors.is_empty() {
+        errors.sort();
+        let first: Vec<&str> = errors.iter().take(5).map(String::as_str).collect();
+        return Err(format!("не разобрано ресурсов: {} ({})", errors.len(), first.join("; ")));
+    }
+    Ok(by_type)
+}
+
+/// Выгрузка типов с терпимостью к изменённым файлам игры (моды): ресурс, который не разобрался, пропускается,
+/// разобранный не до конца — берётся как есть. Второе значение — что пропущено или разобрано не до конца.
+pub fn dump_types_tolerant(g: &Game, types: &[String], threads: usize) -> Result<(BTreeMap<String, Vec<Named>>, Vec<String>), String> {
+    let (by_type, mut errors, incomplete) = dump_types_all(g, types, threads)?;
+    let read: usize = by_type.values().map(Vec::len).sum();
+    too_many_skipped(errors.len(), read + errors.len(), &errors)?;
+    errors.iter_mut().for_each(|e| *e = format!("пропущен {e}"));
+    errors.extend(incomplete.into_iter().map(|e| format!("не до конца {e}")));
+    errors.sort();
+    Ok((by_type, errors))
+}
+
+/// Пропусков слишком много (больше 2% ресурсов, не меньше 3) — это уже не отдельные изменённые модами
+/// ресурсы, а другой формат данных: данные были бы заметно неполными, поэтому ошибка.
+pub fn too_many_skipped(skipped: usize, total: usize, errors: &[String]) -> Result<(), String> {
+    if skipped > (total / 50).max(3) {
+        let mut first: Vec<&str> = errors.iter().map(String::as_str).collect();
+        first.sort();
+        first.truncate(5);
+        return Err(format!("не разобрано ресурсов: {skipped} из {total} ({})", first.join("; ")));
+    }
+    Ok(())
+}
+
+/// Выгрузка: документы (и неполные тоже), ошибки разбора, список неполных.
+type DumpAll = (BTreeMap<String, Vec<Named>>, Vec<String>, Vec<String>);
+
+fn dump_types_all(g: &Game, types: &[String], threads: usize) -> Result<DumpAll, String> {
     let filter = type_filter(&g.reg, &g.archive, types)?;
     let items = select(&g.archive, &filter, None);
     let reg = &g.reg;
@@ -128,12 +193,16 @@ pub fn dump_types(g: &Game, types: &[String], threads: usize) -> Result<BTreeMap
         &g.archive,
         &items,
         threads,
-        || (Vec::<(u32, Named)>::new(), Vec::<String>::new(), ResourceParser::new(reg)),
-        |(out, errors, parser), reader, info| {
+        || (Vec::<(u32, Named)>::new(), Vec::<String>::new(), Vec::<String>::new(), ResourceParser::new(reg)),
+        |(out, errors, incomplete, parser), reader, info| {
             let name = info.key.to_string();
             match resource_json(reg, parser, reader, info) {
-                Ok(Doc { incomplete: Some(why), .. }) => errors.push(format!("{name}: {why}")),
-                Ok(Doc { json, incomplete: None }) => out.push((info.key.type_hash, (name, json))),
+                Ok(Doc { json, incomplete: why }) => {
+                    if let Some(why) = why {
+                        incomplete.push(format!("{name}: {why}"));
+                    }
+                    out.push((info.key.type_hash, (name, json)));
+                }
                 Err(e) => errors.push(format!("{name}: {e}")),
             }
         },
@@ -141,22 +210,19 @@ pub fn dump_types(g: &Game, types: &[String], threads: usize) -> Result<BTreeMap
     );
     let mut by_type: BTreeMap<String, Vec<Named>> = BTreeMap::new();
     let mut errors = Vec::new();
-    for (docs, errs, _) in states {
+    let mut partial = Vec::new();
+    for (docs, errs, inc, _) in states {
         errors.extend(errs);
+        partial.extend(inc);
         for (hash, named) in docs {
             let id = reg.by_hash(hash).ok_or_else(|| format!("тип {hash:08x} не найден в описаниях"))?;
             by_type.entry(folder_name(&reg.get(id).qualified_name).to_string()).or_default().push(named);
         }
     }
-    if !errors.is_empty() {
-        errors.sort();
-        let first: Vec<&str> = errors.iter().take(5).map(String::as_str).collect();
-        return Err(format!("не разобрано ресурсов: {} ({})", errors.len(), first.join("; ")));
-    }
     for v in by_type.values_mut() {
         v.sort_by(|a, b| a.0.cmp(&b.0));
     }
-    Ok(by_type)
+    Ok((by_type, errors, partial))
 }
 
 /// Ресурсы типа (короткое или полное имя) по порядку имён файлов выгрузки: имя без `.json` и ресурс.
@@ -170,32 +236,35 @@ pub fn type_index(g: &Game, ty: &str) -> Result<Vec<(String, ResourceInfo)>, Str
 
 /// JSON ресурсов в заданном порядке, строго (как `dump_types`): сбой или неполный разбор — ошибка.
 pub fn docs(g: &Game, infos: &[ResourceInfo], threads: usize) -> Result<Vec<Vec<u8>>, String> {
+    let mut all = Vec::with_capacity(infos.len());
+    let mut errors = Vec::new();
+    for (info, r) in infos.iter().zip(docs_all(g, infos, threads)) {
+        match r {
+            Ok(Doc { json, incomplete: None }) => all.push(json),
+            Ok(Doc { incomplete: Some(why), .. }) => errors.push(format!("{}: {why}", info.key)),
+            Err(e) => errors.push(format!("{}: {e}", info.key)),
+        }
+    }
+    if let Some(e) = errors.into_iter().min() {
+        return Err(format!("не разобран ресурс {e}"));
+    }
+    Ok(all)
+}
+
+/// Разбор ресурсов в заданном порядке, без отбраковки: у каждого — документ (может быть неполным) или ошибка.
+pub fn docs_all(g: &Game, infos: &[ResourceInfo], threads: usize) -> Vec<Result<Doc, String>> {
     let reg = &g.reg;
     let jobs: Vec<(usize, &ResourceInfo)> = infos.iter().enumerate().collect();
     let states = par::run_items(
         &g.archive,
         &jobs,
         threads,
-        || (Vec::<(usize, Vec<u8>)>::new(), Vec::<String>::new(), ResourceParser::new(reg)),
-        |(out, errors, parser), reader, &(i, info)| {
-            match resource_json(reg, parser, reader, info) {
-                Ok(Doc { incomplete: Some(why), .. }) => errors.push(format!("{}: {why}", info.key)),
-                Ok(Doc { json, incomplete: None }) => out.push((i, json)),
-                Err(e) => errors.push(format!("{}: {e}", info.key)),
-            }
-        },
+        || (Vec::<(usize, Result<Doc, String>)>::new(), ResourceParser::new(reg)),
+        |(out, parser), reader, &(i, info)| out.push((i, resource_json(reg, parser, reader, info))),
     );
-    let mut all = Vec::with_capacity(infos.len());
-    let mut errors = Vec::new();
-    for (docs, errs, _) in states {
-        all.extend(docs);
-        errors.extend(errs);
-    }
-    if let Some(e) = errors.into_iter().min() {
-        return Err(format!("не разобран ресурс {e}"));
-    }
+    let mut all: Vec<(usize, Result<Doc, String>)> = states.into_iter().flat_map(|(v, _)| v).collect();
     all.sort_by_key(|x| x.0);
-    Ok(all.into_iter().map(|x| x.1).collect())
+    all.into_iter().map(|x| x.1).collect()
 }
 
 /// Строки языка в виде файла `<Язык>.json`: байты и число строк в блоке.

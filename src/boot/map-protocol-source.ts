@@ -22,12 +22,14 @@ export function protocolMapSource(base: string, step: () => void = () => {}): Ma
     async each(type, prefix, fn) {
       for (let from = 0; ; ) {
         const page = (await json(`each/${enc(type)}?prefix=${enc(prefix ?? '')}&from=${from}&count=${PAGE}`)) as {
-          total: number; names: string[]; docs: unknown[];
+          total: number; taken?: number; names: string[]; docs: unknown[];
         };
         page.names.forEach((n, i) => fn(n, page.docs[i]));
-        // Страница может быть короче PAGE (Rust ограничивает её объём).
-        from += page.names.length;
-        if (from >= page.total || page.names.length === 0) return;
+        // Страница может быть короче PAGE (Rust ограничивает её объём); ресурсы, которые не разобрались
+        // (файлы игры изменены модами), Rust пропускает — сдвиг на число взятых, а не вернувшихся.
+        const taken = page.taken ?? page.names.length;
+        from += taken;
+        if (from >= page.total || taken === 0) return;
       }
     },
     one: (type, name) => json(`one/${enc(type)}/${enc(name)}`),

@@ -25,9 +25,10 @@ const DIR_TAGS: [u8; 2] = [0x04, 0x10];
 const F_LEVEL: u8 = 0x01;
 const F_DURABILITY: u8 = 0x02;
 const F_PAIR: u8 = 0x04;
+const F_COLOR: u8 = 0x08;
 const F_UPGRADES: u8 = 0x10;
 const F_GEM: u8 = 0x20;
-const F_ALL: u8 = F_LEVEL | F_DURABILITY | F_PAIR | F_UPGRADES | F_GEM;
+const F_ALL: u8 = F_LEVEL | F_DURABILITY | F_PAIR | F_COLOR | F_UPGRADES | F_GEM;
 
 /// Наибольший уровень предмета, встречающийся в данных.
 const MAX_ITEM_LEVEL: u8 = 100;
@@ -278,6 +279,7 @@ pub(crate) fn read_item(c: &mut Cursor) -> Parsed<KnownItem> {
         level: None,
         durability: None,
         pair: None,
+        color: None,
         upgrades: None,
         gem: None,
         rest: Bytes::default(),
@@ -293,6 +295,9 @@ pub(crate) fn read_item(c: &mut Cursor) -> Parsed<KnownItem> {
     }
     if flags & F_PAIR != 0 {
         item.pair = Some([c.u32()?, c.u32()?]);
+    }
+    if flags & F_COLOR != 0 {
+        item.color = Some(c.u32()?);
     }
     if flags & F_UPGRADES != 0 {
         item.upgrades = Some(Upgrades {
@@ -394,6 +399,9 @@ fn item_flags(it: &KnownItem) -> u8 {
     if it.pair.is_some() {
         flags |= F_PAIR;
     }
+    if it.color.is_some() {
+        flags |= F_COLOR;
+    }
     if it.upgrades.is_some() {
         flags |= F_UPGRADES;
     }
@@ -430,6 +438,9 @@ pub(crate) fn write_known(out: &mut Vec<u8>, it: &KnownItem) {
     if let Some(pair) = it.pair {
         put_u32(out, pair[0]);
         put_u32(out, pair[1]);
+    }
+    if let Some(color) = it.color {
+        put_u32(out, color);
     }
     if let Some(u) = &it.upgrades {
         out.push(u.slots);
