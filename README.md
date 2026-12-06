@@ -40,6 +40,10 @@ The program is a single `.exe`. Run it; no installer is needed.
 - Microsoft Edge WebView2 Runtime (already included in current Windows 10/11)
 - Enshrouded installed on the same computer
 
+## Linux (Steam Proton)
+
+Linux is not officially supported, but players run the program with Proton. It needs the Microsoft WebView2 runtime installed into the program's own Proton prefix. When the program asks for the game folder, choose the Enshrouded folder inside your Steam library.
+
 ## Using mods
 
 Mods that change game files (EML, Kiln, Ember and similar) can stop the program from reading the game on the first start. If that happens:
