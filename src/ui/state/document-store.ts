@@ -5,13 +5,14 @@ import type { Catalog } from '../../core/data/catalog';
 import type { SaveModel } from '../../core/save/model.gen';
 import type { MessageKey } from '../../i18n';
 import type { SaveSlot } from '../../platform/types';
-import { earnedPoints, refundAll, resetToLegal, spentPoints, validateTree, type TreeIssue } from '../../core/rules/skill-budget';
+import { earnedPoints, newTreeIssues, refundAll, resetToLegal, spentPoints, type TreeIssue } from '../../core/rules/skill-budget';
 import {
   decreaseSkill, increaseSkill, startSkillEdit, type SkillEditRefusal, type SkillEditSession,
 } from '../../core/rules/skill-edit';
 import { canRemoveSource, setPointSource } from '../../core/rules/skill-points';
 import { knowledgeValue } from '../../core/save/knowledge-view';
-import { MAX_PLAYER_LEVEL, type CharacterDocument } from '../../core/save/document';
+import { MAX_PLAYER_LEVEL, treeBaseline, type CharacterDocument } from '../../core/save/document';
+import { bodyOf } from '../../core/save/model-access';
 import type { ItemEntry, SkillEntry } from '../../core/save/character-view';
 import { entryAt, layoutOf } from '../../core/save/inventory-cells';
 import { addAt, addMany, duplicateAt, duplicateMaxAt, moveItem, refill, removeAt, repair, sameInventory, setCount, setFields, unequipAt, type ItemPatch } from '../../core/save/inventory-edit';
@@ -244,6 +245,8 @@ export function reducer(state: EditorState, action: Action, cat: Catalog): Edito
   const doc = state.doc;
   if (!doc) return state;
   if (doc.readOnly && EDIT_ACTIONS.has(action.type)) return state;
+  // надетое и инвентарь прочитаны не полностью: их не меняем (уровень, навыки, рецепты — можно)
+  if (doc.character._itemsLocked && action.type.startsWith('item')) return state;
   switch (action.type) {
     case 'skill+': return skillStep(state, action.nodeId, true, cat);
     case 'skill-': return skillStep(state, action.nodeId, false, cat);
@@ -307,7 +310,9 @@ export function reducer(state: EditorState, action: Action, cat: Catalog): Edito
     }
     case 'level': {
       if (!Number.isFinite(action.level)) return state;
-      const level = Math.min(MAX_PLAYER_LEVEL, Math.max(1, Math.floor(action.level)));
+      // уровень выше обычного, уже стоящий в сейве (мод), остаётся доступным пределом
+      const top = Math.max(MAX_PLAYER_LEVEL, treeBaseLevel(doc));
+      const level = Math.min(top, Math.max(1, Math.floor(action.level)));
       if (level === doc.character.level) return state;
       return commit(state, { ...doc, character: { ...doc.character, level, xp: 0 } });
     }
@@ -377,13 +382,19 @@ export function reducer(state: EditorState, action: Action, cat: Catalog): Edito
   }
 }
 
-/** Заработано / потрачено / свободно и проблемы дерева. */
+/** Уровень персонажа в файле (как открыт или записан в последний раз). */
+export function treeBaseLevel(doc: CharacterDocument): number {
+  return bodyOf(doc.model, 'player_character', 'character')?.level ?? doc.character.level;
+}
+
+/** Заработано / потрачено / свободно и проблемы дерева, появившиеся после открытия файла. */
 export function budget(state: EditorState, cat: Catalog): { earned: number; spent: number; free: number; issues: TreeIssue[] } {
   if (!state.doc) return { earned: 0, spent: 0, free: 0, issues: [] };
   const { character, knowledge } = state.doc;
   const earned = earnedPoints(character.level, knowledge, cat).total;
   const spent = spentPoints(character.skills, cat);
-  return { earned, spent, free: earned - spent, issues: validateTree(character.skills, earned, cat) };
+  // замечания, которые уже были в файле (дерево с модами), запись не запрещают
+  return { earned, spent, free: earned - spent, issues: newTreeIssues(character.skills, earned, treeBaseline(state.doc, cat), cat) };
 }
 
 export function canSave(state: EditorState, cat: Catalog): { ok: boolean; reason?: MessageKey } {

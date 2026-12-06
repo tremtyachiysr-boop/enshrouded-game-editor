@@ -7,7 +7,7 @@ import { xpNeed } from '../../core/rules/character-stats';
 import { t, type Lang } from '../../i18n';
 import { Button, ConfirmDialog, Panel, SectionTitle } from '../kit';
 import { attributeTotals } from '../tree/tree-ui';
-import { budget, type Action, type EditorState } from '../state/document-store';
+import { budget, treeBaseLevel, type Action, type EditorState } from '../state/document-store';
 import { itemIcon } from './item-view';
 import { LevelMedal } from './LevelMedal';
 import './character.css';
@@ -40,7 +40,7 @@ export function ProgressPanel({ state, dispatch, cat, lang }: {
         <SectionTitle>{t('progress.title', lang)}</SectionTitle>
         <LevelMedal
           label={t('progress.level', lang)} lang={lang}
-          value={level} min={1} max={MAX_PLAYER_LEVEL}
+          value={level} min={1} max={Math.max(MAX_PLAYER_LEVEL, treeBaseLevel(state.doc))}
           onChange={(l) => dispatch({ type: 'level', level: l })}
         />
         {/* Опыт как на вкладке «Характеристики»: полоса до порога следующего уровня (xpNeed — формула игры) */}
@@ -67,9 +67,13 @@ export function ProgressPanel({ state, dispatch, cat, lang }: {
         {over > 0 && (
           <p className="char-progress__over" data-testid="overspend" role="alert">{t('progress.overspend', lang, { n: over })}</p>
         )}
+        {/* перерасход уже был в файле (например, из-за мода): дерево остаётся как есть, запись разрешена */}
+        {over > 0 && !b.issues.length && (
+          <p className="char-progress__hint" data-testid="overspend-kept">{t('progress.overspend.kept', lang)}</p>
+        )}
         <div className="char-progress__actions">
           <div className="char-progress__act">
-            <Button size="small" variant={over > 0 || b.issues.length ? 'primary' : 'secondary'} onClick={() => dispatch({ type: 'resetToLegal' })}>
+            <Button size="small" variant={b.issues.length ? 'primary' : 'secondary'} onClick={() => dispatch({ type: 'resetToLegal' })}>
               {t('progress.resetLegal', lang)}
             </Button>
             <p className="char-progress__hint">{t('progress.resetLegal.hint', lang)}</p>

@@ -79,7 +79,7 @@ impl Eq for TrainerState {}
 /// Все функции «держать значение» страницы трейнера (id как в профиле без `hold.`).
 pub const ALL_HOLDS: &[&str] = &[
     "health", "mana", "stamina", "oxygen", "fogResistance", "bodyHeat", FALL, DURABILITY, STACKS,
-    "focus", "comfort", "critChance", "critDamage", "damageMelee", "damageRanged", "damageSpell", "bowDraw", "addXp", "xpMultiplier", "glide", "runSpeed",
+    "focus", "comfort", "critChance", "critDamage", "damageMelee", "damageRanged", "damageSpell", "bowDraw", "addXp", "xpMultiplier", "glide", "runSpeed", "noDamage",
     // Телепорт по карте (02.12, в игре не проверен):
     TELEPORT,
     // Время суток (разово) — синглтон времени суток (05.12):

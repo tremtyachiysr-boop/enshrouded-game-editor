@@ -41,6 +41,11 @@ export type CharacterData = {
   /** В сейве нет контейнера рюкзака (игра заводит его, когда персонаж впервые надевает рюкзак): ячеек рюкзака нет,
    *  класть в рюкзак нельзя, даже если рюкзак надет в редакторе. */
   _noBag?: boolean;
+  /** Всё после навыков в сейве прочитано не полностью или по догадке (незнакомый эффект, признак вещи, новые
+   *  байты после патча): надетое и инвентарь менять нельзя, в файл они вернутся как были. */
+  _itemsLocked?: boolean;
+  /** При этом надетое и инвентарь прочитать не удалось вовсе: показывать нечего. */
+  _itemsUnread?: boolean;
 };
 
 export type CharacterView = {
@@ -142,6 +147,7 @@ export function characterFromModel(c: Character, cat: Catalog): CharacterView {
       extra: view(c.extra),
       _equipDoll: doll,
       _noBag: !hasBag(c),
+      ...(c.frozen ? { _itemsLocked: true, _itemsUnread: c.directory === null && c.equipment.length === 0 } : {}),
     },
   };
 }
@@ -150,6 +156,8 @@ const bySlot = (a: ItemEntry, b: ItemEntry) => a.slot - b.slot;
 
 /** Представление -> блок модели. Что интерфейс не трогает, берётся из `orig` (исходный блок). */
 export function characterToModel(v: CharacterData, orig: Character, cat: Catalog): Character {
+  // остаток блока заморожен: меняются только уровень, опыт и навыки
+  if (orig.frozen) return { ...orig, level: v.level, xp: v.xp, skills: v.skills.map((s) => ({ id: s.id, rank: s.rank })) };
   const doll = dollKnown(orig, cat);
   let equipMask = orig.equipMask;
   let equipment: Item[];
@@ -171,7 +179,13 @@ export function characterToModel(v: CharacterData, orig: Character, cat: Catalog
     if (!same) throw new Error('equipment-locked|unknown doll slots');
     equipment = orig.equipment;
   }
-  const list = (items: ItemEntry[]): Item[] => [...items].sort(bySlot).map((e) => itemFromEntry(e, e.slot));
+  // Контейнер, который не меняли, возвращается записями исходника: так сохраняется и порядок, которого
+  // интерфейс не строит сам (две вещи в одной ячейке, ячейки не по возрастанию).
+  const list = (items: ItemEntry[], was: Item[]): Item[] => {
+    const same = was.length === items.length
+      && was.every((it, i) => isKnown(it) && signature(entryFromItem(it, cat)) === signature(items[i]));
+    return same ? was : [...items].sort(bySlot).map((e) => itemFromEntry(e, e.slot));
+  };
   return {
     ...orig,
     level: v.level,
@@ -179,8 +193,8 @@ export function characterToModel(v: CharacterData, orig: Character, cat: Catalog
     skills: v.skills.map((s) => ({ id: s.id, rank: s.rank })),
     equipMask,
     equipment,
-    main: list(v.main),
-    extra: list(v.extra),
+    main: list(v.main, orig.main),
+    extra: list(v.extra, orig.extra),
   };
 }
 
@@ -196,7 +210,10 @@ export function unknownItemsUnchanged(before: CharacterData, after: CharacterDat
     const now = after[container].filter((e) => !isItem(e.itemId)).map(signature).sort();
     if (was.length !== now.length || was.some((s, i) => s !== now[i])) return false;
     const slots = after[container].map((e) => e.slot);
-    if (new Set(slots).size !== slots.length) return false;
+    // две вещи в одной ячейке, пришедшие из игры, остаются как есть; менять такой контейнер нельзя
+    const same = () => before[container].length === after[container].length
+      && before[container].every((e, i) => signature(e) === signature(after[container][i]));
+    if (new Set(slots).size !== slots.length && !same()) return false;
   }
   return true;
 }

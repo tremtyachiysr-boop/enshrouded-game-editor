@@ -14,6 +14,7 @@ fn generated() -> String {
         Appearance::decl(),
         SkillNode::decl(),
         Effect::decl(),
+        Frozen::decl(),
         Directory::decl(),
         Item::decl(),
         KnownItem::decl(),

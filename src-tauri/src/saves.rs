@@ -263,7 +263,7 @@ fn save_write_slot_inner(character: &WriteArg, world: &WorldWriteArg) -> Result<
 
 #[tauri::command(async)]
 pub fn list_backups(path: String) -> Result<Vec<io::BackupEntry>, String> {
-    io::list_backups(&io::backup_root()?, Path::new(&path))
+    io::list_backups_in(&io::backup_roots(), Path::new(&path))
 }
 
 /// Откат: сначала бэкап текущего файла, потом запись содержимого бэкапа.
@@ -276,7 +276,7 @@ pub fn restore_backup(backup: String, target: String) -> Result<(), String> {
         return Err(GAME_RUNNING_MSG.into());
     }
     let root = io::backup_root()?;
-    io::restore_backup(Path::new(&backup), Path::new(&target), &root, &io::stamp_now())
+    io::restore_backup_in(Path::new(&backup), Path::new(&target), &io::backup_roots(), &root, &io::stamp_now())
 }
 
 /// Папки сейвов: Steam (userdata, id игры 1203620, папка remote) и локальные «Saved Games», плюс корень бэкапов программы.
@@ -291,9 +291,7 @@ pub(crate) fn save_roots() -> Vec<std::path::PathBuf> {
     if let Some(home) = dirs::home_dir() {
         v.push(home.join("Saved Games").join("keen games").join("Enshrouded").join("default"));
     }
-    if let Ok(b) = io::backup_root() {
-        v.push(b);
-    }
+    v.extend(io::backup_roots());
     v
 }
 

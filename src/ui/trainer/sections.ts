@@ -49,15 +49,17 @@ function net(field: string, fmt: (n: number) => string = String) {
 export const SECTIONS: Section[] = [
   {
     id: 'player', title: { key: 'trainer.sec.player' }, rows: [
+      // Две колонки, заполнение по строкам. Левая сверху вниз: здоровье, мана, выносливость, фокус,
+      // время в Пелене (порядок задал пользователь 06.12). Комфорт — уровень 0…255 (как в игре).
       { id: 'health', label: { stat: 'health' }, control: toggle, hold: 'health' },
+      { id: 'noDamage', label: { key: 'trainer.fn.noDamage' }, control: toggle, hold: 'noDamage' },
       { id: 'mana', label: { stat: 'mana' }, control: toggle, hold: 'mana' },
-      { id: 'stamina', label: { stat: 'stamina' }, control: toggle, hold: 'stamina' },
       { id: 'oxygen', label: { stat: 'oxygen' }, control: toggle, hold: 'oxygen' },
-      { id: 'fogResistance', label: { stat: 'fogResistanceDuration' }, control: toggle, hold: 'fogResistance' },
+      { id: 'stamina', label: { stat: 'stamina' }, control: toggle, hold: 'stamina' },
       { id: 'bodyHeat', label: { stat: 'bodyHeat' }, control: toggle, hold: 'bodyHeat' },
-      // Комфорт — уровень 0…255 (игра сама ограничивает так же).
-      { id: 'comfort', label: { key: 'trainer.fn.comfort' }, control: { kind: 'number', min: 0, max: 255, step: 1, def: 30 }, hold: 'comfort' },
       { id: 'focus', label: { key: 'trainer.fn.focus' }, control: toggle, hold: 'focus' },
+      { id: 'comfort', label: { key: 'trainer.fn.comfort' }, control: { kind: 'number', min: 0, max: 255, step: 1, def: 30 }, hold: 'comfort' },
+      { id: 'fogResistance', label: { stat: 'fogResistanceDuration' }, control: toggle, hold: 'fogResistance' },
     ],
   },
   {

@@ -59,7 +59,15 @@ pub fn opaque_reasons(bytes: &[u8], codec: &dyn Codec) -> Result<Vec<(String, St
     Ok(layout
         .blocks
         .iter()
-        .filter_map(|(name, raw)| Some((name.clone(), read_body(name, raw, codec).err()?)))
+        .filter_map(|(name, raw)| {
+            let why = match read_body(name, raw, codec) {
+                Err(why) => why,
+                // персонаж прочитан не полностью: остаток после навыков хранится как есть
+                Ok(Body::Character(c)) => format!("прочитано не полностью: {}", c.frozen?.why),
+                Ok(_) => return None,
+            };
+            Some((name.clone(), why))
+        })
         .collect())
 }
 

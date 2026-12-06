@@ -126,3 +126,81 @@ fn painted_items_are_read() {
     }
     eprintln!("покрашенных вещей: {painted}");
 }
+
+/// Сейв с проклятием павших, снятый в игре (эффект 0x87A76A91, маска 0x0D): блок персонажа
+/// читается полностью — без подбора длины и без заморозки, сборка без правок даёт те же байты,
+/// правка уровня и правка вещи оставляют запись проклятия байт в байт. Файла нет — пропуск.
+#[test]
+fn fell_curse_save_is_read_in_full() {
+    use ens_save::model::Item;
+    const FELL_CURSE: u32 = 0x87A7_6A91;
+    let Some(dir) = samples_dir() else { return };
+    let path = dir.join("песочница/проклятие-2026-12-06/character0.ksd");
+    if !path.is_file() {
+        eprintln!("пропуск: нет {}", path.display());
+        return;
+    }
+    let bytes = std::fs::read(&path).unwrap();
+    let why = ens_save::opaque_reasons(&bytes, &ens_save::DefaultCodec::default()).unwrap();
+    assert!(why.iter().all(|(name, _)| name != "player_character"), "{why:?}");
+    let model = parse(&bytes).unwrap();
+    let at = model
+        .blocks
+        .iter()
+        .position(|b| matches!(b.body, Body::Character(_)))
+        .expect("player_character не разобран");
+    let character = |m: &ens_save::SaveModel| match &m.blocks[at].body {
+        Body::Character(ch) => ch.clone(),
+        _ => panic!("player_character не разобран"),
+    };
+    let ch = character(&model);
+    assert!(ch.frozen.is_none(), "{:?}", ch.frozen.as_ref().map(|f| &f.why));
+    assert!(ch.directory.is_some());
+    assert!(!ch.equipment.is_empty() && !ch.main.is_empty());
+    let curse = ch.effects.iter().find(|e| e.id == FELL_CURSE).expect("в образце есть проклятие");
+    assert_eq!(curse.kind, 0x0D);
+    // 0x01: один байт; 0x04: f32 1.0; 0x08: сторона 2 (наложил враг)
+    assert_eq!(curse.rest.as_slice(), [0x1C, 0x00, 0x00, 0x80, 0x3F, 0x02]);
+    assert_eq!(build(&bytes, &model).unwrap(), bytes);
+
+    // правка уровня
+    let mut edited = model.clone();
+    let Body::Character(e) = &mut edited.blocks[at].body else { unreachable!() };
+    e.level = if ch.level > 1 { ch.level - 1 } else { 2 };
+    let back = character(&parse(&build(&bytes, &edited).unwrap()).unwrap());
+    assert_eq!(back.effects, ch.effects);
+    assert_eq!((back.equipment, back.main, back.extra), (ch.equipment.clone(), ch.main.clone(), ch.extra.clone()));
+    assert_eq!(back.level, e_level(&edited, at));
+
+    // правка вещи: количество в первой стопке
+    let mut edited = model.clone();
+    let Body::Character(e) = &mut edited.blocks[at].body else { unreachable!() };
+    let stack = e
+        .main
+        .iter_mut()
+        .find_map(|i| match i {
+            Item::Known(k) if k.count > 1 => Some(k),
+            _ => None,
+        })
+        .expect("в образце есть стопка");
+    stack.count -= 1;
+    let want = e.main.clone();
+    let out = build(&bytes, &edited).unwrap();
+    let back = character(&parse(&out).unwrap());
+    assert!(back.frozen.is_none());
+    assert_eq!(back.main, want);
+    assert_eq!(back.effects, ch.effects);
+    assert_eq!((back.equipment, back.extra, back.level), (ch.equipment, ch.extra, ch.level));
+    for (i, (a, b)) in model.blocks.iter().zip(&parse(&out).unwrap().blocks).enumerate() {
+        if i != at {
+            assert_eq!(a.raw, b.raw, "блок {}", a.name);
+        }
+    }
+}
+
+fn e_level(model: &ens_save::SaveModel, at: usize) -> u32 {
+    match &model.blocks[at].body {
+        Body::Character(ch) => ch.level,
+        _ => unreachable!(),
+    }
+}

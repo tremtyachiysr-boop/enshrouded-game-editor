@@ -466,6 +466,35 @@ mod app {
 
     /// Любой компонент своего игрока (исследования этапа 7): тип по полному имени, размер — из выгрузки.
     /// Печатает байты в обоих мирах; с `--seconds` — строку при каждом изменении в серверном мире.
+    /// Какие компоненты из списка имён (файл, по имени в строке) есть у своего игрока в серверном и
+    /// клиентском мире. Только чтение.
+    fn cmd_has(out: &mut Report, a: &Attached, list: &str, filter: Option<String>) -> Result<(), String> {
+        let names = std::fs::read_to_string(list).map_err(|e| format!("список {list}: {e}"))?;
+        let worlds = scan(out, a)?;
+        let lay = &a.profile.ecs;
+        let own = ens_live::live::player::own_server_player(&a.mem, lay, &worlds).map_err(|e| format!("свой игрок не найден: {e:?}"))?;
+        let client = worlds.iter().find(|w| w.kind == KIND_CLIENT).map(|w| w.base).ok_or("нет клиентского мира")?;
+        out.line(format!("свой игрок: id {}", own.id));
+        for (what, w) in [("сервер", own.server_world), ("клиент", client)] {
+            let p = ecs::entity_record_ptr(&a.mem, lay, w, own.id).map_err(|e| format!("{e:?}"))?;
+            let rec = ecs::read_record(&a.mem, lay, p).map_err(|e| format!("{e:?}"))?;
+            let (mut known, mut have) = (0, Vec::new());
+            for name in names.lines().map(str::trim).filter(|n| !n.is_empty()) {
+                let Ok(t) = ecs::type_index(&a.mem, lay, w, ecs::fnv1a32(name.as_bytes())) else { continue };
+                known += 1;
+                if filter.as_deref().is_some_and(|f| name.contains(f)) {
+                    out.line(format!("  {what}: тип {name} в мире есть (индекс {t})"));
+                }
+                if ecs::has_component(&a.mem, lay, &rec, t).unwrap_or(false) {
+                    have.push(name);
+                }
+            }
+            out.line(format!("{what}: типов из списка в мире {known}, у игрока {}:", have.len()));
+            have.chunks(6).for_each(|c| out.line(format!("  {}", c.join(", "))));
+        }
+        Ok(())
+    }
+
     fn cmd_comp(out: &mut Report, a: &Attached, name: &str, size: u64, seconds: Option<u64>) -> Result<(), String> {
         let hash = ecs::fnv1a32(name.as_bytes());
         out.line(format!("компонент {name}: хеш {hash:#010x}, размер {size}"));
@@ -1326,7 +1355,7 @@ mod app {
         let args: Vec<String> = std::env::args().skip(1).collect();
         let cmd = args.first().map(String::as_str).unwrap_or("");
         let value = |key: &str| args.iter().position(|a| a == key).and_then(|i| args.get(i + 1)).cloned();
-        if !matches!(cmd, "status" | "pos" | "watch" | "attrs" | "comp" | "inv" | "updraft" | "tp" | "tpwrite" | "holdwatch" | "clock" | "single" | "daytime") {
+        if !matches!(cmd, "status" | "pos" | "watch" | "attrs" | "comp" | "has" | "inv" | "updraft" | "tp" | "tpwrite" | "holdwatch" | "clock" | "single" | "daytime") {
             eprintln!("{USAGE}");
             std::process::exit(2);
         }
@@ -1344,6 +1373,10 @@ mod app {
                         cmd_comp(&mut out, &a, &ty, size, value("--seconds").and_then(|s| s.parse().ok()).map(|s: u64| s.min(3600)))
                     }
                     _ => Err("comp: нужны --type keen::ecs::Имя и --size 1…1024".into()),
+                },
+                "has" => match value("--list") {
+                    Some(l) => cmd_has(&mut out, &a, &l, value("--show")),
+                    None => Err("has: нужен --list ФАЙЛ".into()),
                 },
                 "inv" => cmd_inv(&mut out, &a),
                 "tp" => cmd_tp(&mut out, &a, value("--seconds").and_then(|s| s.parse().ok()).unwrap_or(180).min(3600), None),

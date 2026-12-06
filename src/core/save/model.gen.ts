@@ -54,7 +54,12 @@ extra: Array<Item>,
  * Хвост блока: при наличии каталога 22 байта (версия 5) или 30 байт (версия 6),
  * иначе нули до конца блока.
  */
-tail: string, };
+tail: string, 
+/**
+ * Часть блока после списка навыков, которую нельзя менять: разобрать её не удалось или
+ * разбор держится на подобранной длине. `None` — блок разобран полностью.
+ */
+frozen: Frozen | null, };
 
 export type Appearance = { voicePackId: number, presetId: number, hair: number, beard: number, hairColorPresetId: number, beardColorPresetId: number, skinColorPresetId: number, eyeBrowColorPresetId: number, eyeColorPresetId: number, };
 
@@ -66,9 +71,15 @@ export type Effect = { id: number,
  */
 span: string, 
 /**
- * Вид записи; задаёт длину `rest`: 0x0C — 5, 0x0E — 9, 0x10 — 8 байт.
+ * Вид записи — маска полей; задаёт длину `rest`: 0x0C — 5, 0x0D — 6, 0x0E — 9, 0x10 — 8 байт.
  */
 kind: number, rest: string, };
+
+export type Frozen = { rest: string, 
+/**
+ * Почему остаток не разобран (для журнала, не для интерфейса).
+ */
+why: string, };
 
 export type Directory = { "kind": "short" } | { "kind": "long", t: number, x: number, tag: number, } | { "kind": "wide", refs: Array<number>, tag: number, };
 

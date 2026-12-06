@@ -98,6 +98,37 @@ export function validateTree(skills: SkillEntry[], earned: number, cat: Catalog)
   return issues;
 }
 
+/** Дерево, каким оно было в файле при открытии: навыки и заработанные очки. */
+export type TreeBaseline = { skills: SkillEntry[]; earned: number };
+
+/**
+ * Замечания, которых не было при открытии файла. Дерево из игры может «не сходиться» по обычным
+ * правилам (моды дают больше очков или бесплатные навыки) — такое дерево игра уже приняла, и
+ * запись оно не запрещает. Запрещает только то, что стало хуже: перерасход вырос, записей стало
+ * больше прежнего сверх предела, у узла появилось замечание, которого не было.
+ */
+export function newTreeIssues(skills: SkillEntry[], earned: number, base: TreeBaseline, cat: Catalog): TreeIssue[] {
+  const now = validateTree(skills, earned, cat);
+  if (!now.length) return now;
+  const was = validateTree(base.skills, base.earned, cat);
+  let wasOver = 0;
+  let wasCount = 0;
+  // замечание узла прощается, только если и запись узла (ранг) осталась прежней
+  const key = (i: TreeIssue & { nodeId: number }, list: SkillEntry[]) =>
+    `${JSON.stringify(i)}|${list.filter((s) => s.id === i.nodeId).map((s) => s.rank).join(',')}`;
+  const wasNodes = new Set<string>();
+  for (const i of was) {
+    if (i.kind === 'over-budget') wasOver = i.over;
+    else if (i.kind === 'too-many') wasCount = i.count;
+    else wasNodes.add(key(i, base.skills));
+  }
+  return now.filter((i) => {
+    if (i.kind === 'over-budget') return i.over > wasOver;
+    if (i.kind === 'too-many') return i.count > wasCount;
+    return !wasNodes.has(key(i, skills));
+  });
+}
+
 /** Можно ли поднять ранг: узел известен, не Root, ранг ниже максимума, хватает очков, узел связан с деревом. */
 export function canIncrease(skills: SkillEntry[], nodeId: number, earned: number, cat: Catalog): boolean {
   const n = cat.skillNodes.get(nodeId);

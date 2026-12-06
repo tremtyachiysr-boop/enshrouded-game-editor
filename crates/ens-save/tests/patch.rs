@@ -176,22 +176,210 @@ fn v6_new_character_has_no_directory() {
     assert_eq!(build(&bytes, &model).unwrap(), bytes);
 }
 
+/// Тело версии 6 с дополнительными записями эффектов (id, 16 байт, вид, остаток) в начале списка.
+fn with_effects(mut body: Vec<u8>, extra: &[(u16, &[u8])]) -> Vec<u8> {
+    const COUNT_AT: usize = 80; // префикс 66, счётчик навыков 4, два навыка по 5
+    let n = read_u32(&body, COUNT_AT) + extra.len() as u32;
+    body[COUNT_AT..COUNT_AT + 4].copy_from_slice(&n.to_le_bytes());
+    let mut add = Vec::new();
+    for (i, (kind, rest)) in extra.iter().enumerate() {
+        u32le(&mut add, 0xFE11_0000 + i as u32);
+        add.extend_from_slice(&[0x77; 16]);
+        u16le(&mut add, *kind);
+        add.extend_from_slice(rest);
+    }
+    body.splice(COUNT_AT + 4..COUNT_AT + 4, add);
+    body
+}
+
+#[test]
+fn v6_unknown_effect_kind_is_kept_as_is() {
+    let base = character_v6(0x000B_0500, &[16, 15, 0], true);
+    // Маска 0x2C = бит 0x20 (длина поля неизвестна) + 0x04 (4) + 0x08 (1); 0x30 = 0x20 + 0x10 (8);
+    // 0x06 = 0x02 + 0x04 — известные биты в новом сочетании.
+    let one: &[(u16, &[u8])] = &[(0x2C, &[1, 2, 3, 4, 5, 6, 7])];
+    let two: &[(u16, &[u8])] = &[(0x2C, &[9; 13]), (0x2C, &[8; 13])];
+    let mixed: &[(u16, &[u8])] = &[(0x2C, &[7; 58]), (0x30, &[6; 61]), (0x06, &[5; 8])];
+    for extra in [one, two, mixed] {
+        let bytes = file_v(4, &data_v4(false), 6, &with_effects(base.clone(), extra));
+        let mut model = parse(&bytes).unwrap();
+        let why = ens_save::opaque_reasons(&bytes, &ens_save::DefaultCodec::default()).unwrap();
+        assert!(matches!(&why[..], [(name, w)] if name == "player_character" && w.contains("подобрана")), "{why:?}");
+        let ch = character(&model);
+        assert_eq!(ch.effects.len(), 3 + extra.len());
+        for (e, (kind, rest)) in ch.effects.iter().zip(extra) {
+            assert_eq!((e.kind, e.rest.as_slice()), (*kind, *rest));
+        }
+        // остальное прочитано так же, как без этих записей
+        assert_eq!((ch.equipment.len(), ch.main.len(), ch.extra.len()), (2, 2, 1));
+        assert_eq!(build(&bytes, &model).unwrap(), bytes);
+
+        // правка уровня проходит, запись незнакомого вида остаётся байт в байт
+        character_mut(&mut model).level = 25;
+        let back = parse(&build(&bytes, &model).unwrap()).unwrap();
+        assert_eq!(character(&back), character(&model));
+
+        // саму запись менять нельзя
+        let mut changed = model.clone();
+        character_mut(&mut changed).effects[0].rest = Bytes::from(vec![0u8; 7]);
+        assert!(build(&bytes, &changed).is_err());
+        let mut added = model.clone();
+        let copy = character(&added).effects[0].clone();
+        character_mut(&mut added).effects.push(ens_save::Effect { id: 1, ..copy });
+        assert!(build(&bytes, &added).is_err());
+    }
+}
+
+#[test]
+fn v6_unknown_effect_last_in_the_list_and_item_edit() {
+    // Запись незнакомого вида — последняя, сразу перед маской: длину подтверждает только остаток блока.
+    let start = character_start(9).len();
+    let mut body = character_v6(0x000B_0500, &[16, 15, 0], true);
+    body[80..84].copy_from_slice(&4u32.to_le_bytes());
+    let mut last = Vec::new();
+    u32le(&mut last, 0xFE11_0000);
+    last.extend_from_slice(&[0x77; 16]);
+    u16le(&mut last, 0x2C);
+    last.extend_from_slice(&[0xC1; 5 + 53]);
+    body.splice(start - 4..start - 4, last.clone());
+    let bytes = file_v(4, &data_v4(false), 6, &body);
+    let mut model = parse(&bytes).unwrap();
+    let ch = character(&model);
+    assert_eq!((ch.effects.len(), ch.effects[3].kind, ch.effects[3].rest.len()), (4, 0x2C, 58));
+    assert_eq!((ch.equip_mask, ch.equipment.len(), ch.main.len(), ch.extra.len()), (0x000B_0500, 2, 2, 1));
+    assert_eq!(build(&bytes, &model).unwrap(), bytes);
+
+    // Длина поля подобрана, а не известна: всё после навыков заморожено.
+    assert!(ch.frozen.is_some());
+    // Правка уровня: в блоке меняется только байт уровня, остаток — байт в байт.
+    character_mut(&mut model).level = 10;
+    let out = build(&bytes, &model).unwrap();
+    let got = unpacked(parse(&out).unwrap().blocks[1].raw.as_slice());
+    let diff: Vec<usize> = (0..body.len()).filter(|&i| body[i] != got[i]).collect();
+    assert_eq!(got.len(), body.len());
+    assert_eq!(diff, [58]);
+    let at = start - 4;
+    assert_eq!(&got[at..at + last.len()], &last[..]);
+    // Правка предмета отклоняется.
+    let mut item_edit = model.clone();
+    let Item::Known(wood) = &mut character_mut(&mut item_edit).main[0] else { panic!("предмет не разобран") };
+    assert_eq!(wood.count, 40);
+    wood.count = 41;
+    assert!(build(&bytes, &item_edit).is_err());
+
+    // список эффектов с такой записью заморожен: ни удалить, ни переставить, ни убрать соседнюю
+    for edit in [0usize, 1, 2] {
+        let mut m = model.clone();
+        let e = &mut character_mut(&mut m).effects;
+        match edit {
+            0 => drop(e.remove(3)),
+            1 => e.swap(0, 3),
+            _ => drop(e.remove(0)),
+        }
+        assert!(build(&bytes, &m).is_err(), "правка {edit}");
+    }
+}
+
+#[test]
+fn v6_unknown_effect_kind_without_one_answer_stays_unread() {
+    // Новый персонаж: после экипировки только нули — длина записи подходит не одна.
+    // Запись незнакомого вида — последняя в списке, сразу перед маской.
+    let mut fresh = character_start(1);
+    let at = fresh.len() - 4;
+    fresh[80..84].copy_from_slice(&4u32.to_le_bytes());
+    let mut last = Vec::new();
+    u32le(&mut last, 0xFE11_0000);
+    last.extend_from_slice(&[0x77; 16]);
+    u16le(&mut last, 0x2C);
+    last.extend_from_slice(&[0, 0, 0]);
+    fresh.splice(at..at, last);
+    let at = fresh.len() - 4;
+    fresh[at..].copy_from_slice(&0x100u32.to_le_bytes());
+    fresh.extend(item(0, ITEM_PANTS, 1, 0x00, &[]));
+    fresh.extend_from_slice(&[0; 26]);
+    // Версия 5 длину не подбирает. Слишком длинное поле, запись короче известных полей, поле
+    // одного бита разной длины в двух записях, два незнакомых бита, бит вне ожидаемых — тоже.
+    let v6 = character_v6(0x000B_0500, &[16, 15, 0], true);
+    let long = [0xAB; 5 + 81];
+    let cases: [(u32, Vec<u8>); 9] = [
+        (6, fresh),
+        (5, with_effects(character_full(9), &[(0x2C, &[1, 2, 3, 4, 5, 6])])),
+        // бит 0x01 известен только для версии 6
+        (5, with_effects(character_full(9), &[(0x0D, &[1, 2, 3, 4, 5, 6])])),
+        (6, with_effects(v6.clone(), &[(0x2C, &long)])),
+        (6, with_effects(v6.clone(), &[(0x2C, &[1, 2])])),
+        (6, with_effects(v6.clone(), &[(0x2C, &[1; 6]), (0x2C, &[3; 7])])),
+        (6, with_effects(v6.clone(), &[(0x2C, &[1; 7]), (0x30, &[3; 9])])),
+        (6, with_effects(v6.clone(), &[(0x6C, &[1; 9])])),
+        (6, with_effects(v6, &[(0x0140, &[1, 2, 3])])),
+    ];
+    for (version, body) in cases {
+        let data = if version == 6 { data_v4(false) } else { character_data("Тест", true) };
+        let bytes = file_v(if version == 6 { 4 } else { 3 }, &data, version, &body);
+        let model = parse(&bytes).unwrap();
+        // начало блока прочитано, после навыков ничего не показано, остаток заморожен
+        let ch = character(&model);
+        assert!(ch.frozen.is_some());
+        assert!(ch.effects.is_empty() && ch.equipment.is_empty() && ch.main.is_empty() && ch.directory.is_none());
+        assert_eq!(ch.skills.len(), 2);
+        assert_eq!(build(&bytes, &model).unwrap(), bytes);
+    }
+}
+
+/// Две вещи в одной ячейке уже в файле: остальное менять можно, сам контейнер — нет; завести
+/// такой дубль правкой нельзя.
+#[test]
+fn slot_disorder_from_the_file_is_kept_but_not_made() {
+    let clean = file_v(4, &data_v4(false), 6, &character_v6(0x000B_0500, &[16, 15, 0], true));
+    // контейнер A: ячейки 0 и 17; вторую вещь ставим в ячейку 0
+    let mut body = character_v6(0x000B_0500, &[16, 15, 0], true);
+    let sword = item(17, ITEM_SWORD, 1, 0x11, &[7, 3, 2]);
+    let at = body.windows(sword.len()).position(|w| w == sword).unwrap();
+    body[at] = 0;
+    let bytes = file_v(4, &data_v4(false), 6, &body);
+    let mut model = parse(&bytes).unwrap();
+    let ch = character(&model);
+    assert!(ch.frozen.is_none());
+    assert_eq!(ch.main.len(), 2);
+    assert_eq!(build(&bytes, &model).unwrap(), bytes);
+    // правка уровня проходит
+    character_mut(&mut model).level = 30;
+    let back = parse(&build(&bytes, &model).unwrap()).unwrap();
+    assert_eq!(character(&back), character(&model));
+    // правка вещи в этом контейнере — нет
+    let mut edit = model.clone();
+    let Item::Known(wood) = &mut character_mut(&mut edit).main[0] else { panic!("предмет не разобран") };
+    wood.count = 41;
+    assert!(build(&bytes, &edit).is_err());
+    // в чистом файле завести дубль нельзя
+    let mut made = parse(&clean).unwrap();
+    let Item::Known(second) = &mut character_mut(&mut made).main[1] else { panic!("предмет не разобран") };
+    second.slot = 0;
+    assert!(build(&clean, &made).is_err());
+}
+
 #[test]
 fn version_and_layout_must_match() {
     let v5 = character_full(9);
     let v6 = character_v6(0x000B_0500, &[16, 15, 0], true);
-    // (версия character_data, тело, версия player_character, тело): блок с чужой раскладкой
-    // или неописанной версией остаётся неразобранным, файл собирается байт в байт.
+    // (версия character_data, тело, версия player_character, тело). Неописанная версия — блок
+    // не разобран. Чужая раскладка: у `character_data` лишний байт в конце хранится как есть, а
+    // недостающий — блок не разобран; у `player_character` начало читается, остаток заморожен.
+    // Файл в любом случае собирается байт в байт.
     let cases = [
-        (3, data_v4(true), 5, v6.clone()),
-        (4, character_data("Тест", true), 6, v5.clone()),
-        (5, data_v4(true), 7, v6.clone()),
+        (3, data_v4(true), 5, v6.clone(), true, true),
+        (4, character_data("Тест", true), 6, v5.clone(), false, true),
+        (5, data_v4(true), 7, v6.clone(), false, false),
     ];
-    for (dv, d, cv, c) in cases {
+    for (dv, d, cv, c, data_typed, char_typed) in cases {
         let bytes = file_v(dv, &d, cv, &c);
         let model = parse(&bytes).unwrap();
-        assert!(!is_typed(&model, "character_data"), "character_data версии {dv}");
-        assert!(!is_typed(&model, "player_character"), "player_character версии {cv}");
+        assert_eq!(is_typed(&model, "character_data"), data_typed, "character_data версии {dv}");
+        assert_eq!(is_typed(&model, "player_character"), char_typed, "player_character версии {cv}");
+        if char_typed {
+            let ch = character(&model);
+            assert!(ch.frozen.is_some() && ch.main.is_empty() && ch.equipment.is_empty());
+        }
         assert_eq!(build(&bytes, &model).unwrap(), bytes);
     }
     // Хвост версии 6 короче или длиннее 30 байт; число записей экипировки не по маске.
@@ -202,7 +390,11 @@ fn version_and_layout_must_match() {
     let wrong_mask = character_v6(0x000B_0100, &[16, 15, 0], true);
     for body in [short_tail, long_tail, wrong_mask] {
         let bytes = file_v(4, &data_v4(false), 6, &body);
-        assert!(!is_typed(&parse(&bytes).unwrap(), "player_character"));
+        let model = parse(&bytes).unwrap();
+        let ch = character(&model);
+        assert!(ch.frozen.is_some() && ch.main.is_empty() && ch.equipment.is_empty());
+        assert_eq!((ch.level, ch.skills.len()), (9, 2));
+        assert_eq!(build(&bytes, &model).unwrap(), bytes);
     }
 }
 

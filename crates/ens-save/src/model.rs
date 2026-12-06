@@ -92,6 +92,24 @@ pub struct Character {
     /// иначе нули до конца блока.
     #[cfg_attr(feature = "ts", ts(type = "string"))]
     pub tail: Bytes,
+    /// Часть блока после списка навыков, которую нельзя менять: разобрать её не удалось или
+    /// разбор держится на подобранной длине. `None` — блок разобран полностью.
+    #[serde(deserialize_with = "required")]
+    pub frozen: Option<Frozen>,
+}
+
+/// Остаток блока `player_character` после списка навыков, сохранённый как есть.
+///
+/// При сборке блока в файл идут эти байты, а не поля `effects` … `tail`. Те поля показывают
+/// лишь то, что удалось прочитать (пусто, если ничего), и обязаны остаться прежними.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct Frozen {
+    #[cfg_attr(feature = "ts", ts(type = "string"))]
+    pub rest: Bytes,
+    /// Почему остаток не разобран (для журнала, не для интерфейса).
+    pub why: String,
 }
 
 /// Девять ссылок на пресеты внешности.
@@ -128,7 +146,7 @@ pub struct Effect {
     /// Два 64-битных значения, 16 байт как есть.
     #[cfg_attr(feature = "ts", ts(type = "string"))]
     pub span: Bytes,
-    /// Вид записи; задаёт длину `rest`: 0x0C — 5, 0x0E — 9, 0x10 — 8 байт.
+    /// Вид записи — маска полей; задаёт длину `rest`: 0x0C — 5, 0x0D — 6, 0x0E — 9, 0x10 — 8 байт.
     pub kind: u16,
     #[cfg_attr(feature = "ts", ts(type = "string"))]
     pub rest: Bytes,

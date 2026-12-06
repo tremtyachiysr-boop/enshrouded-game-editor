@@ -93,6 +93,9 @@
       { "id": "glide", "name": "keen::ecs::StaminaDepletionMod", "hash": "0x920C72D0", "size": 28, "type": "f32", "write": [2],
         "target": { "value": 0 }, "range": [0, 100],
         "slots": ["StaminaDepletionMod", "StaminaDepletionMod_Sprint", "StaminaDepletionMod_Glider", "StaminaDepletionMod_Climb", "StaminaDepletionMod_SwimDive_Sprint"] },
+      { "id": "noDamage", "name": "keen::ecs::DamageSusceptibility", "hash": "0x7053C55B", "size": 84, "type": "f32", "write": [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 15, 16, 17, 18],
+        "target": { "value": 0 }, "range": [0, 100],
+        "slots": ["DamageSusceptibility", "DamageSusceptibility_Physical", "DamageSusceptibility_Cut", "DamageSusceptibility_Pierce", "DamageSusceptibility_Blunt", "DamageSusceptibility_Wood", "DamageSusceptibility_Stone", "DamageSusceptibility_Metal", "DamageSusceptibility_Poison", "DamageSusceptibility_Explosion", "DamageSusceptibility_SkillShot", "DamageSusceptibility_Magical", "DamageSusceptibility_Magical_Base", "DamageSusceptibility_Magical_Adder", "DamageSusceptibility_Magical_Multiplier", "DamageSusceptibility_Fire", "DamageSusceptibility_Fog", "DamageSusceptibility_Ice", "DamageSusceptibility_Lightning"] },
       { "id": "runSpeed", "name": "keen::ecs::Movement", "hash": "0x847982FE", "size": 80, "type": "f32", "write": [4, 5],
         "target": { "kind": "scale", "min": 1, "max": 3 }, "range": [0, 1000],
         "slots": ["Movement", "Movement_Mod", "Movement_Sneak", "Movement_Walk", "Movement_Run", "Movement_Sprint", "Movement_Combat", "Movement_Custom", "Movement_Patrol", "Movement_Flee", "Movement_PushbackMod", "Movement_RotationMod", "Movement_SwimRun", "Movement_SwimSprint", "Movement_DiveRun", "Movement_DiveSprint", "Movement_Swim_Mod", "Movement_SwimDive_Sprint_Mod"] }
@@ -219,6 +222,7 @@
     { "id": "hold.fogResistance", "kind": "hold", "verifiedInGame": true },
     { "id": "hold.bodyHeat", "kind": "hold", "verifiedInGame": true },
     { "id": "hold.health", "kind": "hold", "verifiedInGame": true },
+    { "id": "hold.noDamage", "kind": "hold", "verifiedInGame": true },
     { "id": "hold.fall", "kind": "hold", "verifiedInGame": true },
     { "id": "hold.teleport", "kind": "hold", "verifiedInGame": true },
     { "id": "hold.focus", "kind": "hold", "verifiedInGame": true },

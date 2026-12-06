@@ -48,10 +48,49 @@ pub fn os_err(fallback: &str, what: &str, e: &std::io::Error) -> String {
     format!("{code}|{what}: {e}")
 }
 
-/// Корень бэкапов: `Documents\Enshrouded-Backups\enshrouded-editor`.
+/// Ошибка шага бэкапа: нет места — `disk-full`, нет доступа — `backup-no-access`, иначе
+/// `backup-failed`. Подробности — после `|`.
+fn backup_err(what: &str, e: &std::io::Error) -> String {
+    let text = os_err("backup-failed", what, e);
+    match text.strip_prefix("no-access") {
+        Some(rest) => format!("backup-no-access{rest}"),
+        None => text,
+    }
+}
+
+/// Все корни бэкапов: основной `Documents\Enshrouded-Backups\enshrouded-editor` и запасной
+/// `%LOCALAPPDATA%\local.enshrouded.editor\backups`. Ничего не создаёт: по ним ведутся список
+/// бэкапов и откат, потому что корень для записи мог быть разным в разных запусках.
+pub fn backup_roots() -> Vec<PathBuf> {
+    let main = dirs::document_dir().map(|d| d.join("Enshrouded-Backups").join("enshrouded-editor"));
+    let spare = dirs::data_local_dir().map(|d| d.join("local.enshrouded.editor").join("backups"));
+    [main, spare].into_iter().flatten().collect()
+}
+
+/// Корень, куда пишутся бэкапы: основной; если в него писать нельзя (нет папки «Документы», защита
+/// папок, сетевой диск, Wine) — запасной.
 pub fn backup_root() -> Result<PathBuf, String> {
-    let docs = dirs::document_dir().ok_or("no-documents")?;
-    Ok(docs.join("Enshrouded-Backups").join("enshrouded-editor"))
+    pick_root(&backup_roots())
+}
+
+/// Можно ли писать в корень: папка создаётся и в ней создаётся и удаляется пробный файл.
+fn root_writable(root: &Path) -> std::io::Result<()> {
+    fs::create_dir_all(root)?;
+    let probe = root.join(format!(".write-test-{}", std::process::id()));
+    fs::write(&probe, b"")?;
+    fs::remove_file(&probe)
+}
+
+/// Первый корень, в который можно писать. Ни одного — ошибка основного.
+fn pick_root(roots: &[PathBuf]) -> Result<PathBuf, String> {
+    let mut first = None;
+    for root in roots {
+        match root_writable(root) {
+            Ok(()) => return Ok(root.clone()),
+            Err(e) => first = first.or(Some(backup_err("create backup folder", &e))),
+        }
+    }
+    Err(first.unwrap_or_else(|| "no-documents".to_string()))
 }
 
 pub fn stamp_now() -> String {
@@ -107,43 +146,45 @@ pub fn stamp_to_ms(path: &Path) -> Option<u64> {
 
 /// Копия текущего файла в `<root>\<папка файла>\<stamp>.ksd`. Ротацию делает вызывающий после
 /// успешной замены. `expect` — байты, которые обязаны лежать в файле (те, чей отпечаток сверен):
-/// бэкап с другим содержимым удаляется, запись отменяется.
+/// файл с другим содержимым не копируется, запись отменяется.
+///
+/// Файл читается целиком и записывается заново (не системным копированием: его счётчик байт и
+/// перенос признаков файла зависят от системы), сбрасывается на диск, перечитывается и сверяется
+/// побайтно: бэкап должен быть точной копией до замены сейва.
 fn make_backup(target: &Path, root: &Path, stamp: &str, expect: Option<&[u8]>) -> Result<PathBuf, String> {
     let dir = backup_dir(root, target)?;
-    fs::create_dir_all(&dir).map_err(|e| os_err("backup-failed", "create backup folder", &e))?;
-    let mut dest = dir.join(format!("{stamp}.ksd"));
-    let mut n = 2;
-    while dest.exists() {
-        dest = dir.join(format!("{stamp}_{n}.ksd"));
-        n += 1;
+    fs::create_dir_all(&dir).map_err(|e| backup_err("create backup folder", &e))?;
+    let bytes = fs::read(target).map_err(|e| os_err("read-failed", "read save", &e))?;
+    if expect.is_some_and(|want| bytes != want) {
+        return Err(CHANGED_MSG.into());
     }
-    let copied = match fs::copy(target, &dest) {
-        Ok(c) => c,
-        Err(e) => {
-            let _ = fs::remove_file(&dest);
-            return Err(os_err("backup-failed", "copy backup", &e));
+    // Имя занято (в том числе другим экземпляром программы в ту же секунду) — берём следующее;
+    // чужой файл не трогаем.
+    let mut n = 1;
+    let (dest, mut f) = loop {
+        let name = if n == 1 { format!("{stamp}.ksd") } else { format!("{stamp}_{n}.ksd") };
+        let dest = dir.join(name);
+        match fs::OpenOptions::new().write(true).create_new(true).open(&dest) {
+            Ok(f) => break (dest, f),
+            Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists && n < 1000 => n += 1,
+            Err(e) => return Err(backup_err("create backup", &e)),
         }
     };
-    // копия наследует «только чтение» исходника — бэкап должен удаляться при ротации
-    if let Ok(m) = fs::metadata(&dest) {
-        let mut p = m.permissions();
-        if p.readonly() {
-            #[allow(clippy::permissions_set_readonly_false)]
-            p.set_readonly(false);
-            let _ = fs::set_permissions(&dest, p);
+    // Дальше файл наш: при ошибке удаляем недописанное.
+    let written = (|| {
+        use std::io::Write;
+        f.write_all(&bytes).map_err(|e| backup_err("write backup", &e))?;
+        f.sync_all().map_err(|e| backup_err("sync backup", &e))?;
+        let back = fs::read(&dest).map_err(|e| backup_err("reread backup", &e))?;
+        if back != bytes {
+            return Err("backup-failed|backup differs".to_string());
         }
-    }
-    // Сверка побайтно и сброс на диск: бэкап должен быть точной копией до замены сейва.
-    let copy = fs::read(&dest).ok();
-    let same = fs::read(target).ok().zip(copy.as_ref()).is_some_and(|(a, b)| &a == b && a.len() as u64 == copied);
-    let synced = same && fs::OpenOptions::new().write(true).open(&dest).and_then(|f| f.sync_all()).is_ok();
-    if !synced {
+        Ok(())
+    })();
+    drop(f);
+    if let Err(e) = written {
         let _ = fs::remove_file(&dest);
-        return Err("backup-failed|copy incomplete".into());
-    }
-    if expect.is_some_and(|want| copy.as_deref() != Some(want)) {
-        let _ = fs::remove_file(&dest);
-        return Err(CHANGED_MSG.into());
+        return Err(e);
     }
     Ok(dest)
 }
@@ -336,8 +377,12 @@ pub struct Opened {
 #[derive(Clone, Debug, PartialEq, Eq, serde::Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Summary {
+    /// Пусто, если блок с именем не прочитан.
     pub name: String,
+    /// 0, если блок персонажа не прочитан.
     pub level: u32,
+    /// Персонаж прочитан не полностью: программа покажет его с пояснением.
+    pub unread: bool,
 }
 
 fn read_file(path: &Path) -> Result<Vec<u8>, String> {
@@ -370,18 +415,22 @@ pub fn open(path: &Path, payloads: &[String], model: bool) -> Result<Opened, Str
 
 /// Имя и уровень из модели (`character_data.name`, `player_character.level`).
 pub fn summary_of(model: &SaveModel) -> Result<Summary, String> {
+    // Файл без блока персонажа — не сейв персонажа.
+    if !model.blocks.iter().any(|b| b.name == "player_character") {
+        return Err("no-character".into());
+    }
     let name = model.blocks.iter().find_map(|b| match &b.body {
         Body::CharacterData(d) => Some(d.name.clone()),
         _ => None,
     });
-    let level = model.blocks.iter().find_map(|b| match &b.body {
-        Body::Character(c) => Some(c.level),
+    let character = model.blocks.iter().find_map(|b| match &b.body {
+        Body::Character(c) => Some(c),
         _ => None,
     });
-    match (name, level) {
-        (Some(name), Some(level)) => Ok(Summary { name, level }),
-        _ => Err("no-character".into()),
-    }
+    // Блок есть, но прочитан не весь (или не прочитан): слот всё равно показывается в списке —
+    // с пометкой, а не пропадает.
+    let unread = name.is_none() || character.is_none_or(|c| c.frozen.is_some());
+    Ok(Summary { name: name.unwrap_or_default(), level: character.map_or(0, |c| c.level), unread })
 }
 
 /// Имя и уровень персонажа из файла на диске.
@@ -619,7 +668,15 @@ fn game_backups(target: &Path) -> Vec<(PathBuf, u32)> {
 
 /// Бэкапы файла `target`: программы и игры вместе, новые первыми. Папок нет — пустой список.
 pub fn list_backups(root: &Path, target: &Path) -> Result<Vec<BackupEntry>, String> {
-    let dir = backup_dir(root, target)?;
+    list_backups_in(std::slice::from_ref(&root.to_path_buf()), target)
+}
+
+/// То же по нескольким корням бэкапов (см. [`backup_roots`]).
+pub fn list_backups_in(roots: &[PathBuf], target: &Path) -> Result<Vec<BackupEntry>, String> {
+    let mut dirs = Vec::with_capacity(roots.len());
+    for root in roots {
+        dirs.push(backup_dir(root, target)?);
+    }
     let mut all: Vec<BackupEntry> = game_backups(target)
         .into_iter()
         .map(|(p, n)| BackupEntry {
@@ -630,7 +687,7 @@ pub fn list_backups(root: &Path, target: &Path) -> Result<Vec<BackupEntry>, Stri
             path: p.to_string_lossy().into_owned(),
         })
         .collect();
-    all.extend(backups_by_age(&dir).into_iter().rev().map(|p| BackupEntry {
+    all.extend(dirs.iter().flat_map(|dir| backups_by_age(dir).into_iter().rev()).map(|p| BackupEntry {
         source: "editor",
         slot: None,
         created: stamp_to_ms(&p).unwrap_or_else(|| mtime_ms(&p)),
@@ -646,6 +703,12 @@ pub fn list_backups(root: &Path, target: &Path) -> Result<Vec<BackupEntry>, Stri
 /// бэкапов этого файла (`backup_dir(root, target)`) или это бэкап игры `<имя target>.backup-N` в папке
 /// `backup` рядом с `target` (бэкап другого слота не принимается); байты бэкапа — корректный контейнер.
 pub fn restore_backup(backup: &Path, target: &Path, root: &Path, stamp: &str) -> Result<(), String> {
+    restore_backup_in(backup, target, std::slice::from_ref(&root.to_path_buf()), root, stamp)
+}
+
+/// То же, когда бэкап может лежать в любом из корней `roots`; бэкап текущего файла перед откатом
+/// пишется в `root`.
+pub fn restore_backup_in(backup: &Path, target: &Path, roots: &[PathBuf], root: &Path, stamp: &str) -> Result<(), String> {
     let _write = write_guard();
     if !is_ksd(target) {
         return Err(NOT_KSD_MSG.into());
@@ -653,9 +716,14 @@ pub fn restore_backup(backup: &Path, target: &Path, root: &Path, stamp: &str) ->
     if !target.is_file() {
         return Err(format!("restore-no-target|{}", target.display()));
     }
-    let dir = backup_dir(root, target)?;
+    let mut dirs = Vec::with_capacity(roots.len());
+    for r in roots {
+        dirs.push(backup_dir(r, target)?);
+    }
     let canon_parent = |p: &Path| p.canonicalize().ok().and_then(|c| c.parent().map(Path::to_path_buf));
-    let own_editor = is_ksd(backup) && backup.is_file() && canon_parent(backup).zip(dir.canonicalize().ok()).is_some_and(|(b, d)| b == d);
+    let own_editor = is_ksd(backup)
+        && backup.is_file()
+        && canon_parent(backup).is_some_and(|b| dirs.iter().any(|d| d.canonicalize().ok().is_some_and(|d| d == b)));
     let own_game = backup.is_file()
         && backup.canonicalize().ok().is_some_and(|c| game_backup_no(target, &c).is_some())
         && canon_parent(backup).zip(game_backup_dir(target).and_then(|d| d.canonicalize().ok())).is_some_and(|(b, d)| b == d);
@@ -673,6 +741,94 @@ pub fn restore_backup(backup: &Path, target: &Path, root: &Path, stamp: &str) ->
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn backup_is_an_exact_copy_even_of_a_read_only_file() {
+        let tmp = tempfile::tempdir().unwrap();
+        let target = tmp.path().join("character0.ksd");
+        fs::write(&target, b"save bytes").unwrap();
+        let mut p = fs::metadata(&target).unwrap().permissions();
+        p.set_readonly(true);
+        fs::set_permissions(&target, p).unwrap();
+        let root = tmp.path().join("backups");
+        let a = make_backup(&target, &root, "2026-01-01_00-00-00", Some(b"save bytes")).unwrap();
+        let b = make_backup(&target, &root, "2026-01-01_00-00-00", None).unwrap();
+        assert_ne!(a, b);
+        for copy in [&a, &b] {
+            assert_eq!(fs::read(copy).unwrap(), b"save bytes");
+            // бэкап не наследует «только чтение»: ротация должна уметь его удалить
+            assert!(!fs::metadata(copy).unwrap().permissions().readonly());
+        }
+        // файл уже не тот, что открывали: бэкапа нет, запись отменяется
+        assert_eq!(make_backup(&target, &root, "2026-01-01_00-00-01", Some(b"other")).unwrap_err(), CHANGED_MSG);
+        assert_eq!(backups_by_age(a.parent().unwrap()).len(), 2);
+        #[allow(clippy::permissions_set_readonly_false)]
+        {
+            let mut p = fs::metadata(&target).unwrap().permissions();
+            p.set_readonly(false);
+            fs::set_permissions(&target, p).unwrap();
+        }
+    }
+
+    #[test]
+    fn backup_root_falls_back_when_the_main_one_cannot_be_made() {
+        let tmp = tempfile::tempdir().unwrap();
+        // на месте основной папки лежит файл: создать её нельзя
+        let blocker = tmp.path().join("Documents");
+        fs::write(&blocker, b"x").unwrap();
+        let main = blocker.join("Enshrouded-Backups");
+        let spare = tmp.path().join("local").join("backups");
+        assert_eq!(pick_root(&[main.clone(), spare.clone()]).unwrap(), spare);
+        assert!(spare.is_dir());
+        assert_eq!(fs::read_dir(&spare).unwrap().count(), 0, "пробный файл удалён");
+        let good = tmp.path().join("good");
+        assert_eq!(pick_root(&[good.clone(), spare.clone()]).unwrap(), good);
+        assert_eq!(pick_root(&[]).unwrap_err(), "no-documents");
+        let e = pick_root(&[main.clone(), main]).unwrap_err();
+        assert!(e.starts_with("backup-failed|") || e.starts_with("backup-no-access|"), "{e}");
+    }
+
+    #[test]
+    fn taken_backup_name_is_left_alone() {
+        let tmp = tempfile::tempdir().unwrap();
+        let target = tmp.path().join("character0.ksd");
+        fs::write(&target, b"new").unwrap();
+        let root = tmp.path().join("backups");
+        let dir = backup_dir(&root, &target).unwrap();
+        fs::create_dir_all(&dir).unwrap();
+        let other = dir.join("2026-01-01_00-00-00.ksd");
+        fs::write(&other, b"someone else's backup").unwrap();
+        let mine = make_backup(&target, &root, "2026-01-01_00-00-00", None).unwrap();
+        assert_eq!(mine, dir.join("2026-01-01_00-00-00_2.ksd"));
+        assert_eq!(fs::read(&other).unwrap(), b"someone else's backup");
+        assert_eq!(fs::read(&mine).unwrap(), b"new");
+    }
+
+    #[test]
+    fn backups_of_both_roots_are_listed_and_restored() {
+        let tmp = tempfile::tempdir().unwrap();
+        let target = tmp.path().join("character0.ksd");
+        fs::write(&target, b"x").unwrap();
+        let roots = [tmp.path().join("main"), tmp.path().join("spare")];
+        let a = make_backup(&target, &roots[0], "2026-01-01_00-00-00", None).unwrap();
+        let b = make_backup(&target, &roots[1], "2026-01-02_00-00-00", None).unwrap();
+        let listed: Vec<String> = list_backups_in(&roots, &target).unwrap().into_iter().map(|e| e.path).collect();
+        assert_eq!(listed, [b.to_string_lossy().into_owned(), a.to_string_lossy().into_owned()]);
+        assert_eq!(list_backups(&roots[0], &target).unwrap().len(), 1);
+        // бэкап из запасного корня — свой: отказ только из-за содержимого, не «чужой бэкап»
+        let e = restore_backup_in(&b, &target, &roots, &roots[0], "2026-01-03_00-00-00").unwrap_err();
+        assert!(e.starts_with("backup-corrupt|"), "{e}");
+        let e = restore_backup(&b, &target, &roots[0], "2026-01-03_00-00-00").unwrap_err();
+        assert_eq!(e, "restore-foreign");
+    }
+
+    #[test]
+    fn backup_errors_get_their_own_codes() {
+        use std::io::{Error, ErrorKind};
+        assert!(backup_err("x", &Error::from(ErrorKind::PermissionDenied)).starts_with("backup-no-access|x"));
+        assert!(backup_err("x", &Error::from_raw_os_error(112)).starts_with("disk-full|"));
+        assert!(backup_err("x", &Error::from(ErrorKind::NotFound)).starts_with("backup-failed|"));
+    }
+
     #[test]
     fn os_errors_get_stable_codes() {
         use std::io::{Error, ErrorKind};

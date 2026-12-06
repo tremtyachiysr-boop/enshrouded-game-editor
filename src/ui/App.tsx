@@ -153,7 +153,8 @@ function Shell({ platform, cat, lang, onLang, state, dispatch }: {
         // нечитаемые не выдаём за персонажа
         const slots = (await platform.listSaves()).filter((s) => !s.problem);
         const last = loadLastSave();
-        const slot = slots.find((s) => s.path === last) ?? slots[0];
+        // прочитанный не полностью берём, только если других нет: тогда человек видит пояснение, а не «сейвов нет»
+        const slot = slots.find((s) => s.path === last) ?? slots.find((s) => !s.unread) ?? slots[0];
         if (!slot) {
           const running = await platform.gameRunning().catch(() => false);
           if (!off) setError(running ? 'game-running' : 'no-saves');
@@ -321,6 +322,9 @@ function Shell({ platform, cat, lang, onLang, state, dispatch }: {
           )}
           {!doc && !error && <p>{t('app.loading', lang)}</p>}
           {doc?.readOnly && !doc.unreadCharacter && <p className="app-banner" role="alert">{t('app.readOnly', lang, { msg: doc.readOnly })}</p>}
+          {doc && !doc.readOnly && doc.character._itemsLocked && (
+            <p className="app-banner" role="alert">{t(doc.character._itemsUnread ? 'app.itemsUnread' : 'app.itemsLocked', lang, { file: doc.path })}</p>
+          )}
           {doc?.unreadCharacter && tab !== 'character' && <p className="app-banner" role="alert">{t('app.unreadCharacter', lang, { file: doc.path })}</p>}
           {/* «Персонаж» не размонтируется при переключении: дерево сохраняет масштаб и сдвиг */}
           {doc?.unreadCharacter && tab === 'character' && (

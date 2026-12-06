@@ -119,6 +119,10 @@ pub struct Manifest {
     /// Картинки, которые не получились (предметы без иконки — буква-заглушка).
     #[serde(default)]
     pub failed: Vec<String>,
+    /// Необязательные части, которые не получились (`map`, `trainer-ground`, `trainer-stacks`, `ui`): первый запуск
+    /// прошёл без них. Старые манифесты без поля читаются как «ничего не пропущено».
+    #[serde(default)]
+    pub skipped: Vec<String>,
 }
 
 /// Папка кэша версии игры.
@@ -140,6 +144,11 @@ pub fn cache_ready(root: &Path, game: &GameInfo) -> bool {
             && m.game.kfc_modified == game.kfc_modified
             && complete(&dir, &m)
     })
+}
+
+/// Кэш годится для работы: совместимая версия извлечения и все части на месте (то же считает `latest_cache`).
+pub fn cache_usable(dir: &Path) -> bool {
+    read_manifest(dir).is_some_and(|m| compatible(&m) && complete(dir, &m))
 }
 
 /// Все части кэша на месте: данные, картинки из манифеста.
@@ -214,10 +223,7 @@ pub fn latest_cache(root: &Path) -> Option<u64> {
         .ok()?
         .filter_map(|e| e.ok()?.file_name().into_string().ok())
         .filter_map(|n| n.parse::<u64>().ok())
-        .filter(|&b| {
-            let dir = build_dir(root, b);
-            read_manifest(&dir).is_some_and(|m| compatible(&m) && complete(&dir, &m))
-        })
+        .filter(|&b| cache_usable(&build_dir(root, b)))
         .max()
 }
 
@@ -279,13 +285,14 @@ pub fn previous(root: &Path) -> Option<(PathBuf, Manifest)> {
 /// Шаг 3: манифест последним, затем переименование; прежние версии кэша удаляются только после успеха.
 /// Удаляются лишь наши папки (`<число>`, `tmp-<число>`, `old-<число>`): рядом может лежать шрифт публичной
 /// сборки (`fonts/`, `state.json`).
-pub fn finish(root: &Path, game: &GameInfo, tmp: &Path, images: BTreeMap<String, String>, failed: Vec<String>) -> Result<(), String> {
+pub fn finish(root: &Path, game: &GameInfo, tmp: &Path, images: BTreeMap<String, String>, failed: Vec<String>, skipped: Vec<String>) -> Result<(), String> {
     let manifest = Manifest {
         extractor: EXTRACTOR,
         game: game.clone(),
         stages: BTreeMap::from([("data".to_string(), true), ("images".to_string(), true)]),
         images,
         failed,
+        skipped,
     };
     if !complete(tmp, &manifest) {
         return Err("кэш собран не полностью".into());
@@ -326,7 +333,7 @@ pub fn finish(root: &Path, game: &GameInfo, tmp: &Path, images: BTreeMap<String,
 #[cfg(test)]
 pub fn commit(root: &Path, game: &GameInfo, files: &BTreeMap<String, String>) -> Result<(), String> {
     let tmp = stage(root, game, files)?;
-    finish(root, game, &tmp, BTreeMap::new(), Vec::new())
+    finish(root, game, &tmp, BTreeMap::new(), Vec::new(), Vec::new())
 }
 
 /// Запись файла с принудительным сбросом на диск (сбой питания не оставит манифест без данных).
@@ -464,9 +471,9 @@ mod tests {
         assert!(stage_file(&tmp, "data/items.json", b"x").is_err());
         // Картинка в манифесте, но файла нет — не завершаем.
         let imgs = BTreeMap::from([("items/1.webp".to_string(), "k1".to_string()), ("ui/a.webp".to_string(), "k2".to_string())]);
-        assert!(finish(&root, &g1, &tmp, imgs.clone(), vec![]).is_err());
+        assert!(finish(&root, &g1, &tmp, imgs.clone(), vec![], vec![]).is_err());
         stage_file(&tmp, "ui/a.webp", b"a").unwrap();
-        finish(&root, &g1, &tmp, imgs, vec![]).unwrap();
+        finish(&root, &g1, &tmp, imgs, vec![], vec![]).unwrap();
         assert!(cache_ready(&root, &g1));
 
         // Новая версия игры: картинка с тем же ключом копируется из прежнего кэша, с другим — нет.
@@ -518,9 +525,35 @@ mod tests {
         std::fs::write(build_dir(&root, 100).join("manifest.json"), serde_json::to_vec(&old).unwrap()).unwrap();
         assert!(!cache_ready(&root, &g));
         assert_eq!(latest_cache(&root), Some(100));
+        // `game_data_use` проверяет тем же: прежняя совместимая версия принимается
+        assert!(cache_usable(&build_dir(&root, 100)));
         old.extractor = EXTRACTOR_COMPATIBLE - 1;
         std::fs::write(build_dir(&root, 100).join("manifest.json"), serde_json::to_vec(&old).unwrap()).unwrap();
         assert_eq!(latest_cache(&root), None);
+        assert!(!cache_usable(&build_dir(&root, 100)));
+    }
+
+    #[test]
+    fn manifest_skipped_is_optional_and_roundtrips() {
+        let t = tempfile::tempdir().unwrap();
+        fake_game(t.path(), "100");
+        let root = t.path().join("cache");
+        let g = probe_game(t.path()).unwrap();
+        commit(&root, &g, &all_files()).unwrap();
+        let path = build_dir(&root, 100).join("manifest.json");
+        let mut v: serde_json::Value = serde_json::from_slice(&std::fs::read(&path).unwrap()).unwrap();
+        // старый манифест: поля нет
+        v.as_object_mut().unwrap().remove("skipped");
+        std::fs::write(&path, serde_json::to_vec(&v).unwrap()).unwrap();
+        let m = read_manifest(&build_dir(&root, 100)).unwrap();
+        assert!(m.skipped.is_empty());
+        assert!(cache_usable(&build_dir(&root, 100)));
+        // кэш без необязательных частей готов и читается обратно
+        let mut m2 = m.clone();
+        m2.skipped = vec!["map".into(), "trainer-ground".into()];
+        std::fs::write(&path, serde_json::to_vec(&m2).unwrap()).unwrap();
+        assert_eq!(read_manifest(&build_dir(&root, 100)).unwrap().skipped, m2.skipped);
+        assert!(cache_ready(&root, &g));
     }
 
     #[test]

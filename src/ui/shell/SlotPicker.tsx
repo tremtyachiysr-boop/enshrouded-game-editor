@@ -87,7 +87,7 @@ export function SlotPicker({ platform, lang, current, label, disabled, onPick }:
                 <button type="button" className="slot-item" aria-current={current?.path === s.path || undefined} onClick={() => choose(s)}>
                   <SlotBadge source={s.source} lang={lang} />
                   <Marquee className="slot-item__name">{s.name}</Marquee>
-                  <span className="slot-item__level">{t('app.level', lang, { n: s.level })}</span>
+                  <span className="slot-item__level">{s.unread ? t('slot.unread', lang) : t('app.level', lang, { n: s.level })}</span>
                 </button>
               </li>
             ))}

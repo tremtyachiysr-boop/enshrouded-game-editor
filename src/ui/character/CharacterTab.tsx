@@ -68,7 +68,7 @@ export function CharacterTab({ state, dispatch, cat, lang, top, loadouts }: {
   );
   if (!doc || !character) return null;
   // документ только для чтения: смотреть можно, править нельзя
-  const edit: CellEdit | undefined = doc.readOnly ? undefined : {
+  const edit: CellEdit | undefined = doc.readOnly || character._itemsLocked ? undefined : {
     drag,
     label: t('inv.cell.add', lang),
     open: (key) => {

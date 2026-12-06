@@ -122,7 +122,24 @@ fn summary_reads_name_and_level() {
     let path = dir.put("character0.ksd", &character_file());
     let s = io::summary(&path).unwrap();
     assert_eq!((s.name.as_str(), s.level), ("Тест", 9));
-    assert_eq!(serde_json::to_string(&s).unwrap(), r#"{"name":"Тест","level":9}"#);
+    assert_eq!(serde_json::to_string(&s).unwrap(), r#"{"name":"Тест","level":9,"unread":false}"#);
+    // Блок персонажа есть, но после навыков не сошёлся (незнакомый признак вещи): слот остаётся
+    // в списке с пометкой, уровень прочитан. Блок с именем не разобран — имя пустое.
+    let mut odd = character_full(9);
+    let n = odd.len();
+    odd.truncate(n - 3);
+    let partly = file(&[
+        ("character_data", block(10, 3, Pack::Sized, &character_data("Тест", true))),
+        ("player_character", block(9, 5, Pack::Sized, &odd)),
+    ]);
+    let s = io::summary(&dir.put("character1.ksd", &partly)).unwrap();
+    assert_eq!((s.name.as_str(), s.level, s.unread), ("Тест", 9, true));
+    let nameless = file(&[
+        ("character_data", block(10, 99, Pack::Sized, &character_data("Тест", true))),
+        ("player_character", block(9, 5, Pack::Sized, &character_full(9))),
+    ]);
+    let s = io::summary(&dir.put("character2.ksd", &nameless)).unwrap();
+    assert_eq!((s.name.as_str(), s.level, s.unread), ("", 9, true));
     assert!(io::summary(&dir.put("world0.ksd", &world_file())).is_err(), "в мире нет персонажа");
     assert!(io::summary(&dir.put("junk.ksd", b"junk")).is_err());
 }

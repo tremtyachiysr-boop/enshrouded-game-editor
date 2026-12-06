@@ -568,7 +568,7 @@ fn unreadable_typed_block_stays_opaque() {
     let mut bad_effect = character_start(3);
     let kind_at = 70 + 10 + 4 + 20;
     assert_eq!(bad_effect[kind_at], 0x0C);
-    bad_effect[kind_at] = 0x0D;
+    bad_effect[kind_at] = 0x2C;
     bad_effect.extend_from_slice(&[0; 26]);
 
     let mut bad_flags = character_start(3);
@@ -622,7 +622,41 @@ fn unreadable_typed_block_stays_opaque() {
     for (i, (name, raw)) in cases.into_iter().enumerate() {
         let bytes = file(&[(name, raw)]);
         let model = parse(&bytes).unwrap();
-        assert_eq!(model.blocks[0].body, Body::Opaque {}, "случай {i}");
+        // Блок персонажа, где не сошлось то, что идёт после навыков (незнакомый эффект, признак
+        // вещи, хвост, чужая раскладка): начало прочитано, остаток заморожен и ничего не показывает.
+        if [0, 1, 2, 6].contains(&i) {
+            let Body::Character(ch) = &model.blocks[0].body else { panic!("случай {i}: блок не разобран") };
+            let frozen = ch.frozen.as_ref().unwrap_or_else(|| panic!("случай {i}: остаток не заморожен"));
+            assert!(!frozen.why.is_empty() && !frozen.rest.is_empty(), "случай {i}");
+            assert_eq!(ch.skills.len(), 2, "случай {i}");
+            assert!(ch.effects.is_empty() && ch.equipment.is_empty() && ch.main.is_empty() && ch.extra.is_empty(), "случай {i}");
+            assert_eq!(ch.directory, None, "случай {i}");
+            // уровень менять можно, остаток возвращается как есть; трогать остальное нельзя
+            let mut up = model.clone();
+            let Body::Character(c) = &mut up.blocks[0].body else { unreachable!() };
+            c.level = 9;
+            let back = parse(&build(&bytes, &up).unwrap()).unwrap();
+            assert_eq!(back.blocks[0].body, up.blocks[0].body, "случай {i}");
+            // правка навыков: остаток стоит в конце блока байт в байт
+            let Body::Character(c) = &mut up.blocks[0].body else { unreachable!() };
+            let rest = c.frozen.as_ref().unwrap().rest.clone();
+            c.skills.pop();
+            let out = build(&bytes, &up).unwrap();
+            assert!(unpacked(parse(&out).unwrap().blocks[0].raw.as_slice()).ends_with(rest.as_slice()), "случай {i}");
+            // трогать остальное нельзя: ни поля после навыков, ни сам остаток, ни снять заморозку
+            for edit in 0..3 {
+                let mut bad = up.clone();
+                let Body::Character(c) = &mut bad.blocks[0].body else { unreachable!() };
+                match edit {
+                    0 => c.equip_mask = 1,
+                    1 => c.frozen.as_mut().unwrap().rest = ens_save::Bytes::from(vec![0u8; 3]),
+                    _ => c.frozen = None,
+                }
+                assert!(build(&bytes, &up).is_ok() && build(&bytes, &bad).is_err(), "случай {i}, правка {edit}");
+            }
+        } else {
+            assert_eq!(model.blocks[0].body, Body::Opaque {}, "случай {i}");
+        }
         assert_eq!(build(&bytes, &model).unwrap(), bytes, "случай {i}");
     }
 }

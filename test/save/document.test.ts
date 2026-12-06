@@ -4,7 +4,8 @@ import { SANDBOX_CHARACTER } from '../paths';
 import { loadCatalog } from '../../src/core/data/catalog';
 import { buildBytes, openBytes } from '../../src/core/save/core';
 import { characterDocument, saveCharacter, MAX_PLAYER_LEVEL } from '../../src/core/save/document';
-import { withBody } from '../../src/core/save/model-access';
+import { bodyOf, withBody } from '../../src/core/save/model-access';
+import { earnedPoints, validateTree } from '../../src/core/rules/skill-budget';
 import { openCharacter } from '../open-save';
 
 const cat = loadCatalog();
@@ -48,6 +49,64 @@ describe('документ сейва', () => {
     const doc = await openCharacter(bytes, cat);
     doc.character.skills = doc.character.skills.map((s) => ({ ...s, rank: cat.skillNodes.get(s.id)!.type === 'Root' ? s.rank : Math.max(1, s.rank) }));
     expect(() => saveCharacter(doc, cat)).toThrow();
+  });
+
+  it('дерево уже «с лишними очками» в файле (моды): остальные правки сохраняются, хуже делать нельзя', async () => {
+    const doc = await openCharacter(bytes, cat);
+    // файл, где уровень 1, а дерево прежнее: по обычным правилам очков не хватает
+    const ch = bodyOf(doc.model, 'player_character', 'character')!;
+    const model = withBody(doc.model, 'player_character', { ...ch, level: 1 });
+    const modded = { ...doc, model, character: { ...doc.character, level: 1 } };
+    // посылка: по обычным правилам это дерево в перерасходе
+    const earned = earnedPoints(1, modded.knowledge, cat).total;
+    expect(validateTree(modded.character.skills, earned, cat).some((i) => i.kind === 'over-budget')).toBe(true);
+    // без правок и с правкой опыта запись проходит
+    expect(() => saveCharacter(modded, cat)).not.toThrow();
+    expect(() => saveCharacter({ ...modded, character: { ...modded.character, xp: 5 } }, cat)).not.toThrow();
+    // снять навык можно: перерасход уменьшается
+    const leaf = modded.character.skills.find((s) => s.rank > 0 && cat.skillNodes.get(s.id)!.type !== 'Root'
+      && cat.skillNodes.get(s.id)!.links.filter((l) => modded.character.skills.some((x) => x.id === l && x.rank > 0)).length <= 1)!;
+    const fewer = modded.character.skills.filter((s) => s.id !== leaf.id);
+    expect(() => saveCharacter({ ...modded, character: { ...modded.character, skills: fewer } }, cat)).not.toThrow();
+    // добавить ранг сверх того, что было в файле, нельзя
+    const have = new Set(modded.character.skills.filter((s) => s.rank > 0).map((s) => s.id));
+    const next = [...cat.skillNodes.values()].find((n) => n.type !== 'Root' && n.cost > 0 && !have.has(n.id) && n.links.some((l) => have.has(l)))!;
+    expect(next).toBeDefined();
+    const more = [...modded.character.skills.filter((s) => s.id !== next.id), { id: next.id, rank: 1 }];
+    expect(() => saveCharacter({ ...modded, character: { ...modded.character, skills: more } }, cat)).toThrow(/over-budget/);
+    // новое замечание у узла (ранг 0 у одноуровневого) тоже запрещает запись
+    const single = modded.character.skills.find((s) => s.rank === 1 && cat.skillNodes.get(s.id)!.type !== 'Root' && cat.skillNodes.get(s.id)!.maxLevel <= 1)!;
+    const zero = modded.character.skills.map((s) => (s.id === single.id ? { ...s, rank: 0 } : s));
+    expect(() => saveCharacter({ ...modded, character: { ...modded.character, skills: zero } }, cat)).toThrow(/skill-tree-invalid/);
+  });
+
+  it('уровень выше 50 уже в файле (мод): остальные правки сохраняются, новый уровень вне пределов — нет', async () => {
+    const doc = await openCharacter(bytes, cat);
+    const ch = bodyOf(doc.model, 'player_character', 'character')!;
+    const model = withBody(doc.model, 'player_character', { ...ch, level: 60 });
+    const high = { ...doc, model, character: { ...doc.character, level: 60 } };
+    expect(() => saveCharacter({ ...high, character: { ...high.character, xp: 7 } }, cat)).not.toThrow();
+    expect(() => saveCharacter({ ...high, character: { ...high.character, level: 61 } }, cat)).toThrow(/level-range/);
+    expect(() => saveCharacter({ ...high, character: { ...high.character, level: 40 } }, cat)).not.toThrow();
+  });
+
+  it('вещи прочитаны не полностью: уровень и навыки меняются, вещи — нет, остаток блока возвращается как был', async () => {
+    const opened = await openCharacter(bytes, cat);
+    const ch = bodyOf(opened.model, 'player_character', 'character')!;
+    const frozen = { rest: 'AQID', why: 'тест' };
+    const model = withBody(opened.model, 'player_character', { ...ch, frozen });
+    const doc = characterDocument('character0.ksd', { sha256: opened.sha256, model, payloads: {}, problems: [] }, cat);
+    expect(doc.readOnly).toBeNull();
+    expect(doc.character._itemsLocked).toBe(true);
+    expect(doc.character._itemsUnread).toBeFalsy();
+    const out = saveCharacter({ ...doc, character: { ...doc.character, level: doc.character.level + 1, xp: 3 } }, cat);
+    const after = bodyOf(out, 'player_character', 'character')!;
+    expect(after.frozen).toEqual(frozen);
+    expect([after.level, after.xp]).toEqual([ch.level + 1, 3]);
+    expect(after.main).toEqual(ch.main);
+    const fewer = { ...doc.character, main: doc.character.main.slice(1) };
+    expect(doc.character.main.length).toBeGreaterThan(0);
+    expect(() => saveCharacter({ ...doc, character: fewer }, cat)).toThrow(/items-locked/);
   });
 
   it('одноуровневый узел с рангом 0: saveCharacter отказывает', async () => {

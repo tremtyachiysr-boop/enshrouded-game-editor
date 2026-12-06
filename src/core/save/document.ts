@@ -2,7 +2,7 @@
 // бюджета при сборке. Это API для интерфейса и тестов.
 import type { Catalog } from '../data/catalog';
 import type { OpenedSave } from '../../platform/types';
-import { earnedPoints, validateTree } from '../rules/skill-budget';
+import { earnedPoints, newTreeIssues, type TreeBaseline } from '../rules/skill-budget';
 import {
   characterFromModel, characterToModel, unknownItemsUnchanged, type CharacterData,
 } from './character-view';
@@ -69,6 +69,27 @@ export function characterDocument(path: string, opened: OpenedSave, cat: Catalog
   };
 }
 
+const baselines = new WeakMap<SaveModel, { cat: Catalog; base: TreeBaseline }>();
+
+/**
+ * Дерево навыков, как оно лежит в файле (модель открытия или последней записи). С ним сравнивается
+ * дерево после правок: замечания, которые уже были в файле, запись не запрещают.
+ */
+export function treeBaseline(doc: CharacterDocument, cat: Catalog): TreeBaseline {
+  const hit = baselines.get(doc.model);
+  if (hit && hit.cat === cat) return hit.base;
+  const ch = bodyOf(doc.model, 'player_character', 'character');
+  const kn = bodyOf(doc.model, 'player_knowledge', 'knowledge');
+  // блок не разобран — сравнивать не с чем: действуют обычные правила
+  let base: TreeBaseline = { skills: [], earned: Infinity };
+  if (ch && kn) {
+    const c = characterFromModel(stripKind(ch), cat).character;
+    base = { skills: c.skills, earned: earnedPoints(c.level, knowledgeFromModel(stripKind(kn)), cat).total };
+  }
+  baselines.set(doc.model, { cat, base });
+  return base;
+}
+
 /**
  * Собирает новую модель файла. Перед сборкой проверяет уровень, дерево навыков и неизменность неизвестных предметов.
  * Байты получает платформа (`writeSave`) или `buildBytes` по исходному файлу.
@@ -76,19 +97,24 @@ export function characterDocument(path: string, opened: OpenedSave, cat: Catalog
 export function saveCharacter(doc: CharacterDocument, cat: Catalog): SaveModel {
   if (doc.readOnly) throw new Error(`doc-read-only|${doc.readOnly}`);
   const { character, knowledge } = doc;
-  if (!Number.isInteger(character.level) || character.level < 1 || character.level > MAX_PLAYER_LEVEL) {
-    throw new Error(`level-range|1..${MAX_PLAYER_LEVEL}: ${character.level}`);
-  }
-  const earned = earnedPoints(character.level, knowledge, cat).total;
-  const issues = validateTree(character.skills, earned, cat);
-  if (issues.length) throw new Error(`skill-tree-invalid|${JSON.stringify(issues)}`);
-
   const chOrig = bodyOf(doc.model, 'player_character', 'character');
   if (!chOrig) throw new Error('unreadable|player_character not parsed');
   const origView = characterFromModel(stripKind(chOrig), cat).character;
+  // Уровень, который уже был в файле (например, выше обычного из-за мода), запись не запрещает.
+  const levelOk = Number.isInteger(character.level) && character.level >= 1 && character.level <= MAX_PLAYER_LEVEL;
+  if (!levelOk && character.level !== origView.level) {
+    throw new Error(`level-range|1..${MAX_PLAYER_LEVEL}: ${character.level}`);
+  }
+  const earned = earnedPoints(character.level, knowledge, cat).total;
+  const issues = newTreeIssues(character.skills, earned, treeBaseline(doc, cat), cat);
+  if (issues.length) throw new Error(`skill-tree-invalid|${JSON.stringify(issues)}`);
+
   if (!unknownItemsUnchanged(origView, character, (i) => cat.items.has(i))) {
     throw new Error('items-locked');
   }
+  // надетое и инвентарь прочитаны не полностью: они обязаны остаться прежними
+  const items = (c: typeof character) => JSON.stringify([c.equipment, c.main, c.extra]);
+  if (origView._itemsLocked && items(origView) !== items(character)) throw new Error('items-locked');
   const chNew = { kind: 'character' as const, ...characterToModel(character, stripKind(chOrig), cat) };
   const knNew = { kind: 'knowledge' as const, ...knowledgeToModel(knowledge) };
   return withBody(withBody(doc.model, 'player_character', chNew), 'player_knowledge', knNew);

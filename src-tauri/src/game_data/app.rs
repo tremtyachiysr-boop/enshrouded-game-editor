@@ -409,62 +409,122 @@ fn fill_cache(
         }
         tick();
     }
-    // Картинки карты (посчитаны окном): фон, границы и все значки, что есть на карте, — обязательны.
+    // Необязательные части: карта, данные трейнера, картинки интерфейса. Неудача записывается в журнал и в манифест
+    // (`skipped`), первый запуск не прерывается: для работы с сейвом нужны только данные предметов и навыков.
+    let mut skipped: Vec<String> = Vec::new();
+    // Картинки карты (посчитаны окном): фон, границы и все значки, что есть на карте, — все или ни одной.
     {
         let puts = s.puts.lock().unwrap_or_else(|p| p.into_inner()).clone();
-        let map: serde_json::Value = serde_json::from_str(files.get("map.json").ok_or("нет map.json")?).map_err(|e| e.to_string())?;
-        let mut need: Vec<String> = vec!["map/world.webp".into(), "map/borders.webp".into(), "map/icons/mapmarker_completed.webp".into()];
-        for g in map.get("groups").and_then(|v| v.as_array()).into_iter().flatten() {
-            if let Some(icon) = g.get("icon").and_then(|v| v.as_str()) {
-                need.push(format!("map/icons/{icon}.webp"));
+        let check = || -> Result<(), String> {
+            let map: serde_json::Value = serde_json::from_str(files.get("map.json").ok_or("нет map.json")?).map_err(|e| e.to_string())?;
+            let mut need: Vec<String> = vec!["map/world.webp".into(), "map/borders.webp".into(), "map/icons/mapmarker_completed.webp".into()];
+            for g in map.get("groups").and_then(|v| v.as_array()).into_iter().flatten() {
+                if let Some(icon) = g.get("icon").and_then(|v| v.as_str()) {
+                    need.push(format!("map/icons/{icon}.webp"));
+                }
+            }
+            match need.iter().find(|r| !puts.contains_key(*r)) {
+                Some(miss) => Err(format!("картинка карты не получилась: {miss}")),
+                None => Ok(()),
+            }
+        };
+        let staged = check().and_then(|_| {
+            for (rel, (bytes, _)) in &puts {
+                stage_file(&tmp, rel, bytes)?;
+            }
+            Ok(())
+        });
+        match staged {
+            Ok(()) => written.extend(puts.into_iter().map(|(rel, (_, key))| (rel, key))),
+            Err(e) => {
+                // карта — все картинки или ни одной: записанное до сбоя убираем
+                let _ = std::fs::remove_dir_all(tmp.join("map"));
+                skip_part(&mut skipped, PART_MAP, &e);
             }
         }
-        if let Some(miss) = need.iter().find(|r| !puts.contains_key(*r)) {
-            return Err(format!("unsupported|картинка карты не получилась: {miss}"));
-        }
-        for (rel, (bytes, key)) in puts {
-            stage_file(&tmp, &rel, &bytes)?;
-            written.insert(rel, key);
-        }
     }
-    // Трейнер: высоты земли по карте и таблица стопок — из этой же игры.
+    // Трейнер: высоты земли по карте и таблица стопок — из этой же игры (каждая часть отдельно).
     {
-        let world = s.map()?;
-        let ground: Vec<u8> = world.base_height.iter().flat_map(|v| v.to_le_bytes()).collect();
-        stage_file(&tmp, TRAINER_GROUND, &ground)?;
-        written.insert(TRAINER_GROUND.into(), format!("ground-{}", s.info.build));
-        let (items, skipped) = dump::dump_types_tolerant(&s.game, &["ItemInfo".to_string()], ens_pipeline::par::default_threads())?;
-        note_skipped("таблица стопок", &skipped);
-        let docs = items.into_values().next().unwrap_or_default();
-        let table = ens_pipeline::stacks::collect_docs(docs.iter().map(|d| d.1.as_slice()))?;
-        stage_file(&tmp, TRAINER_STACKS, ens_pipeline::stacks::to_json(s.info.steam_build, &table).as_bytes())?;
-        written.insert(TRAINER_STACKS.into(), format!("stacks-{}", s.info.build));
+        let ground = || -> Result<(), String> {
+            let world = s.map()?;
+            let ground: Vec<u8> = world.base_height.iter().flat_map(|v| v.to_le_bytes()).collect();
+            stage_file(&tmp, TRAINER_GROUND, &ground)
+        };
+        match ground() {
+            Ok(()) => {
+                written.insert(TRAINER_GROUND.into(), format!("ground-{}", s.info.build));
+            }
+            Err(e) => skip_part(&mut skipped, PART_TRAINER_GROUND, &e),
+        }
+        let stacks = || -> Result<(), String> {
+            let (items, skipped_res) = dump::dump_types_tolerant(&s.game, &["ItemInfo".to_string()], ens_pipeline::par::default_threads())?;
+            note_skipped("таблица стопок", &skipped_res);
+            let docs = items.into_values().next().unwrap_or_default();
+            let table = ens_pipeline::stacks::collect_docs(docs.iter().map(|d| d.1.as_slice()))?;
+            stage_file(&tmp, TRAINER_STACKS, ens_pipeline::stacks::to_json(s.info.steam_build, &table).as_bytes())
+        };
+        match stacks() {
+            Ok(()) => {
+                written.insert(TRAINER_STACKS.into(), format!("stacks-{}", s.info.build));
+            }
+            Err(e) => skip_part(&mut skipped, PART_TRAINER_STACKS, &e),
+        }
     }
     failed.sort();
-    if let Some(bad) = failed.iter().find(|f| f.starts_with("ui/") || f.starts_with("skills/")) {
-        return Err(format!("unsupported|картинка интерфейса не получилась: {bad}"));
+    // Картинки интерфейса и навыков, которых нет, — убрать из раскладки (интерфейс покажет пустое место).
+    let bad_ui: Vec<&String> = failed.iter().filter(|f| f.starts_with("ui/") || f.starts_with("skills/")).collect();
+    if !bad_ui.is_empty() {
+        skip_part(&mut skipped, PART_UI, &format!("не получилось {} шт., например {}", bad_ui.len(), bad_ui[0]));
     }
-    // Предметы без иконки — убрать из списка иконок (интерфейс нарисует букву).
-    if failed.iter().any(|f| f.starts_with("items/")) {
+    // Предметы без иконки и недостающие картинки интерфейса — убрать из раскладки (интерфейс нарисует букву/пусто).
+    if failed.iter().any(|f| f.starts_with("items/") || f.starts_with("ui/") || f.starts_with("skills/")) {
         let text = files.get("assets.json").ok_or("нет assets.json")?;
-        let mut doc: serde_json::Value = serde_json::from_str(text).map_err(|e| e.to_string())?;
-        if let Some(items) = doc.get_mut("items").and_then(|v| v.as_object_mut()) {
-            items.retain(|id, _| written.contains_key(&format!("items/{id}.webp")));
-        }
-        let text = serde_json::to_string(&doc).map_err(|e| e.to_string())?;
+        let text = prune_assets(text, &written)?;
         std::fs::write(tmp.join("data").join("assets.json"), &text).map_err(|e| e.to_string())?;
         files.insert("assets.json".into(), text);
     }
-    finish(root, &s.info, &tmp, written, failed)?;
+    skipped.sort();
+    finish(root, &s.info, &tmp, written, failed, skipped)?;
     s.puts.lock().unwrap_or_else(|p| p.into_inner()).clear();
     Ok(())
+}
+
+/// Необязательные части кэша (имена — в `skipped` манифеста).
+const PART_MAP: &str = "map";
+const PART_TRAINER_GROUND: &str = "trainer-ground";
+const PART_TRAINER_STACKS: &str = "trainer-stacks";
+const PART_UI: &str = "ui";
+
+/// Часть не получилась: в журнал и в список манифеста; первый запуск продолжается.
+fn skip_part(skipped: &mut Vec<String>, part: &str, why: &str) {
+    if let Some(file) = LOG_FILE.get() {
+        crate::saves::log_error(file, &format!("{} необязательная часть «{part}» не получилась: {why}\n", ens_save::io::stamp_now()));
+    }
+    if !skipped.iter().any(|p| p == part) {
+        skipped.push(part.to_string());
+    }
+}
+
+/// Раскладка картинок без тех, что не попали в кэш (`written` — путь → ключ).
+fn prune_assets(text: &str, written: &BTreeMap<String, String>) -> Result<String, String> {
+    let mut doc: serde_json::Value = serde_json::from_str(text).map_err(|e| e.to_string())?;
+    if let Some(items) = doc.get_mut("items").and_then(|v| v.as_object_mut()) {
+        items.retain(|id, _| written.contains_key(&format!("items/{id}.webp")));
+    }
+    if let Some(ui) = doc.get_mut("ui").and_then(|v| v.as_object_mut()) {
+        ui.retain(|_, rel| rel.as_str().is_some_and(|r| written.contains_key(r)));
+    }
+    if let Some(skills) = doc.get_mut("skills").and_then(|v| v.as_object_mut()) {
+        skills.retain(|_, n| ["active", "inactive"].iter().all(|k| n.get(k).and_then(|v| v.as_str()).is_some_and(|r| written.contains_key(r))));
+    }
+    serde_json::to_string(&doc).map_err(|e| e.to_string())
 }
 
 /// Выбрать готовый кэш версии игры, из которого работает программа.
 #[tauri::command]
 pub fn game_data_use(app: AppHandle, build: u64) -> Result<(), String> {
     let dir = build_dir(&cache_root(&app)?, build);
-    let ok = read_manifest(&dir).is_some_and(|m| m.extractor == EXTRACTOR && complete(&dir, &m));
+    let ok = cache_usable(&dir);
     if !ok {
         return Err("cache-missing".into());
     }
@@ -728,6 +788,25 @@ pub fn protocol<R: Runtime>(
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn prune_assets_drops_missing_images() {
+        let text = r#"{"ui":{"a":"ui/a.webp","b":"ui/b.webp"},"skills":{"1":{"active":"skills/x.webp","inactive":"skills/y.webp"},"2":{"active":"skills/x.webp","inactive":"skills/z.webp"}},"items":{"5":"5.webp","6":"6.webp"}}"#;
+        let written: BTreeMap<String, String> =
+            ["ui/a.webp", "skills/x.webp", "skills/y.webp", "items/5.webp"].iter().map(|k| (k.to_string(), String::new())).collect();
+        let out: serde_json::Value = serde_json::from_str(&prune_assets(text, &written).unwrap()).unwrap();
+        assert!(out["ui"].get("a").is_some() && out["ui"].get("b").is_none());
+        assert!(out["skills"].get("1").is_some() && out["skills"].get("2").is_none());
+        assert!(out["items"].get("5").is_some() && out["items"].get("6").is_none());
+    }
+
+    #[test]
+    fn skip_part_records_once() {
+        let mut v = Vec::new();
+        skip_part(&mut v, PART_MAP, "x");
+        skip_part(&mut v, PART_MAP, "y");
+        assert_eq!(v, vec!["map".to_string()]);
+    }
+
     use super::*;
 
     fn route_(path: &str) -> Resp {

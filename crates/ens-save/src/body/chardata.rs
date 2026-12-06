@@ -61,8 +61,12 @@ pub(crate) fn decode(data: &[u8], version: u32) -> Parsed<CharacterData> {
         }
     }
     let last = c.u32()?;
-    let extra = Bytes::from(c.take(extra_len)?);
-    c.finish()?;
+    // Байты после завершающего числа хранятся как есть и не меняются. Их может стать больше
+    // известного (игра дописала поле, не сменив версию блока): имя и остальное читаются всё равно.
+    if c.rest().len() < extra_len {
+        c.take(extra_len)?;
+    }
+    let extra = Bytes::from(c.rest());
     let [list1, list2, list3] = lists;
     Ok(CharacterData {
         variant,

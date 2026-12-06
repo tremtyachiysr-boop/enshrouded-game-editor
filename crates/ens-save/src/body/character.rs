@@ -6,7 +6,8 @@
 
 use crate::bytes::Bytes;
 use crate::model::{
-    Appearance, Character, Directory, Durability, Effect, Gem, Item, KnownItem, SkillNode, Upgrades,
+    Appearance, Character, Directory, Durability, Effect, Frozen, Gem, Item, KnownItem, SkillNode,
+    Upgrades,
 };
 use crate::wire::{len_u32, put_u16, put_u32, Cursor, Parsed};
 
@@ -44,14 +45,38 @@ const MAX_SLOT_MAIN: u8 = 39;
 /// Наибольший слот контейнера B в известных файлах.
 const MAX_SLOT_EXTRA: u8 = 31;
 
-/// Длина остатка записи эффекта после поля `kind`.
-fn effect_rest_len(kind: u16) -> Option<usize> {
-    match kind {
-        0x0C => Some(5),
-        0x0E => Some(9),
-        0x10 => Some(8),
-        _ => None,
+/// Поля записи эффекта по битам `kind` (это маска полей, как признаки у предмета) и их длины:
+/// 0x01 — один байт (у проклятия павших, маска 0x0D; снято с сейва из игры), 0x02 — предмет-источник,
+/// 0x04 — f32, 0x08 — один байт (сторона: 7 у своих бафов, 2 у наложенных врагом), 0x10 — время (i64).
+const EFFECT_FIELDS: [(u16, usize); 5] = [(0x01, 1), (0x02, 4), (0x04, 4), (0x08, 1), (0x10, 8)];
+/// Бит маски, под который поле ещё может найтись (длина неизвестна, подбирается): 0x20.
+const EFFECT_SPARE_BITS: u16 = 0x20;
+/// Биты, длина поля которых известна только по блокам версии 6: в версии 5 запись с ними не читается.
+const EFFECT_V6_ONLY_BITS: u16 = 0x01;
+
+/// Бит маски, длина поля которого неизвестна (младший из таких), или `None`.
+fn effect_unknown_bit(kind: u16) -> Option<u16> {
+    let known = EFFECT_FIELDS.iter().fold(0, |m, (bit, _)| m | bit);
+    let extra = kind & !known;
+    (extra != 0).then(|| 1 << extra.trailing_zeros())
+}
+
+/// Длина остатка записи эффекта после поля `kind`: сумма длин полей по битам маски. `guess` —
+/// длина поля одного бита сверх таблицы. Есть бит без длины — `None`.
+fn effect_rest_len_with(kind: u16, guess: Option<(u16, usize)>) -> Option<usize> {
+    let mut left = kind;
+    let mut len = 0;
+    for (bit, n) in EFFECT_FIELDS.into_iter().chain(guess) {
+        if left & bit != 0 {
+            left &= !bit;
+            len += n;
+        }
     }
+    (left == 0 && kind != 0).then_some(len)
+}
+
+fn effect_rest_len(kind: u16) -> Option<usize> {
+    effect_rest_len_with(kind, None)
 }
 
 // ------------------------------------------------------------------ разбор
@@ -87,22 +112,172 @@ pub(crate) fn decode(data: &[u8], version: u32) -> Parsed<Character> {
         });
     }
 
+    // Уровень, опыт и навыки прочитаны. Остальное — эффекты, экипировка, инвентарь — может не
+    // сойтись (незнакомый признак вещи, лишние байты после патча игры, незнакомое поле эффекта).
+    // Тогда остаток хранится как есть и не меняется, а начало блока остаётся доступным.
+    let rest = c.rest();
+    let (effects, tail, frozen) = match read_rest(rest, version) {
+        Ok((effects, tail, None)) => (effects, tail, None),
+        Ok((effects, tail, Some(why))) => (effects, tail, Some(Frozen { rest: Bytes::from(rest), why })),
+        Err(why) => {
+            // Начало блока проверено только собственной раскладкой. Чтобы сдвинутое или обрезанное
+            // начало не сошло за прочитанное, остаток должен быть целым (не обрываться), а уровень и
+            // навыки — правдоподобными. Иначе блок остаётся неразобранным целиком.
+            let mut ids = std::collections::HashSet::with_capacity(skills.len());
+            let plausible = (1..=MAX_PLAUSIBLE_LEVEL).contains(&level)
+                && skills.iter().all(|s| s.id != 0 && s.rank <= MAX_RANK && ids.insert(s.id))
+                && !rest.is_empty()
+                && !why.contains(CUT_MARK)
+                && !why.contains(COUNT_MARK);
+            if !plausible {
+                return Err(why);
+            }
+            let empty = Tail { equip_mask: 0, equipment: Vec::new(), inventory: no_inventory(&[]) };
+            (Vec::new(), empty, Some(Frozen { rest: Bytes::from(rest), why }))
+        }
+    };
+    let Tail { equip_mask, equipment, inventory } = tail;
+
+    Ok(Character {
+        variant,
+        appearance,
+        marker,
+        sliders,
+        level,
+        xp,
+        skills,
+        effects,
+        equip_mask,
+        equipment,
+        directory: inventory.directory,
+        main: inventory.main,
+        extra: inventory.extra,
+        tail: inventory.tail,
+        frozen,
+    })
+}
+
+/// Уровень выше этого в блоке, остаток которого не разобран, считаем признаком сдвига раскладки.
+const MAX_PLAUSIBLE_LEVEL: u32 = 10_000;
+/// Слова ошибки [`Cursor::take`]: данных не хватило — блок обрезан.
+const CUT_MARK: &str = "данные обрываются";
+/// Слова ошибки [`Cursor::count`]: счётчик записей больше блока.
+const COUNT_MARK: &str = "не помещается в блок";
+
+/// Остаток блока после навыков: эффекты и всё за ними. Третье значение — почему разбору нельзя
+/// доверять правку (длина поля эффекта подобрана), иначе `None`.
+fn read_rest(rest: &[u8], version: u32) -> Parsed<(Vec<Effect>, Tail, Option<String>)> {
+    let mut c = Cursor::new(rest);
     let n = c.count(4 + SPAN_LEN + 2)?;
+    read_effects(c.rest(), n, version)
+}
+
+/// Всё, что идёт в блоке после списка эффектов.
+struct Tail {
+    equip_mask: u32,
+    equipment: Vec<Item>,
+    inventory: Inventory,
+}
+
+/// Наибольшая длина поля незнакомого бита маски, которую пробуем: с запасом на поле вроде
+/// описания урона (около 53 байт).
+const MAX_UNKNOWN_FIELD: usize = 80;
+
+/// Список из `n` эффектов и остаток блока.
+///
+/// Длину записи задают биты её маски. Если встретился один бит без известной длины поля
+/// (версия 6, бит из [`EFFECT_SPARE_BITS`]), длина подбирается: годится та единственная, с которой
+/// блок сходится до конца — у всех записей с этим битом поле одной длины, дальше маска
+/// экипировки, экипировка, каталог, контейнеры и хвост с меткой на своём месте. Ни одна длина,
+/// несколько длин, два таких бита или блок без каталога — блок не разобран, как и раньше.
+/// Подобранный разбор обязан ещё и соблюдать порядок слотов ([`slots_in_order`]): случайное
+/// совпадение при сдвиге на байт его не проходит.
+/// Подобранная длина — догадка, а не знание формата: блок с ней показывается, но всё после
+/// навыков хранится как есть ([`Frozen`]) и не меняется.
+fn read_effects(data: &[u8], n: usize, version: u32) -> Parsed<(Vec<Effect>, Tail, Option<String>)> {
+    let first = match read_effects_with(data, n, version, None) {
+        Err(EffectsError::UnknownKind(kind)) => kind,
+        Err(EffectsError::Other(e)) => return Err(e),
+        Ok((effects, tail)) => return Ok((effects, tail, None)),
+    };
+    let unknown_kind = format!("неизвестный вид записи эффекта 0x{first:02X}");
+    let bit = match effect_unknown_bit(first) {
+        Some(bit) if version == V6 && bit & EFFECT_SPARE_BITS != 0 => bit,
+        _ => return Err(unknown_kind),
+    };
+    let mut found = None;
+    for len in 0..=MAX_UNKNOWN_FIELD {
+        if let Ok(done) = read_effects_with(data, n, version, Some((bit, len))) {
+            // Без каталога остаток блока — одни нули, метки на своём месте нет: длину такой разбор
+            // не подтверждает.
+            if done.1.inventory.directory.is_none() || !slots_in_order(&done.1) {
+                continue;
+            }
+            if found.is_some() {
+                return Err(format!("{unknown_kind}: длина записи не определяется однозначно"));
+            }
+            found = Some(done);
+        }
+    }
+    let (effects, tail) = found.ok_or_else(|| unknown_kind.clone())?;
+    Ok((effects, tail, Some(format!("{unknown_kind}: длина поля подобрана, а не известна"))))
+}
+
+/// Порядок слотов, как во всех известных файлах: экипировка — 0, 1, 2, …; в контейнерах слоты
+/// возрастают и не выходят за предел.
+fn slots_in_order(tail: &Tail) -> bool {
+    let slots = |list: &[Item]| -> Vec<u8> {
+        list.iter()
+            .filter_map(|i| match i {
+                Item::Known(it) => Some(it.slot),
+                Item::Unknown { .. } => None,
+            })
+            .collect()
+    };
+    let rising = |list: &[Item], max: u8| {
+        let s = slots(list);
+        s.windows(2).all(|w| w[0] < w[1]) && s.last().is_none_or(|&last| last <= max)
+    };
+    let worn = slots(&tail.equipment);
+    worn.iter().copied().map(usize::from).eq(0..worn.len())
+        && rising(&tail.inventory.main, MAX_SLOT_MAIN)
+        && rising(&tail.inventory.extra, MAX_SLOT_EXTRA)
+}
+
+enum EffectsError {
+    /// Маска записи с битом, длины поля которого нет в таблице.
+    UnknownKind(u16),
+    Other(String),
+}
+
+/// Один проход по списку эффектов и остатку блока. `guess` — длина поля одного бита маски сверх
+/// таблицы.
+fn read_effects_with(
+    data: &[u8],
+    n: usize,
+    version: u32,
+    guess: Option<(u16, usize)>,
+) -> Result<(Vec<Effect>, Tail), EffectsError> {
+    let mut c = Cursor::new(data);
     let mut effects = Vec::with_capacity(n);
     for _ in 0..n {
-        let id = c.u32()?;
-        let span = Bytes::from(c.take(SPAN_LEN)?);
-        let kind = c.u16()?;
-        let len = effect_rest_len(kind)
-            .ok_or_else(|| format!("неизвестный вид записи эффекта 0x{kind:02X}"))?;
-        effects.push(Effect {
-            id,
-            span,
-            kind,
-            rest: Bytes::from(c.take(len)?),
-        });
+        let id = c.u32().map_err(EffectsError::Other)?;
+        let span = Bytes::from(c.take(SPAN_LEN).map_err(EffectsError::Other)?);
+        let kind = c.u16().map_err(EffectsError::Other)?;
+        // Длина поля бита 0x01 снята с блока версии 6; в версии 5 она не проверена.
+        if version != V6 && kind & EFFECT_V6_ONLY_BITS != 0 {
+            return Err(EffectsError::UnknownKind(kind));
+        }
+        let len = effect_rest_len_with(kind, guess).ok_or(EffectsError::UnknownKind(kind))?;
+        let rest = Bytes::from(c.take(len).map_err(EffectsError::Other)?);
+        effects.push(Effect { id, span, kind, rest });
     }
+    let tail = read_tail(c, version).map_err(EffectsError::Other)?;
+    Ok((effects, tail))
+}
 
+/// Маска экипировки, экипировка и инвентарь — до конца блока.
+fn read_tail(mut c: Cursor, version: u32) -> Parsed<Tail> {
     let equip_mask = c.u32()?;
 
     let mut equipment = Vec::new();
@@ -139,23 +314,7 @@ pub(crate) fn decode(data: &[u8], version: u32) -> Parsed<Character> {
             no_inventory(rest)
         }
     };
-
-    Ok(Character {
-        variant,
-        appearance,
-        marker,
-        sliders,
-        level,
-        xp,
-        skills,
-        effects,
-        equip_mask,
-        equipment,
-        directory: inventory.directory,
-        main: inventory.main,
-        extra: inventory.extra,
-        tail: inventory.tail,
-    })
+    Ok(Tail { equip_mask, equipment, inventory })
 }
 
 fn looks_short(d: &[u8]) -> bool {
@@ -346,6 +505,11 @@ pub(crate) fn encode(ch: &Character) -> Parsed<Vec<u8>> {
         out.push(s.rank);
     }
 
+    if let Some(frozen) = &ch.frozen {
+        out.extend_from_slice(frozen.rest.as_slice());
+        return Ok(out);
+    }
+
     put_u32(&mut out, len_u32(ch.effects.len(), "эффекты")?);
     for e in &ch.effects {
         put_u32(&mut out, e.id);
@@ -463,9 +627,28 @@ pub(crate) fn validate(ch: &Character, orig: &Character) -> Parsed<()> {
             ch.sliders.len()
         ));
     }
+    // Замороженный остаток: всё после навыков обязано остаться таким, каким было в исходном файле.
+    if orig.frozen.is_some() || ch.frozen.is_some() {
+        let same = ch.frozen == orig.frozen
+            && ch.effects == orig.effects
+            && ch.equip_mask == orig.equip_mask
+            && ch.equipment == orig.equipment
+            && ch.directory == orig.directory
+            && ch.main == orig.main
+            && ch.extra == orig.extra
+            && ch.tail == orig.tail;
+        if !same {
+            return Err("эффекты, экипировку и инвентарь этого блока менять нельзя: они прочитаны не полностью".to_string());
+        }
+    }
     for (i, e) in ch.effects.iter().enumerate() {
-        let want = effect_rest_len(e.kind)
-            .ok_or_else(|| format!("эффект {i}: неизвестный вид 0x{:02X}", e.kind))?;
+        let Some(want) = effect_rest_len(e.kind) else {
+            // запись с подобранной длиной поля: блок заморожен, она та же, что в исходнике
+            if orig.frozen.is_some() {
+                continue;
+            }
+            return Err(format!("эффект {i}: неизвестный вид 0x{:02X}", e.kind));
+        };
         if e.span.len() != SPAN_LEN || e.rest.len() != want {
             return Err(format!("эффект {i}: неверная длина полей записи"));
         }
@@ -536,13 +719,16 @@ pub(crate) fn validate(ch: &Character, orig: &Character) -> Parsed<()> {
     };
     if ch.equipment.iter().all(|i| !is_unknown(i)) {
         let slots = known_slots(&ch.equipment);
-        if !slots.iter().copied().map(usize::from).eq(0..slots.len()) {
+        // Порядок, который уже был в исходном файле, не перепроверяется.
+        if ch.equipment != orig.equipment && !slots.iter().copied().map(usize::from).eq(0..slots.len()) {
             return Err("экипировка: слоты должны идти подряд 0, 1, 2, …".into());
         }
     }
-    for (what, list) in [("контейнер A", &ch.main), ("контейнер B", &ch.extra)] {
+    for (what, list, before) in [("контейнер A", &ch.main, &orig.main), ("контейнер B", &ch.extra, &orig.extra)] {
         let slots = known_slots(list);
-        if slots.windows(2).any(|w| w[0] >= w[1]) {
+        // Две вещи в одной ячейке или иной порядок, пришедшие из игры, остаются как есть; менять
+        // такой контейнер нельзя вовсе.
+        if list != before && slots.windows(2).any(|w| w[0] >= w[1]) {
             return Err(format!("{what}: слоты должны возрастать и не повторяться"));
         }
     }
@@ -631,4 +817,80 @@ pub(crate) fn check_item(it: &KnownItem) -> Parsed<()> {
         }
     }
     Ok(())
+}
+
+#[cfg(test)]
+mod guess_tests {
+    use super::*;
+    use std::path::{Path, PathBuf};
+
+    fn ksd_files(dir: &Path, out: &mut Vec<PathBuf>) {
+        let Ok(rd) = std::fs::read_dir(dir) else { return };
+        for e in rd.flatten() {
+            let p = e.path();
+            if p.is_dir() {
+                ksd_files(&p, out);
+            } else if p.file_name().is_some_and(|n| n.to_string_lossy().starts_with("character"))
+                && p.extension().is_some_and(|x| x == "ksd")
+            {
+                out.push(p);
+            }
+        }
+    }
+
+    /// На копиях настоящих сейвов (`ENS_SAVE_SAMPLES` или `сейвы-копии`; нет папки — пропуск):
+    /// в список эффектов вставляется запись с битом 0x20 и полем разной длины, первой и
+    /// последней. Подбор обязан либо показать ровно вставленное, либо не показать ничего после
+    /// навыков — но не разобрать блок иначе. В обоих случаях остаток заморожен.
+    #[test]
+    fn guessed_field_is_exact_or_refused_on_real_saves() {
+        let dir = std::env::var_os("ENS_SAVE_SAMPLES")
+            .map(PathBuf::from)
+            .unwrap_or_else(|| PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../../сейвы-копии"));
+        let mut files = Vec::new();
+        ksd_files(&dir, &mut files);
+        if files.is_empty() {
+            eprintln!("пропуск: нет образцов в {}", dir.display());
+            return;
+        }
+        let (mut blocks, mut exact, mut refused) = (0, 0, 0);
+        let mut seen = std::collections::HashSet::new();
+        for f in files {
+            let Ok(bytes) = std::fs::read(&f) else { continue };
+            let Ok(Some(body)) = crate::payload(&bytes, "player_character") else { continue };
+            let Ok(ch) = decode(&body, V6) else { continue };
+            if ch.directory.is_none() || !seen.insert(body.clone()) {
+                continue;
+            }
+            blocks += 1;
+            for field in [0usize, 1, 4, 8, 52, 53, 80, 81, 82, 85, 90, 104, 120, 200] {
+                for (first, kind) in [(true, 0x2Cu16), (false, 0x2C), (false, 0x30), (true, 0x24)] {
+                    let known = effect_rest_len(kind & !EFFECT_SPARE_BITS).unwrap();
+                    // поле — непостоянные байты, чтобы сдвиг не был заведомо заметен
+                    let rest: Vec<u8> = (0..field + known).map(|i| (i as u8).wrapping_mul(37) ^ field as u8).collect();
+                    let extra = Effect { id: 0x87A7_6A91, span: Bytes::from(vec![3u8; SPAN_LEN]), kind, rest: Bytes::from(rest) };
+                    let mut want = ch.clone();
+                    if first {
+                        want.effects.insert(0, extra);
+                    } else {
+                        want.effects.push(extra);
+                    }
+                    let packed = encode(&want).unwrap();
+                    let mut got = decode(&packed, V6).unwrap();
+                    // остаток после навыков заморожен и возвращается байт в байт
+                    assert_eq!(encode(&got).unwrap(), packed);
+                    let frozen = got.frozen.take().expect("подобранный разбор заморожен");
+                    assert!(packed.ends_with(frozen.rest.as_slice()));
+                    if got.directory.is_none() && got.effects.is_empty() {
+                        refused += 1;
+                    } else {
+                        assert!(got == want, "{}: поле {field}, маска {kind:#X}: разбор не тот", f.display());
+                        exact += 1;
+                    }
+                }
+            }
+        }
+        eprintln!("блоков {blocks}: разобрано точно {exact}, отказов {refused}");
+        assert!(blocks == 0 || exact > 0);
+    }
 }

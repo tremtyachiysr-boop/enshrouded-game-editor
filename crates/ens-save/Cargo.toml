@@ -63,3 +63,7 @@ required-features = ["ts"]
 [[test]]
 name = "world"
 required-features = ["io"]
+
+[[test]]
+name = "stress"
+required-features = ["io"]

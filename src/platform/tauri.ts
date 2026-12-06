@@ -19,7 +19,9 @@ const fromBase64 = (b64: string): Uint8Array => Uint8Array.from(atob(b64), (c) =
 /** Имя и уровень слота; если сейв не открылся (игра запущена, файл битый) — имя файла и уровень 0. */
 async function describe(raw: RawSlot): Promise<SaveSlot> {
   try {
-    return { ...raw, ...(await invoke<{ name: string; level: number }>('save_summary', { path: raw.path })) };
+    const s = await invoke<{ name: string; level: number; unread: boolean }>('save_summary', { path: raw.path });
+    // имя не прочитано — показываем имя файла
+    return { ...raw, name: s.name || baseName(raw.path), level: s.level, ...(s.unread ? { unread: true } : {}) };
   } catch (e) {
     return { ...raw, name: baseName(raw.path), level: 0, problem: errorCode(e) ?? 'unknown' };
   }
@@ -59,7 +61,7 @@ export function tauriPlatform(): Platform {
       for (const [name, b64] of Object.entries(r.payloads)) payloads[name] = fromBase64(b64);
       return { sha256: r.sha256, model: r.model, payloads, problems: r.problems };
     },
-    saveSummary: (path) => invoke<{ name: string; level: number }>('save_summary', { path }),
+    saveSummary: (path) => invoke<{ name: string; level: number; unread: boolean }>('save_summary', { path }),
     gameRunning: () => invoke<boolean>('game_running'),
     gameBuild: () => invoke<number | null>('game_build'),
     writeSave: (path, expectSha256, model) =>

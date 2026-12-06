@@ -12,6 +12,8 @@ export type SaveSlot = {
   modified: number;
   /** Проверка при чтении списка: сейв не открылся (битый, не сейв Enshrouded, пишется игрой) — причина; иначе нет поля. */
   problem?: string;
+  /** Сейв открывается, но персонаж прочитан не полностью: в списке слот показывается с пометкой. */
+  unread?: boolean;
 };
 
 /** Бэкап файла сейва: `editor` — программы, `game` — собственный бэкап игры (`<файл>.backup-N`, `slot` = N). */
@@ -184,7 +186,7 @@ export interface Platform {
   /** Открыть файл сейва. Байты файла в интерфейс не попадают (в приложении файл читает Rust). */
   openSave(path: string, opts?: { payloads?: string[]; model?: boolean }): Promise<OpenedSave>;
   /** Имя персонажа и его уровень — без полного разбора для интерфейса. */
-  saveSummary(path: string): Promise<{ name: string; level: number }>;
+  saveSummary(path: string): Promise<{ name: string; level: number; unread?: boolean }>;
   gameRunning(): Promise<boolean>;
   /** Сборка установленной игры (buildid из манифеста Steam); null — не найдена или недоступно (предпросмотр). */
   gameBuild(): Promise<number | null>;
