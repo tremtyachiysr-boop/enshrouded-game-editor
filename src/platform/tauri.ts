@@ -42,7 +42,7 @@ const live: LivePlatform = {
     return () => offs.forEach((off) => off());
   },
   trainer: {
-    arm: (on) => invoke<{ backup: string | null }>('trainer_arm', { on }),
+    arm: (on, risk) => invoke<{ backup: string | null }>('trainer_arm', { on, risk: risk ?? null }),
     hold: (id, on, value) => invoke<void>('trainer_hold', { id, on, value: value ?? null }),
     once: (id, value) => invoke<void>('trainer_once', { id, value }),
     refresh: () => invoke<void>('trainer_refresh'),

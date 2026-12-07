@@ -72,6 +72,11 @@ impl Link for GameLink {
     fn recheck_foreign_patches(&self) -> Option<bool> {
         probe::compare_text(&self.mem, self.code.1, &self.code.0).ok()?.foreign_patches()
     }
+    #[cfg(feature = "trainer-write")]
+    fn process_key(&self) -> Option<(u32, u64)> {
+        let t = self.mem.started()?.duration_since(std::time::UNIX_EPOCH).ok()?;
+        Some((self.mem.pid(), t.as_nanos() as u64))
+    }
 }
 
 impl Source for WindowsGame {

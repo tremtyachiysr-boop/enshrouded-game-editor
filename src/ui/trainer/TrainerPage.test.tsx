@@ -56,3 +56,64 @@ describe('TrainerPage: разовые действия', () => {
     expect(within(screen.getByTestId('trainer-row-timeOfDay')).getAllByRole('button').map((b) => b.textContent)).toEqual(['Рассвет', 'Утро', 'Полдень', 'Вечер', 'Ночь']);
   });
 });
+
+describe('TrainerPage: чужие изменения игры — включение на свой риск', () => {
+  const off: TrainerState = { armed: false, writing: false, backup: null, holds: [], reasons: [], unverified: [], notice: null };
+  function setup(risk: boolean, foreign = true) {
+    const { live, send } = fakeLive();
+    const calls: [boolean, boolean | undefined][] = [];
+    live.trainer = { ...live.trainer!, arm: async (on: boolean, r?: boolean) => { calls.push([on, r]); return { backup: 'b' }; } };
+    render(<TrainerPage platform={{ live } as unknown as Platform} cat={loadCatalog()} lang="ru" />);
+    const sw = () => within(screen.getByTestId('trainer-row-write')).getByRole('switch') as HTMLButtonElement;
+    const ready = async () => {
+      await waitFor(() => expect(screen.getByTestId('trainer-page')).toBeTruthy());
+      await act(async () => {}); // подписка на события — асинхронная
+      send((h) => { h.status({ game: 'ready', build: 1, foreignPatches: foreign, problem: null }); h.attributes?.(previewAttributes(2)); h.trainer?.({ ...off, risk }); });
+      await waitFor(() => expect(sw().disabled).toBe(false));
+    };
+    return { calls, sw, ready };
+  }
+
+  it('без согласия: окно с двумя кнопками, «Отмена» ничего не включает, «Включить» — с согласием', async () => {
+    const { calls, sw, ready } = setup(false);
+    await ready();
+    expect(screen.queryByRole('dialog')).toBeNull(); // само появление чужих изменений окна не вызывает
+    act(() => { sw().click(); });
+    const dlg = await screen.findByRole('dialog');
+    expect(dlg.textContent).toContain('мод или другая программа');
+    expect(dlg.textContent).toContain('«Бэкапы»');
+    expect(dlg.textContent).not.toMatch(/Kiln|байт|памят|код/i);
+    const buttons = within(dlg).getAllByRole('button').filter((b) => b.closest('.kit-confirm__actions'));
+    expect(buttons.map((b) => b.textContent)).toEqual(['Отмена', 'Включить']);
+    expect(buttons[0].closest('.kit-button-group--row')).toBeTruthy(); // кнопки одной ширины
+    expect(buttons[0].className).toContain('kit-button--danger'); // «Отмена» — красная
+    expect(buttons[1].className).toContain('kit-button--success'); // «Включить» — зелёная
+    act(() => { buttons[0].click(); });
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+    expect(calls).toEqual([]);
+    act(() => { sw().click(); });
+    const again = await screen.findByRole('dialog');
+    act(() => { within(again).getByRole('button', { name: 'Включить' }).click(); });
+    await waitFor(() => expect(calls).toEqual([[true, true]]));
+  });
+
+  it('согласие уже дано в этом запуске игры или чужих изменений нет — включается сразу', async () => {
+    for (const [risk, foreign] of [[true, true], [false, false]] as const) {
+      const { calls, sw, ready } = setup(risk, foreign);
+      await ready();
+      act(() => { sw().click(); });
+      await waitFor(() => expect(calls).toEqual([[true, undefined]]));
+      expect(screen.queryByRole('dialog')).toBeNull();
+      cleanup();
+    }
+  });
+
+  it('трейнер выключен из-за чужих изменений — понятный текст RU и EN', async () => {
+    const { noticeText } = await import('./TrainerPage');
+    const cat = loadCatalog();
+    for (const n of ['в коде игры чужие изменения — запись выключена', 'игра не открылась на запись: в коде игры чужие изменения (свежая сверка)']) {
+      expect(noticeText(n, cat, 'ru')).toContain('на свой риск');
+      expect(noticeText(n, cat, 'en')).toContain('own risk');
+    }
+  });
+});

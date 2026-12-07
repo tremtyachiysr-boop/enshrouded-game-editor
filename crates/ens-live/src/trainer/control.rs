@@ -41,11 +41,45 @@ pub struct Ctl {
     pub teleport: Option<(f64, f64, Option<f64>)>,
     /// Окно подписалось позже (карта при включённом трейнере): прислать текущее состояние заново.
     pub refresh: bool,
+    /// Пользователь согласился включить трейнер на свой риск, хотя игру уже изменил чужой мод или
+    /// программа. Действует только для процесса `process`: новый запуск игры — спросить снова.
+    pub risk: bool,
+    /// Процесс игры (pid, время запуска), к которому подключена служба. None — не знаем.
+    pub process: Option<(u32, u64)>,
 }
 pub type SharedCtl = Arc<Mutex<Ctl>>;
 
 pub fn lock(c: &SharedCtl) -> std::sync::MutexGuard<'_, Ctl> {
     c.lock().unwrap_or_else(|e| e.into_inner())
+}
+
+/// Служба подключилась к процессу игры `key`. Другой процесс (или неизвестный) — согласие
+/// «на свой риск» снимается: о чужих изменениях новой игры спрашиваем заново.
+pub fn game_process(c: &SharedCtl, key: Option<(u32, u64)>) {
+    let mut c = lock(c);
+    if key.is_none() || c.process != key {
+        c.risk = false;
+    }
+    c.process = key;
+}
+
+/// Согласие «на свой риск» для процесса `seen` — того, что был при нажатии кнопки. Пока шла копия
+/// сейвов, игра могла перезапуститься: тогда согласие не ставится (новый процесс — спросить снова).
+/// Процесс неизвестен — тоже нет.
+pub fn grant_risk(c: &mut Ctl, seen: Option<(u32, u64)>) {
+    if seen.is_some() && c.process == seen {
+        c.risk = true;
+    }
+}
+
+/// Чужие изменения игры с учётом согласия пользователя: согласился — они запись не останавливают.
+/// «Не удалось сверить» (`None`) согласием не снимается.
+pub fn accept_foreign(risk: bool, foreign: Option<bool>) -> Option<bool> {
+    if risk && foreign == Some(true) {
+        Some(false)
+    } else {
+        foreign
+    }
 }
 
 #[derive(Clone, Debug, Default, PartialEq, Serialize)]
@@ -71,6 +105,8 @@ pub struct TrainerState {
     pub tp_seq: u32,
     /// Итог последнего телепорта: None — перенесли, текст — почему нет.
     pub tp_error: Option<String>,
+    /// Пользователь согласился работать при чужих изменениях игры (до перезапуска игры).
+    pub risk: bool,
 }
 
 // Числа ввода конечны (команда отклоняет NaN) — сравнение рефлексивно.
@@ -294,6 +330,7 @@ pub fn disarm_for_exit(c: &SharedCtl) -> bool {
     let mut c = lock(c);
     let was = c.arm;
     c.arm = false;
+    c.risk = false; // игра закрыта — согласие «на свой риск» было только для неё
     c.holds.clear();
     c.once.clear();
     c.teleport = None;
@@ -452,7 +489,9 @@ impl Run {
         (self.writer.is_some() && !self.roots.is_empty()) || self.landing > 0
     }
 
-    /// Один тик. `open` открывает дескриптор записи. Возвращает состояние, если оно изменилось.
+    /// Один тик. `open(risk)` открывает дескриптор записи; `risk` — пользователь согласился на чужие
+    /// изменения игры (свежая сверка перед открытием их тогда не считает отказом). Возвращает состояние,
+    /// если оно изменилось.
     #[allow(clippy::too_many_arguments)]
     pub fn tick(
         &mut self,
@@ -463,12 +502,14 @@ impl Run {
         worlds: &[World],
         own: OwnPlayer,
         foreign: Option<bool>,
-        open: &mut dyn FnMut() -> Result<Box<dyn MemWrite>, String>,
+        open: &mut dyn FnMut(bool) -> Result<Box<dyn MemWrite>, String>,
     ) -> Option<TrainerState> {
         let mut c = lock(ctl);
         if std::mem::take(&mut c.refresh) {
             self.last = None;
         }
+        let risk = c.risk;
+        let foreign = accept_foreign(risk, foreign);
         let mut reasons = Vec::new();
         let mut unverified = Vec::new();
         if foreign == Some(true) && c.arm {
@@ -491,7 +532,7 @@ impl Run {
                     players_in_server: None,
                 });
                 if d.allowed {
-                    if let Ok(w) = open() {
+                    if let Ok(w) = open(risk) {
                         self.writer = Some(w);
                     }
                 }
@@ -521,7 +562,7 @@ impl Run {
                 self.pause(None);
                 reasons = d.reasons.iter().map(|r| r.text().to_string()).collect();
             } else if self.writer.is_none() && (!c.holds.is_empty() || !c.once.is_empty() || c.teleport.is_some() || self.landing > 0 || self.has_pending()) {
-                match open() {
+                match open(risk) {
                     Ok(w) => self.writer = Some(w),
                     Err(e) => {
                         c.arm = false;
@@ -911,6 +952,7 @@ impl Run {
             values: c.values.clone(),
             tp_seq: self.tp_seq,
             tp_error: self.tp_error.clone(),
+            risk,
         };
         drop(c);
         (self.last.as_ref() != Some(&state)).then(|| {
@@ -1365,7 +1407,7 @@ mod tests {
     fn tick(r: &mut Run, ctl: &SharedCtl, w: &World2, own: OwnPlayer, foreign: Option<bool>, writes: &Rc<RefCell<u32>>, opens: &mut u32) -> Option<TrainerState> {
         let snap = w.mem.borrow().clone();
         let (m, wr) = (w.mem.clone(), writes.clone());
-        let mut open = || -> Result<Box<dyn MemWrite>, String> {
+        let mut open = |_risk: bool| -> Result<Box<dyn MemWrite>, String> {
             *opens += 1;
             Ok(Box::new(RcWriter(m.clone(), wr.clone())))
         };
@@ -1692,6 +1734,80 @@ mod tests {
         lock(&ctl).holds.insert("nonsense".into());
         tick(&mut r, &ctl, &w, OwnPlayer::Found, Some(false), &writes, &mut opens);
         assert!(lock(&ctl).holds.is_empty());
+    }
+
+    /// Согласие «на свой риск»: при чужих изменениях игры запись идёт, свежая сверка перед
+    /// открытием получает согласие; без согласия — как раньше.
+    #[test]
+    fn foreign_patches_with_consent_keep_writing() {
+        let w = world(50);
+        let ctl = SharedCtl::default();
+        let (mut r, writes) = (Run::default(), Rc::new(RefCell::new(0)));
+        {
+            let mut c = lock(&ctl);
+            c.arm = true;
+            c.risk = true;
+            c.backup = Some("b".into());
+            c.holds.insert("stamina".into());
+        }
+        let mut seen = Vec::new();
+        let snap = w.mem.borrow().clone();
+        let (m, wr) = (w.mem.clone(), writes.clone());
+        let mut open = |risk: bool| -> Result<Box<dyn MemWrite>, String> {
+            seen.push(risk);
+            Ok(Box::new(RcWriter(m.clone(), wr.clone())))
+        };
+        let s = r.tick(&ctl, &snap, &w.profile, w.client, &w.worlds, OwnPlayer::Found, Some(true), &mut open).unwrap();
+        assert!(s.armed && s.writing && s.risk && s.notice.is_none(), "{s:?}");
+        assert!(s.reasons.is_empty(), "{:?}", s.reasons);
+        assert_eq!(seen, [true], "открытие знает о согласии");
+        assert_eq!(cur(&w), 220, "выносливость держится");
+        // «Не удалось сверить» согласием не снимается.
+        assert_eq!(accept_foreign(true, None), None);
+        assert_eq!(accept_foreign(true, Some(true)), Some(false));
+        assert_eq!(accept_foreign(false, Some(true)), Some(true));
+        // Без согласия — как раньше: выключено, в игру не пишем.
+        let w = world(50);
+        let ctl = SharedCtl::default();
+        let (mut r, mut opens) = (Run::default(), 0);
+        {
+            let mut c = lock(&ctl);
+            c.arm = true;
+            c.backup = Some("b".into());
+            c.holds.insert("stamina".into());
+        }
+        let s = tick(&mut r, &ctl, &w, OwnPlayer::Found, Some(true), &writes, &mut opens).unwrap();
+        assert!(!s.armed && !s.writing && !s.risk && s.notice.unwrap().contains("чужие"));
+        assert_eq!((opens, cur(&w)), (0, 50));
+    }
+
+    /// Согласие действует только для своего процесса игры: новый процесс, неизвестный процесс
+    /// и закрытие игры его снимают; переподключение к тому же процессу — нет.
+    #[test]
+    fn consent_lives_until_game_restart() {
+        let ctl = SharedCtl::default();
+        game_process(&ctl, Some((10, 111)));
+        lock(&ctl).risk = true;
+        game_process(&ctl, Some((10, 111)));
+        assert!(lock(&ctl).risk, "тот же процесс — согласие остаётся");
+        game_process(&ctl, Some((10, 222)));
+        assert!(!lock(&ctl).risk, "новый запуск игры — спросить снова");
+        lock(&ctl).risk = true;
+        game_process(&ctl, None);
+        assert!(!lock(&ctl).risk, "процесс неизвестен — согласия нет");
+        game_process(&ctl, Some((11, 1)));
+        lock(&ctl).risk = true;
+        lock(&ctl).arm = true;
+        assert!(disarm_for_exit(&ctl));
+        assert!(!lock(&ctl).risk, "игра закрыта — согласие снято");
+        // Согласие ставится только для процесса, что был при нажатии кнопки.
+        let mut c = Ctl { process: Some((5, 1)), ..Ctl::default() };
+        grant_risk(&mut c, Some((4, 1)));
+        assert!(!c.risk, "игра перезапустилась, пока шла копия сейвов");
+        grant_risk(&mut c, None);
+        assert!(!c.risk, "процесс неизвестен");
+        grant_risk(&mut c, Some((5, 1)));
+        assert!(c.risk);
     }
 
     /// Функции «держать слот» через тик: планер (возврат при выключении), крит с вводом, разовый опыт.

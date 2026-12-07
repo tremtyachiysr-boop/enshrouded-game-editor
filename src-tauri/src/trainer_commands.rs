@@ -28,9 +28,11 @@ fn arm_allowed(on: bool, game_running: bool) -> Result<(), String> {
 /// Включить/выключить запись. Перед первым включением за сеанс — бэкап всех папок сейвов;
 /// не вышел — запись не включается. Игра не запущена — отказ сразу (переключатель гаснет).
 /// Само открытие игры на запись — в службе, после проверок.
+/// `risk` — пользователь согласился включить трейнер, хотя игру уже изменил чужой мод или программа:
+/// действует до перезапуска игры (служба снимает согласие при новом процессе и при закрытии игры).
 #[tauri::command(async)]
 #[cfg_attr(not(feature = "trainer-write"), allow(unused_variables))]
-pub fn trainer_arm(service: State<'_, LiveService>, on: bool) -> Result<ArmResult, String> {
+pub fn trainer_arm(service: State<'_, LiveService>, on: bool, risk: Option<bool>) -> Result<ArmResult, String> {
     #[cfg(feature = "trainer-write")]
     {
         arm_allowed(on, crate::game::is_running())?;
@@ -41,7 +43,11 @@ pub fn trainer_arm(service: State<'_, LiveService>, on: bool) -> Result<ArmResul
             c.holds.clear();
             return Ok(ArmResult { backup: c.backup.clone() });
         }
-        let have = lock(&service.trainer).backup.clone();
+        // Процесс игры при нажатии: согласие «на свой риск» — только для него (копия сейвов идёт долго).
+        let (have, seen) = {
+            let c = lock(&service.trainer);
+            (c.backup.clone(), c.process)
+        };
         let made = match have {
             Some(b) => b,
             None => {
@@ -53,6 +59,9 @@ pub fn trainer_arm(service: State<'_, LiveService>, on: bool) -> Result<ArmResul
         };
         let mut c = lock(&service.trainer);
         c.backup = Some(made.clone());
+        if risk == Some(true) {
+            ens_live::trainer::control::grant_risk(&mut c, seen);
+        }
         c.arm = true;
         Ok(ArmResult { backup: Some(made) })
     }

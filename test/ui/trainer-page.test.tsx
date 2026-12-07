@@ -148,7 +148,7 @@ describe('TrainerPage', () => {
     expect(sw.disabled).toBe(true);
     expect(screen.getByTestId('trainer-page').textContent).not.toContain('не встроена');
   });
-  it('ошибки — окном с «ОК»: ошибка включения, автоотключение, чужие изменения; повтор не всплывает', async () => {
+  it('ошибки — окном с «ОК»: ошибка включения, автоотключение (и из-за чужих изменений); повтор не всплывает', async () => {
     const f = fake();
     const trainerSubs = new Set<(s: TrainerState) => void>();
     const live: LivePlatform = {
@@ -180,8 +180,11 @@ describe('TrainerPage', () => {
     ok();
     await push({ ...st, holds: [] });
     expect(screen.queryByTestId('trainer-alert')).toBeNull();
+    // Чужие изменения игры сами окна не вызывают (спросим при включении), а выключение из-за них — окно.
     await f.status({ ...status('ready'), foreignPatches: true });
-    expect(screen.getByTestId('trainer-alert').textContent).toContain('другой трейнер или мод');
+    expect(screen.queryByTestId('trainer-alert')).toBeNull();
+    await push({ ...st, notice: 'в коде игры чужие изменения — запись выключена' });
+    expect(screen.getByTestId('trainer-alert').textContent).toContain('на свой риск');
     ok();
     await f.status({ ...status('ready'), foreignPatches: true });
     expect(screen.queryByTestId('trainer-alert')).toBeNull();

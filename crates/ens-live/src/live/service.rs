@@ -194,6 +194,12 @@ pub trait Link: MemRead {
     fn recheck_foreign_patches(&self) -> Option<bool> {
         Some(false)
     }
+    /// Процесс игры (pid, время запуска): согласие «на свой риск» действует только для него.
+    /// None — не знаем (согласие при подключении снимается).
+    #[cfg(feature = "trainer-write")]
+    fn process_key(&self) -> Option<(u32, u64)> {
+        None
+    }
 }
 
 pub struct Connected<L> {
@@ -369,6 +375,10 @@ impl<S: Source> Monitor<S> {
                 if !c.profile.feature("position").is_some_and(|f| f.verified_in_game) {
                     (LiveGame::Error, Some(Problem::NotVerified), REFUSED_RETRY)
                 } else {
+                    #[cfg(feature = "trainer-write")]
+                    if let Some(ctl) = &self.trainer {
+                        crate::trainer::control::game_process(ctl, c.link.process_key());
+                    }
                     self.status = LiveStatus {
                         game: LiveGame::Searching,
                         build: Some(c.profile.steam_build),
@@ -491,12 +501,23 @@ impl<S: Source> Monitor<S> {
                             let own = super::session::own_player_status(&read);
                             let foreign = self.status.foreign_patches;
                             let link = &c.link;
-                            let mut open = || match link.recheck_foreign_patches() {
+                            // Свежая сверка нашла чужие изменения — окно узнает о них (и сможет спросить согласие).
+                            let found = std::cell::Cell::new(false);
+                            let mut open = |risk: bool| {
+                                let fresh = link.recheck_foreign_patches();
+                                if fresh == Some(true) {
+                                    found.set(true);
+                                }
+                                match crate::trainer::control::accept_foreign(risk, fresh) {
                                 Some(false) => link.open_writer(),
                                 Some(true) => Err("в коде игры чужие изменения (свежая сверка)".to_string()),
                                 None => Err("не удалось сверить код игры с файлом".to_string()),
+                                }
                             };
                             let ev = c.run.tick(ctl, &mem, &c.profile, client, &c.worlds, own, foreign, &mut open);
+                            if found.get() {
+                                self.status.foreign_patches = Some(true);
+                            }
                             self.trainer_ran = true;
                             if let Some(s) = ev {
                                 self.trainer_last = Some(s.clone());
@@ -591,6 +612,7 @@ impl<S: Source> Monitor<S> {
             unavailable: self.trainer_last.as_ref().map(|s| s.unavailable.clone()).unwrap_or_default(),
             tp_seq: tp.0,
             tp_error: tp.1,
+            risk: g.risk,
         };
         drop(g);
         if refresh || self.trainer_last.as_ref() != Some(&state) {

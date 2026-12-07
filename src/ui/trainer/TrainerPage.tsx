@@ -6,7 +6,7 @@ import { useEffect, useState } from 'react';
 import type { Catalog } from '../../core/data/catalog';
 import { t, type Lang } from '../../i18n';
 import type { LiveAttributes, LiveGame, Platform } from '../../platform/types';
-import { Button, Modal, Panel, Toggle } from '../kit';
+import { Button, ConfirmDialog, Modal, Panel, Toggle } from '../kit';
 import { liveStatusText } from '../map/live-text';
 import { useLive } from '../map/use-live';
 import { statLabel } from '../stats/StatsTab';
@@ -128,9 +128,10 @@ function holdName(id: string, cat: Catalog, lang: Lang): string {
   return r ? labelText(r.label, cat, lang) : id;
 }
 
-/** Автоотключение из Rust (технический текст) — простыми словами. Чужие изменения — отдельным текстом. */
+/** Автоотключение из Rust (технический текст) — простыми словами. Чужие изменения игры (при подключении
+ * или свежей сверке перед записью) — свой текст: трейнер выключен, при новом включении спросим согласие. */
 export function noticeText(notice: string, cat: Catalog, lang: Lang): string | null {
-  if (notice.includes('чужие')) return null;
+  if (notice.includes('чужие')) return t('trainer.alert.foreign', lang);
   if (notice.startsWith('игра не открылась')) return t('trainer.alert.noOpen', lang);
   const m = /^([A-Za-z]+): (функция не проверена|недоступно на этой версии игры|выключено|не применено|не возвращено)( — уже (у порога|полные))?/.exec(notice);
   if (!m) return t('trainer.alert.off', lang);
@@ -154,7 +155,7 @@ export function noticeText(notice: string, cat: Catalog, lang: Lang): string | n
   return t('trainer.alert.offGame', lang, { name });
 }
 
-/** Окно при ошибке: ошибка включения/записи, автоотключение, чужие изменения в коде игры.
+/** Окно при ошибке: ошибка включения/записи, автоотключение (в том числе из-за чужих изменений игры).
  * Остальное (бэкап, причины паузы, пометки) пользователь решил не показывать. */
 function AlertDialog({ items, onClose, lang }: { items: string[]; onClose: () => void; lang: Lang }) {
   return (
@@ -186,21 +187,20 @@ export function TrainerPage({ platform, cat, lang, onState }: {
   // Числа строк (показанные единицы): до первого изменения — по умолчанию строки.
   const [nums, setNums] = useState<Record<string, number>>({});
   const [error, setError] = useState<string | null>(null);
-  // Просмотренное: окно — только на новое автоотключение / новое появление чужих изменений.
+  // Просмотренное: окно — только на новое автоотключение.
   const [seenNotice, setSeenNotice] = useState<string | null>(null);
-  const [seenForeign, setSeenForeign] = useState(false);
+  // Игру уже изменил чужой мод или программа: включение — только с согласием «на свой риск».
+  // Согласие помнит Rust до перезапуска игры (`risk` в состоянии трейнера).
   const foreign = !!game.status?.foreignPatches;
-  if (!foreign && seenForeign) setSeenForeign(false);
+  const [askRisk, setAskRisk] = useState(false);
   const notice = st?.notice && st.notice !== seenNotice ? noticeText(st.notice, cat, lang) : null;
   const alerts = [
     ...(error ? [error] : []),
     ...(notice ? [notice] : []),
-    ...(foreign && !seenForeign ? [t('trainer.alert.foreign', lang)] : []),
   ];
   const closeAlerts = () => {
     setError(null);
     setSeenNotice(st?.notice ?? null);
-    setSeenForeign(foreign);
   };
   const run = (job: () => Promise<unknown>, key: 'trainer.alert.armFailed' | 'trainer.alert.holdFailed') => {
     setBusy(true);
@@ -217,7 +217,14 @@ export function TrainerPage({ platform, cat, lang, onState }: {
   const writeSwitch: Switch | undefined = control && {
     checked: !!st?.armed,
     disabled: !st?.armed && !canArm,
-    onChange: (on) => run(() => control.arm(on), 'trainer.alert.armFailed'),
+    onChange: (on) => {
+      if (on && foreign && !st?.risk) setAskRisk(true);
+      else run(() => control.arm(on), 'trainer.alert.armFailed');
+    },
+  };
+  const acceptRisk = () => {
+    setAskRisk(false);
+    if (control) run(() => control.arm(true, true), 'trainer.alert.armFailed');
   };
   // Новая версия игры: часть функций недоступна (без живой самопроверки).
   const adapted = !!game.status?.adapted;
@@ -262,6 +269,11 @@ export function TrainerPage({ platform, cat, lang, onState }: {
   return (
     <div className="trainer-page" data-testid="trainer-page">
       <AlertDialog items={alerts} onClose={closeAlerts} lang={lang} />
+      <ConfirmDialog open={askRisk} danger lang={lang} title={t('trainer.risk.title', lang)}
+        items={[t('trainer.risk.changed', lang), t('trainer.risk.own', lang), t('trainer.risk.backup', lang), t('trainer.risk.until', lang)]}
+        confirmLabel={t('trainer.risk.confirm', lang)} cancelLabel={t('trainer.risk.cancel', lang)}
+        confirmVariant="success" cancelVariant="danger"
+        onConfirm={acceptRisk} onCancel={() => setAskRisk(false)} />
       <Panel title={t('trainer.sec.link', lang)}>
         <div className="trainer-body">
           {game.failed ? (

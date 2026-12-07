@@ -88,6 +88,8 @@ export type TrainerState = {
   tpSeq?: number;
   /** Итог последнего телепорта: null — перенесли, текст — почему нет. */
   tpError?: string | null;
+  /** Пользователь согласился работать при чужих изменениях игры (до перезапуска игры). */
+  risk?: boolean;
 };
 export type LiveHandlers = {
   status: (s: LiveStatus) => void;
@@ -108,8 +110,9 @@ export type GameExit = {
 export interface TrainerControl {
   /** Прислать текущее состояние заново (окно подписалось позже, трейнер уже включён). */
   refresh?(): Promise<void>;
-  /** Включить/выключить запись; перед первым включением — бэкап сейвов. */
-  arm(on: boolean): Promise<{ backup: string | null }>;
+  /** Включить/выключить запись; перед первым включением — бэкап сейвов.
+   * `risk` — согласие включить при чужих изменениях игры (до перезапуска игры). */
+  arm(on: boolean, risk?: boolean): Promise<{ backup: string | null }>;
   /** Включить/выключить «держать значение» для показателя. */
   hold(id: string, on: boolean, value?: number): Promise<void>;
   /** Разовая запись («Добавить опыт») с числом. */
