@@ -6,7 +6,7 @@ export function VersionWarning({ open, onClose, lang }: { open: boolean; onClose
   return (
     <Modal open={open} onClose={onClose} title={t('version.title', lang)} lang={lang}>
       <div className="version-warning" data-testid="version-warning">
-        <p>{t(__GAME_DATA__ ? 'version.textUnverified' : 'version.text', lang)}</p>
+        <p>{t('version.text', lang)}</p>
         <div className="version-warning__actions">
           <Button variant="primary" autoFocus onClick={onClose}>{t('version.ok', lang)}</Button>
         </div>

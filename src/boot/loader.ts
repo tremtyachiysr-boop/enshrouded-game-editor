@@ -5,6 +5,7 @@ import { invoke } from '@tauri-apps/api/core';
 import { listen } from '@tauri-apps/api/event';
 import type { FontJob, TexJob } from '../../scripts/lib/asset-jobs';
 import { DATA_FILES, GAMEDATA_BASE, type WorkerIn, type WorkerOut } from './protocol';
+import { VERIFIED_BUILD } from '../../scripts/lib/verified-build';
 
 export type GameInfo = { dir: string; build: number; steamBuild: number; kfcSize: number; kfcModified: number };
 export type Status = {
@@ -142,6 +143,8 @@ export async function loadData(build: number): Promise<void> {
   // Файл отвечает за свою версию игры: отметка действует, только если данные — от той же версии.
   const verified = await invoke<number | null>('support_save_verified').catch(() => null);
   const gv = data['game-version.json'] as { build: number; verifiedBuild: number } | undefined;
-  if (verified !== null && gv && verified === gv.build) data['game-version.json'] = { ...gv, verifiedBuild: gv.build };
+  // Проверенная версия — от этого exe, а не из кэша: кэш мог извлечь прежний exe со своим числом
+  // (иначе после обновления программы окно «Другая версия игры» на той же игре).
+  if (gv) data['game-version.json'] = { ...gv, verifiedBuild: verified !== null && verified === gv.build ? gv.build : VERIFIED_BUILD };
   globalThis.__ENS_DATA__ = data;
 }

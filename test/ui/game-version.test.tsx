@@ -6,19 +6,19 @@ import { GameBuildInfo, buildMatches } from '../../src/ui/shell/game-build';
 import { StatusBar } from '../../src/ui/shell/StatusBar';
 import { VersionWarning } from '../../src/ui/shell/VersionWarning';
 import { useState } from 'react';
+import { VERIFIED_BUILD, VERIFIED_STEAM_BUILD } from '../../scripts/lib/verified-build';
 
 afterEach(cleanup);
 
 const bar = (installedBuild: number | null) => render(<GameBuildInfo lang="ru" installedBuild={installedBuild} />);
 
 describe('«О программе»: версия игры', () => {
-  it('данные и проверка — из game-version.json', () => {
+  it('одна строка: для какой сборки Steam и версии игры сделана программа', () => {
     expect(gameVersion.build).toBe(1321983);
+    expect(VERIFIED_BUILD).toBe(gameVersion.verifiedBuild);
     bar(null);
     const el = screen.getByTestId('game-version');
-    expect(el.textContent).toContain(`версию сборки ${gameVersion.build}`);
-    expect(el.textContent).toContain(`версии сборки ${gameVersion.verifiedBuild}`);
-    expect(el.textContent).toContain('неизвестна');
+    expect(el.textContent).toBe(`Сделано для Enshrouded: сборка Steam ${VERIFIED_STEAM_BUILD}, версия игры ${VERIFIED_BUILD}`);
     expect(el.className).not.toContain('mismatch');
   });
 
@@ -37,8 +37,7 @@ describe('«О программе»: версия игры', () => {
     expect(buildMatches(1300000)).toBe(false);
     bar(27000000);
     expect(screen.getByTestId('game-version').className).toContain('mismatch');
-    expect(screen.getByTestId('game-version').textContent).toContain('Установленная игра: версия сборки 27000000');
-    expect(screen.getByRole('alert').textContent).toContain('Игра обновилась');
+    expect(screen.getByRole('alert').textContent).toBe('Игра обновилась после выхода программы. Нужна новая версия программы.');
   });
 });
 
@@ -50,8 +49,9 @@ describe('окно «Другая версия игры»', () => {
   it('другая версия — окно с текстом, «Ок» закрывает', () => {
     render(<Host installed={27000000} />);
     const w = screen.getByTestId('version-warning');
-    expect(w.textContent).toContain('может работать некорректно');
-    expect(w.textContent).toContain('Проверьте обновление программы на сайте');
+    expect(w.textContent).toContain('Нужна новая версия программы');
+    expect(w.textContent).toContain('«Максимальный стак»');
+    expect(w.textContent).not.toMatch(/некорректно|неправильно|могут/);
     fireEvent.click(screen.getByText('Ок'));
     expect(screen.queryByTestId('version-warning')).toBeNull();
   });

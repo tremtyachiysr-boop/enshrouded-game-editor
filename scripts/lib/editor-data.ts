@@ -8,8 +8,7 @@ import { buildItemFamilies } from './item-family-data';
 import { buildRecipes } from './recipe-data';
 import type { ItemDef, SkillNodeDef, KnowledgeDef, SkillTreeUi, UiColor, UiLinkConfig, UiLinkPart, UiNodeConfig } from '../../src/core/data/types';
 
-/** Версия игры, на которой сейвы редактора проверены в игре (вручную). */
-export const VERIFIED_BUILD = 1321983;
+export { VERIFIED_BUILD } from './verified-build';
 
 /** Типы ресурсов, которые сборщики читают целиком (через `all`): их программа выгружает из игры заранее. */
 export const REQUIRED_TYPES: string[] = [
