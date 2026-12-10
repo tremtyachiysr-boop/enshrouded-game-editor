@@ -137,6 +137,14 @@ const SELF_CHECK_TICKS: u32 = 10;
 /// столько тиков (по 100 мс ≈ 60 с); не прошла и за это время — выключаем.
 const SELFCHECK_WAIT_TICKS: u32 = 600;
 
+/// Смерть, телепорт, смена локации, загрузка: игра на миг убирает или пересоздаёт данные персонажа,
+/// и проверка перед записью отказывает (компонента нет, заголовок или числа не те, другой rootId).
+/// Запись при этом не делается. Функцию не выключаем: пропускаем тик, закрепляем игрока заново и ждём
+/// столько тиков подряд (по 100 мс ≈ 60 с); не прошло — выключаем с уведомлением.
+const HOLD_GRACE_TICKS: u32 = 600;
+/// Сущность переехала сразу после записи — так бывает в миг возрождения; столько раз подряд — выключаем.
+const MOVED_LIMIT: u32 = 3;
+
 /// id функции «без урона от падения» (`hold.fall` в профиле).
 pub const FALL: &str = "fall";
 /// Отказ телепорта, когда игрок не в мире или игра недоступна.
@@ -213,6 +221,8 @@ pub struct Run {
     day_sample: Option<(std::time::Instant, Daytime)>,
     /// Сколько тиков «время суток» ждёт сверки хода часов.
     tod_wait: u32,
+    /// Отказы проверки перед записью подряд по функциям (`HOLD_GRACE_TICKS`, `MOVED_LIMIT`).
+    strikes: BTreeMap<String, u32>,
 }
 
 /// Можно ли держать функцию на этом тике: `Some((доступна, проверена))`; `None` — на подстроенном
@@ -364,6 +374,38 @@ pub fn is_once(profile: &Profile, id: &str) -> bool {
     id == STACKS || (id == TIME_OF_DAY && profile.ecs.daytime.is_some()) || profile.ecs.slot_holds.iter().any(|h| h.id == id && h.target.once())
 }
 
+/// Отказ при записи функции `id`: true — пропустить тик и держать дальше (игрок закрепляется заново),
+/// false — выключать. Ошибка самой записи в память — сразу выключать. Поля `Run` по отдельности:
+/// на тике дескриптор записи уже занят.
+fn grace(strikes: &mut BTreeMap<String, u32>, roots: &mut BTreeMap<String, u32>, slots: &mut BTreeMap<String, SlotState>, id: &str, e: &Refuse) -> bool {
+    let (key, limit) = match e {
+        // Самопроверка новой версии игры считается своим счётчиком (SELF_CHECK_TICKS).
+        Refuse::Write(_) | Refuse::SelfCheck => return false,
+        // Ошибка разбора памяти может прийти и после записи (сверка «не переехала ли сущность») —
+        // строже, как переезд.
+        Refuse::MovedDuringWrite | Refuse::Ecs(_) => (format!("{id}/moved"), MOVED_LIMIT),
+        _ => (id.to_string(), HOLD_GRACE_TICKS),
+    };
+    let n = strikes.entry(key.clone()).or_default();
+    *n += 1;
+    if *n >= limit {
+        strikes.remove(&key);
+        return false;
+    }
+    roots.remove(id);
+    if let Some(st) = slots.get_mut(id) {
+        st.root = None;
+        st.last = None;
+    }
+    true
+}
+
+/// Функция `id` снова записала — прежние отказы не в счёт.
+fn grace_ok(strikes: &mut BTreeMap<String, u32>, id: &str) {
+    strikes.remove(id);
+    strikes.remove(&format!("{id}/moved"));
+}
+
 fn soft(e: &Refuse) -> bool {
     // Не в мире / загрузка / рваное чтение — просто пропускаем тик. Mismatch — клиент и сервер на миг
     // разошлись (быстрое перемещение игры между шпилями, быстрое падение; живая проба 03.12): не пишем,
@@ -425,6 +467,7 @@ impl Run {
         self.roots.clear();
         self.checked.clear();
         self.check_wait = 0;
+        self.strikes.clear();
         for st in self.slots.values_mut() {
             st.root = None;
             st.last = None;
@@ -778,6 +821,7 @@ impl Run {
                                 self.roots.insert(id.clone(), o.root_id());
                                 // функция снова держит значение — прежние неудачные попытки возврата не в счёт
                                 self.restore_tries.remove(&id);
+                                grace_ok(&mut self.strikes, &id);
                             }
                             Err(e) if soft(&e) => {
                                 if type_missing(mem, profile, client, worlds, &e, &[h.ty.hash]) {
@@ -787,6 +831,7 @@ impl Run {
                                     self.notice = Some(off_notice(profile, &id, &self.unavail));
                                 }
                             }
+                            Err(e) if grace(&mut self.strikes, &mut self.roots, &mut self.slots, &id, &e) => {}
                             Err(e) => {
                                 c.holds.remove(&id);
                                 self.roots.remove(&id);
@@ -816,6 +861,7 @@ impl Run {
                         match durability_once(mem, w.as_ref(), &profile.ecs, client, worlds, inv) {
                             Ok(_) => {
                                 self.roots.insert(id.clone(), 0);
+                                grace_ok(&mut self.strikes, &id);
                             }
                             Err(e) if soft(&e) => {
                                 if type_missing(mem, profile, client, worlds, &e, &[inv.setup.hash, inv.inventory.hash, inv.durability.hash]) {
@@ -825,6 +871,7 @@ impl Run {
                                     self.notice = Some(off_notice(profile, &id, &self.unavail));
                                 }
                             }
+                            Err(e) if grace(&mut self.strikes, &mut self.roots, &mut self.slots, &id, &e) => {}
                             Err(e) => {
                                 c.holds.remove(&id);
                                 self.roots.remove(&id);
@@ -847,6 +894,7 @@ impl Run {
                         match fall_once(mem, w.as_ref(), &profile.ecs, client, worlds, ty) {
                             Ok(_) => {
                                 self.roots.insert(id.clone(), 0);
+                                grace_ok(&mut self.strikes, &id);
                             }
                             // При быстром падении клиент и сервер могут разойтись больше допуска — пропуск тика.
                             Err(e) if type_missing(mem, profile, client, worlds, &e, &[ty.hash]) => {
@@ -856,6 +904,7 @@ impl Run {
                                 self.notice = Some(off_notice(profile, &id, &self.unavail));
                             }
                             Err(e) if soft(&e) => {}
+                            Err(e) if grace(&mut self.strikes, &mut self.roots, &mut self.slots, &id, &e) => {}
                             Err(e) => {
                                 c.holds.remove(&id);
                                 self.roots.remove(&id);
@@ -889,6 +938,7 @@ impl Run {
                     match res {
                         Ok(o) => {
                             self.roots.insert(id.clone(), o.root_id());
+                            grace_ok(&mut self.strikes, &id);
                         }
                         Err(e) if soft(&e) => {
                             if type_missing(mem, profile, client, worlds, &e, &[attr.ty.hash]) {
@@ -898,6 +948,7 @@ impl Run {
                                 self.notice = Some(off_notice(profile, &id, &self.unavail));
                             }
                         }
+                        Err(e) if grace(&mut self.strikes, &mut self.roots, &mut self.slots, &id, &e) => {}
                         Err(e) => {
                             c.holds.remove(&id);
                             self.roots.remove(&id);
@@ -923,6 +974,7 @@ impl Run {
             // Выключенное, но ещё не возвращённое (запись была на паузе), остаётся «к возврату».
             self.slots.retain(|k, st| c.holds.contains(k) || st.pending());
             self.self_check.retain(|k, _| c.holds.contains(k));
+            self.strikes.retain(|k, _| c.holds.contains(k.split('/').next().unwrap_or(k)));
             if c.holds.is_empty() && !self.has_pending() && self.landing == 0 {
                 self.writer = None; // нечего держать и возвращать — дескриптор записи не держим открытым
             }
@@ -1701,6 +1753,37 @@ mod tests {
     }
 
     #[test]
+    fn doubt_waits_before_switching_off() {
+        let (mut st, mut roots, mut slots) = (BTreeMap::new(), BTreeMap::new(), BTreeMap::new());
+        roots.insert("fall".to_string(), 7);
+        // Ошибка записи в память — выключать сразу.
+        assert!(!grace(&mut st, &mut roots, &mut slots, "fall", &Refuse::Write(crate::live::mem::MemError::Unmapped(0))));
+        // Отказ проверки (компонента нет на миг) — держим до HOLD_GRACE_TICKS подряд, игрок закрепляется заново.
+        for _ in 1..HOLD_GRACE_TICKS {
+            assert!(grace(&mut st, &mut roots, &mut slots, "fall", &Refuse::NoComponent));
+        }
+        assert!(roots.is_empty());
+        assert!(!grace(&mut st, &mut roots, &mut slots, "fall", &Refuse::NoComponent));
+        // Удачная запись сбрасывает счёт.
+        for _ in 0..5 {
+            assert!(grace(&mut st, &mut roots, &mut slots, "fall", &Refuse::BadHeader));
+        }
+        grace_ok(&mut st, "fall");
+        assert!(st.is_empty());
+        // Переезд сразу после записи — не больше MOVED_LIMIT раз подряд.
+        for _ in 1..MOVED_LIMIT {
+            assert!(grace(&mut st, &mut roots, &mut slots, "health", &Refuse::MovedDuringWrite));
+        }
+        assert!(!grace(&mut st, &mut roots, &mut slots, "health", &Refuse::MovedDuringWrite));
+        // Самопроверка новой версии — не здесь: у неё свой счётчик.
+        assert!(!grace(&mut st, &mut roots, &mut slots, "health", &Refuse::SelfCheck));
+        for _ in 1..MOVED_LIMIT {
+            assert!(grace(&mut st, &mut roots, &mut slots, "mana", &Refuse::Ecs(EcsError::Overflow)));
+        }
+        assert!(!grace(&mut st, &mut roots, &mut slots, "mana", &Refuse::Ecs(EcsError::Overflow)));
+    }
+
+    #[test]
     fn foreign_patches_and_doubt_switch_off() {
         let w = world(50);
         let ctl = SharedCtl::default();
@@ -1714,7 +1797,8 @@ mod tests {
         let s = tick(&mut r, &ctl, &w, OwnPlayer::Found, Some(true), &writes, &mut opens).unwrap();
         assert!(!s.armed && !s.writing && s.notice.unwrap().contains("чужие"));
         assert_eq!((opens, cur(&w)), (0, 50));
-        // rootId сменился после включения — функция выключается, не пишем.
+        // rootId сменился после включения (смерть, загрузка): на этом тике не пишем и не выключаем,
+        // на следующем игрок закреплён заново и значение держится.
         let w = world(50);
         let ctl = SharedCtl::default();
         let mut r = Run::default();
@@ -1727,13 +1811,17 @@ mod tests {
         tick(&mut r, &ctl, &w, OwnPlayer::Found, Some(false), &writes, &mut opens);
         w.mem.borrow_mut().put_u32(w.stamina_at, 999); // другой rootId
         w.mem.borrow_mut().put(w.stamina_at + 8, &10i32.to_le_bytes());
-        let s = tick(&mut r, &ctl, &w, OwnPlayer::Found, Some(false), &writes, &mut opens).unwrap();
-        assert!(s.holds.is_empty() && s.notice.unwrap().contains("RootChanged"));
-        assert_eq!(cur(&w), 10);
+        let s = tick(&mut r, &ctl, &w, OwnPlayer::Found, Some(false), &writes, &mut opens);
+        assert!(s.is_none_or(|s| s.holds == ["stamina"] && s.notice.is_none()));
+        assert_eq!(cur(&w), 10, "в миг смены rootId не пишем");
+        tick(&mut r, &ctl, &w, OwnPlayer::Found, Some(false), &writes, &mut opens);
+        assert!(lock(&ctl).holds.contains("stamina"));
+        assert!(cur(&w) > 10, "закреплён заново — держит");
+        assert_eq!(r.roots.get("stamina"), Some(&999));
         // Неизвестная функция в списке — просто убирается.
         lock(&ctl).holds.insert("nonsense".into());
         tick(&mut r, &ctl, &w, OwnPlayer::Found, Some(false), &writes, &mut opens);
-        assert!(lock(&ctl).holds.is_empty());
+        assert_eq!(lock(&ctl).holds.iter().collect::<Vec<_>>(), ["stamina"]);
     }
 
     /// Согласие «на свой риск»: при чужих изменениях игры запись идёт, свежая сверка перед

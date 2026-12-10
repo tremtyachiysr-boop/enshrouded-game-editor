@@ -5,7 +5,7 @@
 use serde_json::Value;
 
 const PROFILES: &[&str] = &[include_str!("../../profiles/26430625.json"), include_str!("../../profiles/27054636.json"), include_str!("../../profiles/27063612.json"),
-    include_str!("../../profiles/27093864.json"),
+    include_str!("../../profiles/27093864.json"), include_str!("../../profiles/27234833.json"),
 ];
 /// Максимум стопки по предметам (из выгрузки ItemInfo) — по сборке Steam.
 #[cfg(any(not(feature = "external-data"), test))]
@@ -14,6 +14,7 @@ const STACKS: &[(u64, &str)] = &[
     (27054636, include_str!("../../profiles/27054636-stacks.json")),
     (27063612, include_str!("../../profiles/27063612-stacks.json")),
     (27093864, include_str!("../../profiles/27093864-stacks.json")),
+    (27234833, include_str!("../../profiles/27234833-stacks.json")),
 ];
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -871,8 +872,8 @@ mod tests {
 
     #[test]
     fn teleport_types_on_current_build_only() {
-        // Телепорт есть с 27063612; хотфикс 27093864 (03.12) — те же числа.
-        const WITH_TELEPORT: [u64; 2] = [27063612, 27093864];
+        // Телепорт есть с 27063612; хотфиксы 27093864 (03.12) и 27234833 (09.12) — те же числа.
+        const WITH_TELEPORT: [u64; 3] = [27063612, 27093864, 27234833];
         for build in WITH_TELEPORT {
             let cur = all().into_iter().find(|p| p.steam_build == build).unwrap();
             let t = cur.ecs.teleport.as_ref().expect("телепорт в профиле");

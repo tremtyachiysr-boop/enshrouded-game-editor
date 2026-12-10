@@ -275,6 +275,13 @@ mod app {
         }
     }
 
+    // С external-data (общая сборка `cargo test --workspace` вместе с src-tauri) точек карты нет.
+    #[cfg(feature = "external-data")]
+    fn report_nearest(out: &mut Report, _p: &Position) {
+        out.line("  точки карты недоступны в этой сборке пробы");
+    }
+
+    #[cfg(not(feature = "external-data"))]
     fn report_nearest(out: &mut Report, p: &Position) {
         match probe::map_points(probe::MAP_JSON) {
             Ok(points) => {

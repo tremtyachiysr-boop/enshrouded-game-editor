@@ -13,7 +13,7 @@ const bar = (installedBuild: number | null) => render(<GameBuildInfo lang="ru" i
 
 describe('«О программе»: версия игры', () => {
   it('данные и проверка — из game-version.json', () => {
-    expect(gameVersion.build).toBe(1317040);
+    expect(gameVersion.build).toBe(1321983);
     bar(null);
     const el = screen.getByTestId('game-version');
     expect(el.textContent).toContain(`версию сборки ${gameVersion.build}`);
