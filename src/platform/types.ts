@@ -212,4 +212,6 @@ export interface Platform {
   /** Открыть страницу донатов (Ko-fi) в браузере. */
   openDonate(): Promise<void>;
   pickFile(): Promise<string | null>;
+  /** Файлы миров (worldN.ksd) в папке сейва персонажа, по номеру; нет поля — только мир с тем же номером. */
+  listWorlds?(characterPath: string): Promise<string[]>;
 }

@@ -83,6 +83,7 @@ fn main() {
     let base: Handler = Box::new(tauri::generate_handler![
             window_state::window_reveal,
             saves::list_saves,
+            saves::list_worlds,
             saves::save_open,
             saves::save_summary,
             saves::save_write,

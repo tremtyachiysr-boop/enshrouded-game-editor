@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useReducer, useRef, useState, type Dispatch } from 'react';
 import { loadCatalog, type Catalog } from '../core/data/catalog';
 import { characterDocument, CHARACTER_PAYLOADS, saveCharacter, type CharacterDocument } from '../core/save/document';
-import { saveWorld, worldDocument, worldPathFor, WORLD_PAYLOADS, type WorldDocument } from '../core/save/world';
+import { isWorldPath, pickWorld, saveWorld, worldDocument, worldPathFor, WORLD_PAYLOADS, type WorldDocument } from '../core/save/world';
 import { loadLang, saveLang, t, type Lang } from '../i18n';
 import { errorText } from '../i18n/errors';
 import type { Platform, SaveSlot } from '../platform/types';
@@ -33,10 +33,29 @@ import './shell/shell.css';
 import './shell/home.css';
 
 const msgOf = (e: unknown) => (e instanceof Error ? e.message : String(e));
-/** Мир того же слота (worldN.ksd рядом с characterN.ksd): нет файла или не читается — null (рецепты пишутся только в персонажа). */
+/** Мир, выбранный игроком для персонажа («Открыть файл» → файл мира): путь персонажа → путь мира. */
+const WORLD_CHOICE_KEY = 'ens.worldFor';
+const loadWorldChoice = (character: string): string | null => {
+  try { return (JSON.parse(localStorage.getItem(WORLD_CHOICE_KEY) ?? '{}') as Record<string, string>)[character] ?? null; } catch { return null; }
+};
+const saveWorldChoice = (character: string, world: string) => {
+  try {
+    const all = JSON.parse(localStorage.getItem(WORLD_CHOICE_KEY) ?? '{}') as Record<string, string>;
+    localStorage.setItem(WORLD_CHOICE_KEY, JSON.stringify({ ...all, [character]: world }));
+  } catch { /* не страшно */ }
+};
+
+/** Мир персонажа (`pickWorld`: выбранный игроком, с тем же номером или единственный в папке): нет файла
+ * или не читается — null (рецепты пишутся только в персонажа). */
 async function readWorld(platform: Platform, characterPath: string): Promise<WorldDocument | null> {
-  const path = worldPathFor(characterPath);
+  if (!worldPathFor(characterPath)) return null;
+  const worlds = platform.listWorlds ? await platform.listWorlds(characterPath).catch(() => null) : null;
+  const path = pickWorld(characterPath, worlds, loadWorldChoice(characterPath));
   if (!path) return null;
+  return readWorldAt(platform, path);
+}
+
+async function readWorldAt(platform: Platform, path: string): Promise<WorldDocument | null> {
   try {
     return worldDocument(path, await platform.openSave(path, { payloads: WORLD_PAYLOADS }));
   } catch {
@@ -128,7 +147,37 @@ function Shell({ platform, cat, lang, onLang, state, dispatch }: {
     return { doc, slot: { ...slot, name: doc.name, level: doc.character.level } };
   }, [platform, cat]);
 
+  // Мир для открытого персонажа (выбор мира на «Сундуках» или «Открыть файл» с файлом мира). Выбор запоминается.
+  const attachWorld = useCallback(async (path: string) => {
+    const cur = stateRef.current;
+    if (!cur.doc || !cur.slot) return;
+    let world: WorldDocument;
+    try {
+      world = worldDocument(path, await platform.openSave(path, { payloads: WORLD_PAYLOADS }));
+    } catch (e) {
+      setStatus({ kind: 'error', text: errorText(e, lang, 'open') });
+      return;
+    }
+    saveWorldChoice(cur.slot.path, path);
+    dispatch({ type: 'loaded', doc: { ...cur.doc, world }, slot: cur.slot });
+    setWorldEpoch((n) => n + 1);
+    setStatus(null);
+  }, [platform, dispatch, lang]);
+
+  // Миры в папке сейва персонажа — для выбора мира на «Сундуках»
+  const [worlds, setWorlds] = useState<string[]>([]);
+  useEffect(() => {
+    const p = state.slot?.path;
+    let off = false;
+    setWorlds([]);
+    if (p && platform.listWorlds) platform.listWorlds(p).then((w) => { if (!off) setWorlds(w); }, () => {});
+    return () => { off = true; };
+  }, [platform, state.slot?.path, worldEpoch]);
+
   const openSlot = useCallback(async (slot: SaveSlot) => {
+    // «Открыть файл» с файлом мира при открытом персонаже: это мир для персонажа (сундуки, рецепты),
+    // а не новый персонаж (issue #3, 12.12). Выбор запоминается для этого персонажа.
+    if (isWorldPath(slot.path) && stateRef.current.doc) { await attachWorld(slot.path); return; }
     try {
       dispatch({ type: 'loaded', ...(await readSlot(slot)) });
       setWorldEpoch((n) => n + 1);
@@ -138,7 +187,7 @@ function Shell({ platform, cat, lang, onLang, state, dispatch }: {
       if (stateRef.current.doc) setStatus({ kind: 'error', text: errorText(e, lang, 'open') });
       else setError(msgOf(e));
     }
-  }, [readSlot, dispatch, lang]);
+  }, [readSlot, dispatch, lang, attachWorld]);
 
   // Открытый сейв запоминается: при следующем запуске откроется он
   useEffect(() => { if (state.slot?.path) saveLastSave(state.slot.path); }, [state.slot?.path]);
@@ -340,10 +389,10 @@ function Shell({ platform, cat, lang, onLang, state, dispatch }: {
             </div>
           )}
           {doc && tab === 'stats' && <StatsTab state={state} cat={cat} lang={lang} />}
-          {doc && tab === 'recipes' && <RecipesTab state={state} dispatch={dispatch} cat={cat} lang={lang} worldPath={state.slot ? worldPathFor(state.slot.path) : null} />}
+          {doc && tab === 'recipes' && <RecipesTab state={state} dispatch={dispatch} cat={cat} lang={lang} worldPath={doc.world?.path ?? (state.slot ? worldPathFor(state.slot.path) : null)} />}
           {doc && worldSeen && (
             <div className="app-tab-page" hidden={tab !== 'world'}>
-              <WorldTab worldPath={doc.world?.path ?? null} cat={cat} lang={lang} busy={busy}
+              <WorldTab worldPath={doc.world?.path ?? null} worlds={worlds} onPickWorld={(p) => void attachWorld(p)} cat={cat} lang={lang} busy={busy}
                 reloadKey={`${worldEpoch}:${doc.world?.path ?? ''}:${doc.world?.sha256 ?? ''}`} onEdits={setChestEdits}
                 blocked={!cs.ok && cs.reason && cs.reason !== 'save.reason.noChanges' ? t(cs.reason, lang) : null}
                 level={doc.character.level} api={platform.world} />

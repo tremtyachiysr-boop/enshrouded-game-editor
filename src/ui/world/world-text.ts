@@ -26,7 +26,10 @@ const RU = {
   pending: 'Изменений: {n}',
   blocked: 'Сохранить сейчас нельзя: {why}',
   reset: 'Отменить изменения',
-  noWorld: 'Файл мира не найден: {path}',
+  noWorld: 'В папке сейва нет миров: {path}',
+  pick: 'Мир',
+  pickTitle: 'Выбор мира',
+  chooseWorld: 'Выберите мир: в папке сейва несколько миров.',
   loading: 'Чтение мира…',
   name_: {
     empty: 'Имя пустое',
@@ -70,7 +73,10 @@ const EN: Widen<Dict> = {
   pending: 'Changes: {n}',
   blocked: 'Cannot save right now: {why}',
   reset: 'Discard changes',
-  noWorld: 'World file not found: {path}',
+  noWorld: 'No worlds in the save folder: {path}',
+  pick: 'World',
+  pickTitle: 'Choose a world',
+  chooseWorld: 'Choose a world: there are several worlds in the save folder.',
   loading: 'Reading the world…',
   name_: {
     empty: 'The name is empty',

@@ -25,6 +25,7 @@ import {
 import { tauriWorldApi, type WorldApi, type WorldChest, type WorldEdit, type WorldItem, type WorldOpened } from './world-api';
 import { itemKey, nameProblem, searchWorld, totalOf } from './world-edits';
 import { fill, worldText } from './world-text';
+import { WorldPicker } from './WorldPicker';
 import './world.css';
 
 type Load = { kind: 'loading' } | { kind: 'error'; msg: string } | { kind: 'ok'; data: WorldOpened };
@@ -54,9 +55,13 @@ export function chestSaveLines(r: ChestReport, lang: Lang): string[] {
 type Dialog = { kind: 'edit' | 'add' | 'multi'; key: string } | null;
 
 
-export function WorldTab({ worldPath, cat, lang, busy, reloadKey, onEdits, blocked = null, level, api = tauriWorldApi }: {
-  /** Файл мира слота; null — у слота нет мира. */
+export function WorldTab({ worldPath, worlds = [], onPickWorld, cat, lang, busy, reloadKey, onEdits, blocked = null, level, api = tauriWorldApi }: {
+  /** Файл мира персонажа; null — мир не выбран или в папке нет миров. */
   worldPath: string | null;
+  /** Файлы миров в папке сейва — для выбора мира (как выбор сейва). */
+  worlds?: string[];
+  /** Выбран другой мир. */
+  onPickWorld?: (path: string) => void;
   cat: Catalog;
   lang: Lang;
   /** Идёт запись: правка закрыта. */
@@ -146,7 +151,23 @@ export function WorldTab({ worldPath, cat, lang, busy, reloadKey, onEdits, block
     (from, to) => editable && accepts({ type: 'itemMove', from, to }),
   );
 
-  if (!worldPath) return <div className="world-tab"><p className="world-note world-note--warn">{fill(tx.noWorld, { path: '—' })}</p></div>;
+  const picker = (label: string) => onPickWorld && worlds.length > 0 && (
+    <label className="world-field">
+      <span className="world-field__label">{tx.pick}</span>
+      <WorldPicker worlds={worlds} current={worldPath} label={label} lang={lang} api={api} onPick={onPickWorld}
+        disabled={busy || Object.keys(drafts).length > 0 || Object.keys(ups).length > 0 || name !== null} />
+    </label>
+  );
+  if (!worldPath) {
+    return (
+      <div className="world-tab">
+        {worlds.length > 0 ? (
+          <div className="world-body"><aside className="world-pane world-left"><Panel>{picker('—')}<p className="world-note world-note--warn">{tx.chooseWorld}</p></Panel></aside></div>
+        )
+          : <p className="world-note world-note--warn">{fill(tx.noWorld, { path: '—' })}</p>}
+      </div>
+    );
+  }
   if (load.kind === 'loading') return <div className="world-tab"><p className="world-note">{tx.loading}</p></div>;
   if (load.kind === 'error') return <div className="world-tab"><p className="world-note world-note--warn" role="alert">{load.msg}</p></div>;
   const d = load.data;
@@ -186,8 +207,9 @@ export function WorldTab({ worldPath, cat, lang, busy, reloadKey, onEdits, block
       <div className="world-body">
         <aside className="world-pane world-left">
           <Panel>
+            {picker(d.name ?? '—')}
             <label className="world-field">
-              <span className="world-field__label">{tx.name}</span>
+              <span className="world-field__label">{tx.rename}</span>
               <input className="world-input" type="text" value={newName} aria-label={tx.rename} disabled={d.name === null || busy}
                 onChange={(e) => setName(e.target.value)} />
             </label>

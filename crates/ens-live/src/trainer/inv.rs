@@ -38,7 +38,10 @@ fn own_inventories(mem: &dyn MemRead, lay: &EcsLayout, client: u64, worlds: &[Wo
         }
     }
     // Надетый рюкзак — предмет со своим InventorySetup (не игрок): его ссылки — ряды сумки. Только на
-    // один уровень вглубь и только от ссылок своего игрока.
+    // один уровень вглубь и только от ссылок своего игрока. Первый ряд сумки — сам рюкзак: у игрока он
+    // в категории 5 (надетый), у себя — в категории 4 (ряд). Поэтому одинаковый id с другой категорией
+    // тоже берём (проба 10.12: рюкзак 8210 → 8210:4 8225:4 8226:4 8227:4; без этого «Макс. стак»
+    // пропускал первый ряд сумки).
     for (id, _) in out.clone() {
         if id == own.id {
             continue;
@@ -46,7 +49,7 @@ fn own_inventories(mem: &dyn MemRead, lay: &EcsLayout, client: u64, worlds: &[Wo
         match read_comp(mem, lay, own.server_world, id, &inv.setup) {
             Ok(Some(c)) if c.b[0x50] & FLAG_IS_PLAYER == 0 => {
                 for l in links(&c.b) {
-                    if l.0 != own.id && !out.iter().any(|x| x.0 == l.0) {
+                    if l.0 != own.id && !out.contains(&l) {
                         out.push(l);
                     }
                 }
@@ -57,6 +60,17 @@ fn own_inventories(mem: &dyn MemRead, lay: &EcsLayout, client: u64, worlds: &[Wo
         }
     }
     Ok((own.server_world, out))
+}
+
+/// Инвентари нужных категорий, каждый один раз (один инвентарь может прийти с двумя категориями).
+fn of_categories(links: Vec<(u32, u8)>, cats: &[u8]) -> Vec<u32> {
+    let mut v: Vec<u32> = Vec::new();
+    for (id, c) in links {
+        if cats.contains(&c) && !v.contains(&id) {
+            v.push(id);
+        }
+    }
+    v
 }
 
 /// Прочитанный компонент сущности: адрес, байты, запись сущности (для сверки перед записью).
@@ -126,7 +140,7 @@ fn stacks(b: &[u8]) -> impl Iterator<Item = (usize, u32, u32, u32)> + '_ {
 pub fn durability_once(mem: &dyn MemRead, w: &dyn MemWrite, lay: &EcsLayout, client: u64, worlds: &[World], inv: &InvLayout) -> Result<usize, Refuse> {
     let (sw, links) = own_inventories(mem, lay, client, worlds, inv)?;
     let mut n = 0;
-    for (id, _) in links.into_iter().filter(|l| inv.durability_categories.contains(&l.1)) {
+    for id in of_categories(links, &inv.durability_categories) {
         let b = match read_comp(mem, lay, sw, id, &inv.inventory) {
             Ok(Some(c)) => c.b,
             Ok(None) => continue,
@@ -166,7 +180,7 @@ pub fn durability_once(mem: &dyn MemRead, w: &dyn MemWrite, lay: &EcsLayout, cli
 pub fn durability_selfcheck(mem: &dyn MemRead, lay: &EcsLayout, client: u64, worlds: &[World], inv: &InvLayout) -> Result<(), Refuse> {
     let (sw, links) = own_inventories(mem, lay, client, worlds, inv)?;
     let mut seen = false;
-    for (id, _) in links.into_iter().filter(|l| inv.durability_categories.contains(&l.1)) {
+    for id in of_categories(links, &inv.durability_categories) {
         let b = match read_comp(mem, lay, sw, id, &inv.inventory) {
             Ok(Some(c)) => c.b,
             Ok(None) => continue,
@@ -207,7 +221,7 @@ pub fn stacks_once(mem: &dyn MemRead, w: &dyn MemWrite, lay: &EcsLayout, client:
     let mut n = 0;
     // Ячейка: сверка id предмета (не меняется) и количества (было → максимум).
     let cell = |k: usize, item: u32, count: u32, max: u32| [(12 * k as u64, item, item), (12 * k as u64 + 4, count, max)];
-    for (id, _) in links.into_iter().filter(|l| inv.stack_categories.contains(&l.1)) {
+    for id in of_categories(links, &inv.stack_categories) {
         let c = match read_comp(mem, lay, sw, id, &inv.inventory) {
             Ok(Some(c)) => c,
             Ok(None) => continue,
@@ -327,7 +341,9 @@ mod tests {
         // надетый рюкзак 13 — предмет со своим InventorySetup (не игрок) и рядом 14.
         s.attach(sv.w, &r[0], "inventorySetup", &setup(&[(2, 2), (10, 2), (11, 4), (13, 5)], own_flags));
         s.attach(sv.w, &r[0], "inventory", &inventory(&[(3766976818, 1, 15)]));
-        s.attach(sv.w, &r[8], "inventorySetup", &setup(&[(14, 4)], 0));
+        // Как в игре (проба 10.12): первый ряд сумки — сам рюкзак, он же в своём InventorySetup с категорией 4.
+        s.attach(sv.w, &r[8], "inventorySetup", &setup(&[(13, 4), (14, 4)], 0));
+        s.attach(sv.w, &r[8], "inventory", &inventory(&[(1782997504, 5, 0)]));
         s.attach(sv.w, &r[9], "inventory", &inventory(&[(2461980355, 10, 0)]));
         s.attach(sv.w, &r[10], "durability", &durability(100, 200));
         s.attach(sv.w, &r[1], "inventorySetup", &setup(&[(12, 4)], 1));
@@ -443,8 +459,9 @@ mod tests {
         // 494/500 → 500; 7/20 → 20; полная 20/20 и count 0 — не трогаем; неизвестный предмет — тоже;
         // ячейка с pide (снаряжение) — нет.
         let h = host(1, &[(4160116201, 494, 0), (1782997504, 7, 0), (2949322768, 20, 0), (814558577, 0, 0), (12345, 3, 0), (4160116201, 1, 21)]);
-        assert_eq!(h.run(stacks_once), (Ok(3), 5), "сумка (2) и ряд рюкзака (1) на сервере, сумка — и в копии клиента");
+        assert_eq!(h.run(stacks_once), (Ok(4), 6), "сумка (2) и ряды рюкзака (по 1) на сервере, сумка — и в копии клиента");
         assert_eq!(count(&h.comp(9, "inventory"), 0), 20, "ряд надетого рюкзака заполнен");
+        assert_eq!(count(&h.comp(8, "inventory"), 0), 20, "первый ряд сумки — сам рюкзак — заполнен");
         let cb = {
             let m = h.mem.borrow();
             read_comp(&*m, &h.lay, h.cl.w, 11, &h.lay.inventory.as_ref().unwrap().inventory).unwrap().unwrap().b

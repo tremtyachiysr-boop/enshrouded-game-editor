@@ -15,6 +15,9 @@
 }
 .world-input:focus { outline: none; border-color: var(--color-gold-bright); }
 .world-input:disabled { opacity: .55; }
+/* Выбор мира — как выбор сейва (блок «Сохранение»): кнопка на всю ширину, имя слева, стрелка справа */
+.world-picker { width: 100%; max-width: 100%; padding: 6px 14px; }
+.world-picker .slot-button__label { flex: 1; min-width: 0; text-align: left; }
 .world-actions { display: flex; flex-wrap: wrap; gap: 10px; justify-content: center; }
 
 .world-note { margin: 0; font-size: 13px; line-height: 1.4; color: var(--color-text-dim); }

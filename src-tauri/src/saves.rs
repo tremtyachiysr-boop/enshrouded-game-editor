@@ -121,6 +121,37 @@ pub fn list_saves() -> Vec<SaveEntry> {
     out
 }
 
+/// Номер мира в имени `worldN.ksd` (`world.ksd` — 0); не файл мира — None.
+fn world_no(name: &str) -> Option<u32> {
+    let d = name.to_ascii_lowercase().strip_prefix("world")?.strip_suffix(".ksd")?.to_string();
+    if d.is_empty() {
+        return Some(0);
+    }
+    if !d.chars().all(|c| c.is_ascii_digit()) {
+        return None;
+    }
+    d.parse().ok()
+}
+
+/// Файлы миров в папке сейва персонажа, по номеру. Номер мира в игре не связан с номером персонажа:
+/// персонаж 0 может играть в мире 1 (issue #3, 12.12).
+pub(crate) fn worlds_beside(character: &Path) -> Vec<String> {
+    let Some(dir) = character.parent() else { return Vec::new() };
+    let Ok(rd) = fs::read_dir(dir) else { return Vec::new() };
+    let mut v: Vec<(u32, String)> = rd
+        .flatten()
+        .filter(|e| e.path().is_file())
+        .filter_map(|e| Some((world_no(e.file_name().to_str()?)?, e.path().to_string_lossy().into_owned())))
+        .collect();
+    v.sort();
+    v.into_iter().map(|x| x.1).collect()
+}
+
+#[tauri::command(async)]
+pub fn list_worlds(character: String) -> Vec<String> {
+    worlds_beside(Path::new(&character))
+}
+
 /// Открыть сейв: Rust сам читает файл; в интерфейс уходят отпечаток, модель и распакованные
 /// тела запрошенных блоков (base64), байты файла — нет.
 #[tauri::command(async)]
@@ -345,6 +376,19 @@ pub fn open_donate() -> Result<(), String> {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn worlds_beside_lists_world_files_by_number() {
+        let d = std::env::temp_dir().join(format!("ens-worlds-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&d);
+        fs::create_dir_all(&d).unwrap();
+        for n in ["character0.ksd", "world10.ksd", "world1.ksd", "world1.ksd.backup", "global.ksd"] {
+            fs::write(d.join(n), b"x").unwrap();
+        }
+        let got: Vec<String> = worlds_beside(&d.join("character0.ksd")).iter().map(|p| Path::new(p).file_name().unwrap().to_string_lossy().into_owned()).collect();
+        assert_eq!(got, ["world1.ksd", "world10.ksd"]);
+        let _ = fs::remove_dir_all(&d);
+    }
+
     use super::*;
 
     #[test]
@@ -373,6 +417,8 @@ b
         assert_eq!(slot_of("character0.ksd.tmp"), None);
         assert_eq!(slot_of("characterX.ksd"), None);
         assert_eq!(slot_of("world.ksd"), None);
+        assert_eq!((world_no("world0.ksd"), world_no("World12.KSD"), world_no("world.ksd")), (Some(0), Some(12), Some(0)));
+        assert_eq!((world_no("world0.ksd.tmp"), world_no("worldX.ksd"), world_no("character0.ksd")), (None, None, None));
     }
 
     #[test]

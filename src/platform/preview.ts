@@ -224,5 +224,6 @@ export function previewPlatform(opts: PreviewOptions): Platform {
     openFolder: async () => {},
     openDonate: async () => { window.open('https://ko-fi.com/sergeiromanovi4', '_blank', 'noopener'); },
     pickFile: async () => null,
+    listWorlds: async () => [...files.keys()].filter((k) => /(^|\/)world\d*\.ksd$/i.test(k)).sort(),
   };
 }

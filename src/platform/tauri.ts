@@ -92,5 +92,6 @@ export function tauriPlatform(): Platform {
       const r = await open({ multiple: false, directory: false, filters: [{ name: 'Enshrouded', extensions: ['ksd'] }] });
       return typeof r === 'string' ? r : null;
     },
+    listWorlds: (character) => invoke<string[]>('list_worlds', { character }),
   };
 }
