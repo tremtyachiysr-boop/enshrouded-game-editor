@@ -4,7 +4,11 @@
 //    тип = FNV(markerType) -> MapMarkerRegistryResource (иконка); имя = FNV(markerId | locaTag) -> локализация;
 //  - Корни Пелены / Колодцы Эликсира: SceneResource.questEntities (позиция + флаг знаний в unlockOperations);
 //  - позиции: метры, +x восток, +z север; мир 10240 м; картинки — строка 0 = север;
-//  - фон: рисуем сами «как местность» (map-background.ts) — готовой карты в игре нет.
+//  - фон: рисуем сами «как местность» (map-background.ts) — готовой карты в игре нет;
+//  - легендарные и эпические предметы: SceneRandomLootResource.specialItems — предмет лежит в одной точке
+//    (один контейнер-кандидат, рамка нулевого размера); редкость и имя — из каталога предметов;
+//  - боссы: шаблон врага с BossHealthBar (displayName -> строка игры) + шаблон точки появления (TriggerSpawner.entityTemplate)
+//    + размещения точек в частях мира. Отметок «предмет взят» и «босс убит» нет (сейв мира не разобран).
 // Огромные типы (TemplateResource, SceneEntityChunkResource) читаются через each по одному: в памяти остаётся только нужное.
 import { guidTextKey } from './fnv';
 import { WORLD, loadBackgroundInput, renderBackground } from './map-background';
@@ -20,6 +24,8 @@ const pos = (frac: number, whole: number) => whole + frac / 65536;
 
 /** Нужная часть knowledge.json (выход сборщика данных). */
 export type MapKnowledge = { skillPointFlags: { id: number; kind: 'root' | 'well'; points: number }[] };
+/** Входы сборщика карты из данных редактора: knowledge.json + каталог предметов (items.json: редкость и имя). */
+export type MapInputs = MapKnowledge & { items: { id: number; rarity: string; nameKey?: number }[] };
 
 export type MapBuildOptions = {
   /** Готовые сущности мира (кэш Node); нет — читаются из выгрузки. */
@@ -37,7 +43,7 @@ const SKIP_TYPES = new Set([4293256260, 3517974793, 286972634]); // маркер
 /** Собирает map.json и пишет картинки (`map/world.webp`, `map/borders.webp`, `map/icons/<имя>.webp`) в sink. */
 export async function buildMapData(
   src: MapSource,
-  knowledge: MapKnowledge,
+  knowledge: MapInputs,
   sink: ImageSink,
   log: (s: string) => void = () => {},
   opts: MapBuildOptions = {},
@@ -72,6 +78,10 @@ const GROUPS: GroupDef[] = [
   { id: 'collection', icon: 'icon_loot', i18n: 'map.group.collection', types: [], on: false },
   { id: 'soul', icon: 'mapmarker_tomb', i18n: 'map.group.soul', types: [], on: false },
   { id: 'hint', icon: 'mapmarker_investigation', i18n: 'map.group.hint', types: [2949516383], on: false },
+  // места предметов и боссов: состояния в сейве нет (stateless), значок игры в цвет редкости (tint)
+  { id: 'legendary', icon: 'icon_chest', tint: 'legendary', stateless: true, i18n: 'map.group.legendary', types: [], on: true },
+  { id: 'epic', icon: 'icon_chest', tint: 'epic', stateless: true, i18n: 'map.group.epic', types: [], on: true },
+  { id: 'boss', icon: 'icon_combat', tint: 'boss', stateless: true, i18n: 'map.group.boss', types: [], on: true },
   { id: 'place', i18n: 'map.group.place', types: [2072506214, 2542184947, 3507827154, 1162749170], on: true },
 ];
 // ---------- маркеры ----------
@@ -82,10 +92,21 @@ const typeKeys = new Set<number>(reg.keys.map((k: any) => k.value));
 const tpl = new Map<string, { name: string; mm: any; unlock: any; loca: string | null }>();
 const tname = new Map<string, string>();
 const fishTpl = new Set<string>();
+const NULL_GUID = '00000000-0000-0000-0000-000000000000';
+const bossName = new Map<string, number>(); // шаблон врага-босса -> id строки имени (полоса здоровья босса)
+const spawnOf = new Map<string, string[]>(); // шаблон точки появления -> шаблоны врагов (TriggerSpawner, RandomSpawner)
 await src.each('TemplateResource', undefined, (_f, j) => {
   tname.set(j.$guid, j.name);
   const comps: any[] = j.components ?? [];
   if (comps.some((x) => x.$type === 'keen::ecs::FishingSpot')) fishTpl.add(j.$guid);
+  for (const x of comps) {
+    if (x.$type === 'keen::ecs::BossHealthBar' && x.$value?.displayName && x.$value.displayName !== NULL_GUID) bossName.set(j.$guid, guidTextKey(x.$value.displayName));
+    if (x.$type === 'keen::ecs::TriggerSpawner' && x.$value?.entityTemplate) spawnOf.set(j.$guid, [x.$value.entityTemplate]);
+    if (x.$type === 'keen::ecs::RandomSpawner') {
+      const list = (x.$value?.spawnEntries ?? []).flatMap((s: any) => s.entityTemplates ?? []).filter((g: string) => g && g !== NULL_GUID);
+      if (list.length) spawnOf.set(j.$guid, list);
+    }
+  }
   const c = Object.fromEntries(comps.map((x: any) => [x.$type.replace('keen::ecs::', ''), x.$value]));
   if (c.MapMarker) tpl.set(j.$guid, { name: j.name, mm: c.MapMarker, unlock: c.RuntimeMapMarkerUnlockRequirements, loca: c.LocaTagComponent?.locaTag ?? null });
 });
@@ -179,21 +200,69 @@ for (const q of scene.questEntities) {
   }
 }
 
-// Места рыбалки: сущности с компонентом FishingSpot (шаблоны _FishingLocation_*) по всем частям сцены
+// Места рыбалки (компонент FishingSpot, шаблоны _FishingLocation_*) и точки появления боссов — один проход по всем частям сцены.
+// Новые группы добавляются в конец points: номера прежних точек (ключи fast-travel.json) не сдвигаются.
+const bossTpl = new Map<string, number>(); // шаблон точки появления -> строка имени босса
+// точка — босс, только если все враги в её списке — боссы с одним именем (случайный выбор не даёт «может, босс»)
+for (const [sp, enemies] of spawnOf) {
+  const names = new Set(enemies.map((g) => bossName.get(g)));
+  const n = [...names][0];
+  if (names.size === 1 && n !== undefined && ru[n]) bossTpl.set(sp, n);
+}
+const bossSpots: { x: number; z: number; name: number }[] = [];
 {
   let n = 0;
   await src.each('SceneEntityChunkResource', WORLD, (_f, ch) => {
     const idx = new Set<number>();
-    (ch.templates as string[]).forEach((g, i) => { if (fishTpl.has(g)) idx.add(i); });
-    if (!idx.size) return;
+    const boss = new Map<number, number>();
+    (ch.templates as string[]).forEach((g, i) => {
+      if (fishTpl.has(g)) idx.add(i);
+      const b = bossTpl.get(g);
+      if (b !== undefined) boss.set(i, b);
+    });
+    if (!idx.size && !boss.size) return;
     for (const e of ch.entities) {
-      if (!idx.has(e.templateIndex)) continue;
       const tr = e.transform;
+      const b = boss.get(e.templateIndex);
+      if (b !== undefined) bossSpots.push({ x: r1(pos(tr.positionX0, tr.positionX1)), z: r1(pos(tr.positionZ0, tr.positionZ1)), name: b });
+      if (!idx.has(e.templateIndex)) continue;
       points.push({ g: 'fishing', x: r1(pos(tr.positionX0, tr.positionX1)), z: r1(pos(tr.positionZ0, tr.positionZ1)) });
       n++;
     }
   });
   if (n === 0) throw new Error('не найдено мест рыбалки');
+}
+
+// Легендарные и эпические предметы: «этот предмет лежит здесь» (specialItems) с точной точкой.
+// Берём только записи с одним контейнером-кандидатом и рамкой нулевого размера — у остальных место не одно.
+{
+  const rarity = new Map(knowledge.items.map((it) => [it.id, it]));
+  // нет ресурса (игра поменяла устройство) — карта без этих слоёв, а не ошибка первого запуска
+  const loot = await src.one('SceneRandomLootResource', `${WORLD}_3118478f_0.json`).catch((e: unknown) => { log(`места предметов: ${e}`); return { specialItems: [] }; });
+  const RAR: Record<string, string> = { Legendary: 'legendary', Epic: 'epic' };
+  for (const s of loot.specialItems as any[]) {
+    const it = rarity.get(s.itemId.value);
+    const g = it && RAR[it.rarity];
+    if (!g || s.isQuestItem || s.lootContainerCandidates.length !== 1) continue;
+    const { min, max } = s.lootContainerBoundingBox;
+    if (min.x !== max.x || min.z !== max.z) continue;
+    const p: MapPoint = { g, x: r1(min.x), z: r1(min.z) };
+    if (it.nameKey !== undefined && ru[it.nameKey]) { const n = text(it.nameKey); p.ru = n.ru; p.en = n.en; }
+    points.push(p);
+  }
+}
+
+// Боссы: у одного босса бывает несколько точек в одном месте (фазы боя) — одна метка, имена через « / ».
+{
+  const merged: { x: number; z: number; names: number[] }[] = [];
+  for (const b of bossSpots) {
+    const m = merged.find((o) => Math.hypot(o.x - b.x, o.z - b.z) < 30);
+    if (m) { if (!m.names.includes(b.name)) m.names.push(b.name); } else merged.push({ x: b.x, z: b.z, names: [b.name] });
+  }
+  for (const m of merged) {
+    const ns = m.names.map(text);
+    points.push({ g: 'boss', x: m.x, z: m.z, ru: ns.map((n) => n.ru).join(' / '), en: ns.map((n) => n.en).join(' / ') });
+  }
 }
 
 // ---------- регионы: биомы -> регионы, подписи, границы ----------

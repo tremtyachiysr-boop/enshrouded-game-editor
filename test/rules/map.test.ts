@@ -2,7 +2,7 @@ import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import { SANDBOX_WORLD } from '../paths';
 import { loadCatalog } from '../../src/core/data/catalog';
-import { fogOpen, fogShare, mapData, mapStates, pointSeen } from '../../src/core/rules/map';
+import { fogOpen, fogShare, isStateless, mapData, mapStates, pointSeen } from '../../src/core/rules/map';
 import { openCharacter, openWorld } from '../open-save';
 
 const cat = loadCatalog();
@@ -34,6 +34,31 @@ describe('карта: данные', () => {
     expect(withVis).toHaveLength(286);
     expect(withVis.every((p) => p.vis!.id > 0)).toBe(true);
     expect(withVis.some((p) => p.g === 'root' || p.g === 'well')).toBe(false);
+  });
+
+  it('места предметов и боссы: 31 легендарный, 33 эпических, 32 босса; у всех имя, ни флагов, ни состояния', () => {
+    const byG = (g: string) => mapData.points.filter((p) => p.g === g);
+    expect(byG('legendary')).toHaveLength(31);
+    expect(byG('epic')).toHaveLength(33);
+    expect(byG('boss')).toHaveLength(32);
+    for (const g of ['legendary', 'epic', 'boss']) {
+      const def = mapData.groups.find((x) => x.id === g)!;
+      expect(def.stateless).toBe(true);
+      expect(def.tint).toBeTruthy();
+      for (const p of byG(g)) {
+        expect(p.ru && p.en).toBeTruthy();
+        expect(p.done ?? p.vis).toBeUndefined();
+        expect(isStateless(p)).toBe(true);
+      }
+    }
+    // имена предметов — из каталога, а не служебные
+    expect(byG('legendary').map((p) => p.ru)).toContain('Призрачный планер');
+    expect(byG('boss').map((p) => p.ru)).toContain('Юный дракон павших');
+    // фазы одного боя (Воргот) — одна метка
+    expect(byG('boss').filter((p) => p.ru!.startsWith('Воргот'))).toHaveLength(1);
+    // новые точки — в конце списка: номера прежних меток (ключи быстрого перемещения) не сдвинулись
+    const first = mapData.points.findIndex((p) => isStateless(p));
+    expect(mapData.points.slice(first).every((p) => isStateless(p))).toBe(true);
   });
 
   it('у каждой группы есть подпись (строка игры или своя)', () => {
@@ -73,6 +98,14 @@ describe('карта: состояние по сейву', () => {
     expect(unseen).toBeGreaterThan(seen);
     // сверка: у найденных по флагу туман под точкой открыт (проверено на песочнице 02.12: 33 из 33)
     mapData.points.forEach((p) => { if (p.vis && pointSeen(p, save)) expect(fogOpen(doc.fog!, p.x, p.z)).toBe(true); });
+  });
+
+  it('места предметов и боссы не входят в «найдено»: всегда как есть, даже в закрытом тумане', async () => {
+    const doc = await openCharacter(charBytes, cat);
+    const { states, stats } = mapStates({ player: doc.knowledge, world: null, fog: doc.fog });
+    mapData.points.forEach((p, i) => { if (isStateless(p)) expect(states[i]).toBe('found'); });
+    expect(mapData.points.some((p) => isStateless(p) && !fogOpen(doc.fog!, p.x, p.z))).toBe(true);
+    expect(stats.get('boss')!.completable).toBe(0);
   });
 
   it('без сейва — все точки «открыты», ничего не пройдено', () => {

@@ -17,6 +17,10 @@ export type MapGroup = {
   i18n?: string;
   /** Показывать по умолчанию. */
   on: boolean;
+  /** Значок рисуется одним цветом (редкость предмета, босс) — цвет из theme.css. */
+  tint?: 'legendary' | 'epic' | 'boss';
+  /** У точек нет состояния в сейве (предмет взят, босс убит — не знаем): ни «найдено», ни «пройдено». */
+  stateless?: boolean;
 };
 
 export type MapPoint = {

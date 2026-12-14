@@ -74,5 +74,9 @@ export function describeChanges(base: Snapshot, cur: Snapshot, cat: Catalog, lan
 }
 
 /** Знания мира изменены — при записи сохраняется и файл мира. */
-export const worldDirty = (base: Snapshot, cur: Snapshot): boolean =>
+export const worldKnowledgeDirty = (base: Snapshot, cur: Snapshot): boolean =>
   !!cur.worldKnowledge && cur.worldKnowledge !== base.worldKnowledge && JSON.stringify(cur.worldKnowledge) !== JSON.stringify(base.worldKnowledge);
+/** Уровень Пламени мира изменён. */
+export const worldFlameDirty = (base: Snapshot, cur: Snapshot): boolean => cur.worldFlame !== null && cur.worldFlame !== base.worldFlame;
+/** Мир изменён (знания или уровень Пламени) — при записи сохраняется и файл мира. */
+export const worldDirty = (base: Snapshot, cur: Snapshot): boolean => worldKnowledgeDirty(base, cur) || worldFlameDirty(base, cur);

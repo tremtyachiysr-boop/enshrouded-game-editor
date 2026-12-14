@@ -308,7 +308,7 @@ describe('список изменений в диалоге сохранения
     const { describeChanges } = await import('../../src/ui/shell/save-diff');
     const { setPointSource } = await import('../../src/core/rules/skill-points');
     const doc = await openCharacter(bytes, cat);
-    const base = { skills: doc.character.skills, knowledge: doc.knowledge, level: doc.character.level, xp: doc.character.xp, main: doc.character.main, extra: doc.character.extra, equipment: doc.character.equipment, worldKnowledge: null };
+    const base = { skills: doc.character.skills, knowledge: doc.knowledge, level: doc.character.level, xp: doc.character.xp, main: doc.character.main, extra: doc.character.extra, equipment: doc.character.equipment, worldKnowledge: null, worldFlame: null };
     let k = doc.knowledge;
     for (const f of cat.knowledge.skillPointFlags) k = setPointSource(k, f.id, true, cat);
     const d = describeChanges(base, { ...base, knowledge: k }, cat, 'ru');

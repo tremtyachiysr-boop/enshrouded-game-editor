@@ -250,3 +250,83 @@ fn issue_world_chests_with_paint() {
     assert!(v.chests.len() > 0);
     assert_eq!(edit(&w, &[], &cat).unwrap(), w);
 }
+#[test]
+fn flame_level_edit_changes_only_metadata() {
+    use ens_save::world::read_flame;
+    let Some(w) = world("world0.ksd") else { return };
+    let cat = catalog();
+    let meta_of = |f: &[u8]| {
+        let p = parse(f).unwrap();
+        let b = p
+            .blocks
+            .iter()
+            .find(|b| b.name == "world_metadata")
+            .unwrap()
+            .raw
+            .clone();
+        b
+    };
+    let flame_of = |f: &[u8]| {
+        let layout = parse(f).unwrap();
+        let _ = layout;
+        let body = ens_save::world::metadata_body(f, &DefaultCodec::default()).unwrap();
+        read_flame(&body).unwrap()
+    };
+    let old = flame_of(&w);
+    let new = if old < 11 { old + 1 } else { 1 };
+    let out = edit(&w, &[WorldEdit::FlameLevel { level: new }], &cat).unwrap();
+    assert_eq!(flame_of(&out), new);
+    assert_ne!(meta_of(&out), meta_of(&w));
+    let (a, b) = (parse(&w).unwrap(), parse(&out).unwrap());
+    for (x, y) in a.blocks.iter().zip(&b.blocks) {
+        if x.name != "world_metadata" && x.name != "miscellaneous" {
+            assert_eq!(x.raw, y.raw, "блок {} не должен меняться", x.name);
+        }
+    }
+    let v = world_view(&out, &cat, &DefaultCodec::default()).unwrap();
+    assert_eq!(
+        v.name,
+        world_view(&w, &cat, &DefaultCodec::default()).unwrap().name
+    );
+    // тот же уровень — файл без изменений; обратно — исходные байты
+    assert_eq!(
+        edit(&w, &[WorldEdit::FlameLevel { level: old }], &cat).unwrap(),
+        w
+    );
+    assert_eq!(
+        meta_of(&edit(&out, &[WorldEdit::FlameLevel { level: old }], &cat).unwrap()),
+        meta_of(&w)
+    );
+    // вместе с новым именем
+    let both = edit(
+        &w,
+        &[
+            WorldEdit::FlameLevel { level: new },
+            WorldEdit::Rename {
+                name: "Мир-тест".into(),
+            },
+        ],
+        &cat,
+    )
+    .unwrap();
+    assert_eq!(flame_of(&both), new);
+    assert_eq!(
+        world_view(&both, &cat, &DefaultCodec::default())
+            .unwrap()
+            .name
+            .as_deref(),
+        Some("Мир-тест")
+    );
+    // вне 1..=11 и дважды — отказ
+    assert!(edit(&w, &[WorldEdit::FlameLevel { level: 0 }], &cat).is_err());
+    assert!(edit(&w, &[WorldEdit::FlameLevel { level: 12 }], &cat).is_err());
+    assert!(edit(
+        &w,
+        &[
+            WorldEdit::FlameLevel { level: 2 },
+            WorldEdit::FlameLevel { level: 3 }
+        ],
+        &cat
+    )
+    .is_err());
+}

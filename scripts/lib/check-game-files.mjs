@@ -21,7 +21,9 @@ export function checkNoGameFiles(exe) {
   // 1. Страница: никаких WebP (все картинки игры и карты — из кэша) и шрифтов OTF (Harmonique);
   //    данных редактора нет — по внутренним именам предметов из эталона.
   const assets = readdirSync('dist/assets');
-  const images = assets.filter((n) => /\.(webp|otf)$/i.test(n));
+  // Свои картинки (не из игры) вшиваем: лежат рядом со стилем вкладки, `src/ui/<вкладка>/img` (14.12).
+  const own = /^(flame_level_badge|state-outline-(secondary|danger|info))-[\w-]+\.webp$/;
+  const images = assets.filter((n) => /\.(webp|otf)$/i.test(n) && !own.test(n));
   if (images.length) fail(['В странице есть картинки или шрифт игры:', ...images.slice(0, 20)]);
   // Без эталона (публичный репозиторий: src/data не входит) сверять не с чем — эти данные и не могли попасть в сборку.
   if (existsSync('src/data/items.json')) {

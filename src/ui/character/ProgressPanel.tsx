@@ -65,7 +65,7 @@ export function ProgressPanel({ state, dispatch, cat, lang }: {
           ))}
         </div>
         {over > 0 && (
-          <p className="char-progress__over" data-testid="overspend" role="alert">{t('progress.overspend', lang, { n: over })}</p>
+          <p className="char-progress__over kit-badge kit-badge--danger" data-testid="overspend" role="alert">{t('progress.overspend', lang, { n: over })}</p>
         )}
         {/* перерасход уже был в файле (например, из-за мода): дерево остаётся как есть, запись разрешена */}
         {over > 0 && !b.issues.length && (

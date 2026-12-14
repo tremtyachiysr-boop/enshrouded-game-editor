@@ -43,10 +43,9 @@
 .world-list { flex: 1; min-height: 0; overflow-y: auto; margin: 0; padding: 0 6px 0 0; list-style: none; display: flex; flex-direction: column; }
 .world-row {
   display: grid; grid-template-columns: minmax(200px, 1fr) 90px 200px 200px; align-items: center; gap: 14px;
-  padding: 6px; border-bottom: 1px solid rgba(201, 164, 92, .12);
+  padding: 6px;
 }
 .world-row--hit { grid-template-columns: minmax(200px, 1fr) minmax(160px, auto) 90px 110px; }
-.world-row:last-child { border-bottom: 0; }
 .world-row.is-changed { background: rgba(236, 208, 143, .08); }
 .world-item { min-width: 0; display: flex; align-items: center; gap: 10px; }
 .world-item__name { min-width: 0; font-size: 15px; color: var(--color-text); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }

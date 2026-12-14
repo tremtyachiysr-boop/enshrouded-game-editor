@@ -48,6 +48,17 @@ const META_V3: u32 = 3;
 
 /// Имя мира: `u32 длина` по смещению 57, байты UTF-8 с 61.
 pub const NAME_LEN_AT: usize = 57;
+/// `world_metadata`: уровень Пламени мира (u32) — прямо перед длиной имени. Сверено 14.12 по 60 сейвам мира:
+/// растёт 1 → 6 с прохождением; у мира пользователя 2 — столько же показывает игра у алтаря («Пламя 2/3»).
+pub const FLAME_AT: usize = NAME_LEN_AT - 4;
+/// `miscellaneous`: 37 байт — 4 нуля, два u64, байт уровня Пламени, 16 байт id базы. Игра берёт уровень
+/// отсюда (14.12: правка только `world_metadata` игра вернула при сохранении), в `world_metadata` — копия.
+const MISC_BLOCK: &str = "miscellaneous";
+const MISC_KIND: (u8, &[u32]) = (1, &[3]);
+const MISC_LEN: usize = 37;
+const MISC_FLAME_AT: usize = 20;
+/// Уровни Пламени в игре: 1..=11 (10 ступеней Flame_Level_N_to_N+1).
+pub const FLAME_MAX: u32 = 11;
 /// Предел длины имени мира в байтах UTF-8 (в образцах 1–15; предел игры неизвестен — берём осторожно).
 pub const NAME_MAX_BYTES: usize = 30;
 
@@ -565,6 +576,21 @@ pub enum WorldEdit {
     Upgrade { chest: usize, prefab: u32, to: u32 },
     /// Новое имя мира.
     Rename { name: String },
+    /// Уровень Пламени мира (1..=11).
+    FlameLevel { level: u32 },
+}
+
+/// Распакованное тело `world_metadata` файла мира.
+pub fn metadata_body(file: &[u8], codec: &dyn Codec) -> Result<Vec<u8>> {
+    let layout = container::read(file)?;
+    let (_, raw, _) = find_block(&layout, META_BLOCK, META_KIND)?;
+    unpack(raw, codec)
+}
+
+/// Уровень Пламени мира из тела `world_metadata` (None — блок не того вида).
+pub fn read_flame(meta: &[u8]) -> Option<u32> {
+    let v = get_u32(meta.get(FLAME_AT..FLAME_AT + 4)?, 0);
+    (1..=FLAME_MAX).contains(&v).then_some(v)
 }
 
 /// Текст ошибки — стабильный код (`код` или `код|подробности`), а не фраза для людей.
@@ -658,7 +684,7 @@ fn plan_patch(chests: &[Chest], edit: &WorldEdit, cat: &Catalog) -> std::result:
             }
             Ok(Some(Patch { at, bytes: vec![level] }))
         }
-        WorldEdit::Rename { .. } | WorldEdit::Chest { .. } | WorldEdit::Upgrade { .. } => Ok(None),
+        WorldEdit::Rename { .. } | WorldEdit::FlameLevel { .. } | WorldEdit::Chest { .. } | WorldEdit::Upgrade { .. } => Ok(None),
     }
 }
 
@@ -1037,24 +1063,64 @@ pub fn apply_edits(file: &[u8], edits: &[WorldEdit], cat: &Catalog, codec: &dyn 
     if names.len() > 1 {
         return Err(block_err(META_BLOCK, "имя мира задано больше одного раза"));
     }
-    if let Some(&name) = names.first() {
+    let flames: Vec<u32> = edits
+        .iter()
+        .filter_map(|e| match e {
+            WorldEdit::FlameLevel { level } => Some(*level),
+            _ => None,
+        })
+        .collect();
+    if flames.len() > 1 {
+        return Err(block_err(META_BLOCK, "уровень Пламени задан больше одного раза"));
+    }
+    if !names.is_empty() || !flames.is_empty() {
         let (i, raw, version) = find_block(&layout, META_BLOCK, META_KIND)?;
-        let meta = unpack(raw, codec)?;
-        let (old, name_end) = read_name(&meta).ok_or_else(|| block_err(META_BLOCK, "имя мира не читается"))?;
-        // форма блока как в образцах: имя короткое, хвост — по версии блока
-        if old.len() > 64 || !tail_ok(version, &meta[name_end..]) {
-            return Err(block_err(META_BLOCK, "блок не того вида, что в образцах: имя не меняем"));
-        }
-        if name != old {
-            check_name(name).map_err(|r| block_err(META_BLOCK, r))?;
-            let mut out = meta[..NAME_LEN_AT].to_vec();
-            out.extend_from_slice(&(name.len() as u32).to_le_bytes());
-            out.extend_from_slice(name.as_bytes());
-            out.extend_from_slice(&meta[name_end..]);
-            match read_name(&out) {
-                Some((back, end)) if back == name && end + (meta.len() - name_end) == out.len() && out.len() + old.len() == meta.len() + name.len() => {}
-                _ => return Err(block_err(META_BLOCK, "новое имя читается иначе")),
+        let original = unpack(raw, codec)?;
+        let mut meta = original.clone();
+        // уровень Пламени: u32 на своём месте, длина блока не меняется
+        if let Some(&level) = flames.first() {
+            let old = read_flame(&meta).ok_or_else(|| block_err(META_BLOCK, "уровень Пламени мира не читается"))?;
+            if !(1..=FLAME_MAX).contains(&level) {
+                return Err(block_err(META_BLOCK, "уровень Пламени должен быть от 1 до 11"));
             }
+            if level != old {
+                let (_, name_end) = read_name(&meta).ok_or_else(|| block_err(META_BLOCK, "имя мира не читается"))?;
+                if !tail_ok(version, &meta[name_end..]) {
+                    return Err(block_err(META_BLOCK, "блок не того вида, что в образцах: Пламя не меняем"));
+                }
+                meta[FLAME_AT..FLAME_AT + 4].copy_from_slice(&level.to_le_bytes());
+                // главное место — miscellaneous: тот же уровень, иначе не трогаем ничего
+                let (mi, mraw, _) = find_block(&layout, MISC_BLOCK, MISC_KIND)?;
+                let misc = unpack(mraw, codec)?;
+                if misc.len() != MISC_LEN || misc[..4] != [0; 4] || u32::from(misc[MISC_FLAME_AT]) != old {
+                    return Err(block_err(MISC_BLOCK, "блок не того вида, что в образцах: Пламя не меняем"));
+                }
+                let mut m = misc.clone();
+                m[MISC_FLAME_AT] = level as u8;
+                replaced.insert(mi, repack(mraw, &m, codec, MISC_BLOCK)?);
+                expect_bodies.insert(mi, m);
+            }
+        }
+        let mut out = meta.clone();
+        if let Some(&name) = names.first() {
+            let (old, name_end) = read_name(&meta).ok_or_else(|| block_err(META_BLOCK, "имя мира не читается"))?;
+            // форма блока как в образцах: имя короткое, хвост — по версии блока
+            if old.len() > 64 || !tail_ok(version, &meta[name_end..]) {
+                return Err(block_err(META_BLOCK, "блок не того вида, что в образцах: имя не меняем"));
+            }
+            if name != old {
+                check_name(name).map_err(|r| block_err(META_BLOCK, r))?;
+                out = meta[..NAME_LEN_AT].to_vec();
+                out.extend_from_slice(&(name.len() as u32).to_le_bytes());
+                out.extend_from_slice(name.as_bytes());
+                out.extend_from_slice(&meta[name_end..]);
+                match read_name(&out) {
+                    Some((back, end)) if back == name && end + (meta.len() - name_end) == out.len() && out.len() + old.len() == meta.len() + name.len() => {}
+                    _ => return Err(block_err(META_BLOCK, "новое имя читается иначе")),
+                }
+            }
+        }
+        if out != original {
             replaced.insert(i, repack(raw, &out, codec, META_BLOCK)?);
             expect_bodies.insert(i, out);
         }

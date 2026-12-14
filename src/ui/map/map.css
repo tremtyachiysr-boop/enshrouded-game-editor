@@ -118,6 +118,13 @@
 .map-pin img { width: 100%; height: 100%; display: block; filter: drop-shadow(0 1px 2px rgba(0, 0, 0, .9)); }
 .map-pin:hover { z-index: 3; filter: brightness(1.25) drop-shadow(0 0 6px rgba(236, 208, 143, .9)); }
 .map-pin--hidden img { filter: grayscale(1) brightness(1.2) contrast(.95) drop-shadow(0 1px 2px rgba(0, 0, 0, .9)); }
+/* значок одним цветом (места предметов по редкости, боссы): тот же значок игры как маска */
+.map-tint { display: block; width: 100%; height: 100%; background: var(--tint, var(--color-text)); -webkit-mask: var(--icon) center / contain no-repeat; mask: var(--icon) center / contain no-repeat; }
+.map-tint--legendary { --tint: var(--rarity-legendary); }
+.map-tint--epic { --tint: var(--rarity-epic); }
+.map-tint--boss { --tint: var(--color-danger); }
+.map-pin:has(> .map-tint) { filter: drop-shadow(0 1px 2px rgba(0, 0, 0, .9)); }
+.map-group__icon .map-tint { width: 30px; height: 30px; }
 .map-pin__done { position: absolute; right: -8px; bottom: -8px; width: 21px !important; height: 21px !important; }
 .map-pin.is-dim { opacity: .25; }
 .map-pin.is-focus { z-index: 2; animation: map-focus 1.1s ease-in-out infinite; }

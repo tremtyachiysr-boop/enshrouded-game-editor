@@ -17,6 +17,24 @@
   --ease-out: cubic-bezier(.2, .7, .2, 1);
   --shadow-soft: 0 6px 18px rgba(0, 0, 0, .45);
   --line-gold: rgba(201, 164, 92, .25);
+  /* Линии и рамки: тонкий разделитель строк, рамка карточки */
+  --line-soft: rgba(201, 164, 92, .12);
+  --line-card: rgba(201, 164, 92, .35);
+  /* Радиусы: мелкие элементы, карточки, плашки-таблетки */
+  --radius-sm: 4px;
+  --radius-md: 6px;
+  --radius-pill: 999px;
+  /* Строка «название — значение»: размер и отступы (вкладка «Характеристики» меняет их по размеру окна) */
+  --row-font: 15px;
+  --row-pad-y: 7px;
+  --row-pad-x: 4px;
+  --row-gap: 12px;
+  --row-sub-indent: 16px;
+  /* Поверхность карточки и свечение золотых цифр */
+  --surface-card: radial-gradient(ellipse at 50% 30%, rgba(236, 208, 143, .10), transparent 70%), rgba(10, 8, 20, .45);
+  --glow-gold-text: 0 0 12px rgba(236, 208, 143, .45);
+  --color-accent: #e39ad0;
+  --color-danger-text: #ffd0c8;
 }
 * { box-sizing: border-box; }
 html, body, #root { height: 100%; margin: 0; }

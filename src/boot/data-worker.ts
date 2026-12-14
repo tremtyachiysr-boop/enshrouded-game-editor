@@ -56,7 +56,8 @@ self.onmessage = async (e: MessageEvent<WorkerIn>) => {
     let steps = 0;
     const alive = () => post({ kind: 'progress', done: done + (MAP * ++steps) / (steps + 150), total });
     const src = protocolMapSource(base, alive);
-    const map = await buildMapData(src, data['knowledge.json'] as Parameters<typeof buildMapData>[1], sink, alive);
+    const mapIn = { ...(data['knowledge.json'] as object), items: data['items.json'] } as Parameters<typeof buildMapData>[1];
+    const map = await buildMapData(src, mapIn, sink, alive);
     const fastTravel = await buildFastTravel(src, map, steamBuild, alive);
     done += MAP;
     post({ kind: 'progress', done, total });

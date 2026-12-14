@@ -19,7 +19,7 @@ d('сборщики карты на папочном источнике (нуж�
   let map: MapData;
 
   it('map.json = эталон', async () => {
-    map = await buildMapData(src, JSON.parse(read('knowledge.json')), () => { throw new Error('картинок быть не должно'); }, () => {}, { skipImages: true });
+    map = await buildMapData(src, { ...JSON.parse(read('knowledge.json')), items: JSON.parse(read('items.json')) }, () => { throw new Error('картинок быть не должно'); }, () => {}, { skipImages: true });
     expect(JSON.stringify(map) === read('map.json')).toBe(true);
   }, 240_000);
 

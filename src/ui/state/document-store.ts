@@ -20,6 +20,7 @@ import { BACKPACK_SLOT, EQUIP_KEYS, dollSlotOf, equipmentChangeAllowed, fitBackp
 import { newEntry } from '../../core/save/new-entry';
 import type { KnowledgeBlock } from '../../core/save/knowledge-view';
 import { recipeData, forgetRecipes, unlockRecipes } from '../../core/rules/recipes';
+import { maxFlameLevel, withFlameLevel } from '../../core/rules/character-stats';
 
 /** Снимок для отмены. xp добавлен к контракту: смена уровня обнуляет опыт, отмена должна вернуть его.
  *  main и extra — инвентарь, equipment — экипировка (записи неизменяемы: правки создают новые объекты, поэтому массивы не копируются). */
@@ -27,6 +28,8 @@ export type Snapshot = {
   skills: SkillEntry[]; knowledge: KnowledgeBlock; level: number; xp: number; main: ItemEntry[]; extra: ItemEntry[]; equipment: ItemEntry[];
   /** Знания мира (рецепты пишутся и в мир); null — мир не открыт. */
   worldKnowledge: KnowledgeBlock | null;
+  /** Уровень Пламени мира; null — мир не открыт или уровень не прочитан. */
+  worldFlame: number | null;
 };
 
 export type EditorState = {
@@ -81,6 +84,8 @@ export type Action =
   /** «Открыть рецепты»: флаги знаний рецептов — в персонажа и в мир (если мир открыт и не только для чтения). */
   | { type: 'recipesUnlock'; ids: number[] }
   | { type: 'recipesForget' }
+  /** Уровень Пламени (ступени улучшения у алтаря в знаниях игрока). */
+  | { type: 'flameLevel'; level: number }
   /** «Заменить»: в занятую ячейку (экипировки) — новый предмет, прежний удаляется. Одним шагом отмены. */
   | { type: 'itemReplace'; key: string; itemId: number; rarity?: number }
   /** Несколько предметов (сет целиком) — в инвентарь и рюкзак по порядку, быструю панель не трогаем. */
@@ -107,7 +112,7 @@ const HISTORY_LIMIT = 200;
  */
 function rebased(doc: CharacterDocument, r: SavedResult, from: CharacterDocument = doc): CharacterDocument {
   const world = doc.world && r.world
-    ? { ...doc.world, model: r.world.model, sha256: r.world.sha256, base: from.world?.knowledge ?? doc.world.knowledge }
+    ? { ...doc.world, model: r.world.model, sha256: r.world.sha256, base: from.world?.knowledge ?? doc.world.knowledge, flameBase: from.world?.flame ?? doc.world.flameBase }
     : doc.world;
   return { ...doc, model: r.model, sha256: r.sha256, world };
 }
@@ -121,13 +126,14 @@ export const snapshotOf = (doc: CharacterDocument): Snapshot => ({
   extra: doc.character.extra,
   equipment: doc.character.equipment,
   worldKnowledge: doc.world?.knowledge ?? null,
+  worldFlame: doc.world?.flame ?? null,
 });
 
 function withSnapshot(doc: CharacterDocument, s: Snapshot): CharacterDocument {
   return {
     ...doc,
     knowledge: s.knowledge,
-    world: doc.world && s.worldKnowledge ? { ...doc.world, knowledge: s.worldKnowledge } : doc.world,
+    world: doc.world && s.worldKnowledge ? { ...doc.world, knowledge: s.worldKnowledge, flame: s.worldFlame ?? doc.world.flame } : doc.world,
     character: { ...doc.character, skills: s.skills.map((e) => ({ ...e })), level: s.level, xp: s.xp, main: s.main, extra: s.extra, equipment: s.equipment },
   };
 }
@@ -138,7 +144,8 @@ const sameSkills = (a: SkillEntry[], b: SkillEntry[]) =>
 const sameSnapshot = (a: Snapshot, b: Snapshot) =>
   a.level === b.level && a.xp === b.xp && sameSkills(a.skills, b.skills) && sameInventory(a, b) &&
   JSON.stringify(a.knowledge) === JSON.stringify(b.knowledge) &&
-  (a.worldKnowledge === b.worldKnowledge || JSON.stringify(a.worldKnowledge) === JSON.stringify(b.worldKnowledge));
+  (a.worldKnowledge === b.worldKnowledge || JSON.stringify(a.worldKnowledge) === JSON.stringify(b.worldKnowledge)) &&
+  a.worldFlame === b.worldFlame;
 
 function isDirty(state: EditorState, doc: CharacterDocument): boolean {
   return !state.baseline || !sameSnapshot(snapshotOf(doc), state.baseline);
@@ -188,7 +195,7 @@ function jump(state: EditorState, from: 'history' | 'future'): EditorState {
   };
 }
 
-const EDIT_ACTIONS = new Set(['skill+', 'skill-', 'source', 'grant', 'sourcesAll', 'level', 'resetToLegal', 'refundAll', 'loadoutApply', 'itemEdit', 'itemRemove', 'itemAdd', 'itemMove', 'itemRepair', 'itemRefill', 'itemDuplicate', 'itemDuplicateMax', 'itemUnequip', 'itemReplace', 'itemAddMany', 'itemPaste', 'recipesUnlock', 'recipesForget']);
+const EDIT_ACTIONS = new Set(['skill+', 'skill-', 'source', 'grant', 'sourcesAll', 'level', 'resetToLegal', 'refundAll', 'loadoutApply', 'itemEdit', 'itemRemove', 'itemAdd', 'itemMove', 'itemRepair', 'itemRefill', 'itemDuplicate', 'itemDuplicateMax', 'itemUnequip', 'itemReplace', 'itemAddMany', 'itemPaste', 'recipesUnlock', 'recipesForget', 'flameLevel']);
 
 /** Флаг id — в точности как в базовом знании: та же запись (значение) или её отсутствие. */
 function restoreEntry(k: KnowledgeBlock, id: number, base: KnowledgeBlock | undefined): KnowledgeBlock {
@@ -288,6 +295,15 @@ export function reducer(state: EditorState, action: Action, cat: Catalog): Edito
       if (!r.playerChanged && !r.worldChanged) return state;
       const next = { ...doc, knowledge: r.player, world: world && r.world ? { ...world, knowledge: r.world } : doc.world };
       return commit(state, next, state.session ?? undefined);
+    }
+    case 'flameLevel': {
+      if (!Number.isFinite(action.level)) return state;
+      const level = Math.min(maxFlameLevel(cat), Math.max(1, Math.floor(action.level)));
+      // игра берёт уровень Пламени из мира; ступени в знаниях персонажа ставим в лад с ним
+      const knowledge = withFlameLevel(doc.knowledge, cat, level);
+      const world = doc.world && doc.world.flame !== null && doc.world.flame !== level ? { ...doc.world, flame: level } : doc.world;
+      if (knowledge === doc.knowledge && world === doc.world) return state;
+      return commit(state, { ...doc, knowledge, world }, state.session ?? undefined);
     }
     case 'recipesForget': {
       const world = doc.world && !doc.world.readOnly ? doc.world : null;

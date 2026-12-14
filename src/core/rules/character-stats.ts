@@ -155,6 +155,33 @@ export function freezeSeconds(FR: number, bodyHeatFactor: number, cat: Catalog):
   return (num(st, 'freezeDurationFactor') * (FR + 1) - num(st, 'freezeDurationOffset')) * bodyHeatFactor;
 }
 
+/** Наибольший уровень Пламени: все ступени Flame_Level_* выполнены. */
+export const maxFlameLevel = (cat: Catalog): number => cat.stats.flameFlags.length + 1;
+
+/**
+ * Знания игрока с уровнем Пламени `level`: первые level − 1 ступеней — «выполнено» (значение 2, как ставит игра),
+ * остальные выполненные ступени снимаются (запись убирается, как до улучшения у алтаря). Другие записи не трогаются.
+ * Тот же блок, если менять нечего.
+ */
+export function withFlameLevel(k: KnowledgeBlock, cat: Catalog, level: number): KnowledgeBlock {
+  const flags = cat.stats.flameFlags;
+  const n = Math.max(0, Math.min(flags.length, Math.floor(level) - 1));
+  const on = new Set(flags.slice(0, n));
+  const off = new Set(flags.slice(n));
+  let changed = false;
+  const entries: KnowledgeBlock['entries'] = [];
+  for (const e of k.entries) {
+    if (off.has(e.id) && e.value === 2) { changed = true; continue; }
+    if (on.has(e.id)) {
+      on.delete(e.id);
+      if (e.value !== 2) { changed = true; entries.push({ id: e.id, value: 2 }); continue; }
+    }
+    entries.push(e);
+  }
+  for (const id of on) { entries.push({ id, value: 2 }); changed = true; }
+  return changed ? { ...k, entries } : k;
+}
+
 /** Уровень Пламени = 1 + число выполненных (значение 2) флагов Flame_Level_* в player_knowledge. */
 export function flameLevelOf(knowledge: KnowledgeBlock, cat: Catalog): number {
   return 1 + cat.stats.flameFlags.filter((id) => knowledgeValue(knowledge, id) === 2).length;

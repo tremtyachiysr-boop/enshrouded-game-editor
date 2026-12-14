@@ -4,10 +4,11 @@
 import { useMemo, useState, type CSSProperties, type Dispatch } from 'react';
 import type { Catalog } from '../../core/data/catalog';
 import type { RecipeDef, RecipeInput } from '../../core/data/types';
-import { flameLevelOf } from '../../core/rules/character-stats';
+import { flameLevelOf, maxFlameLevel } from '../../core/rules/character-stats';
 import { recipeData, recipeStates, stationOf, forgetRecipes, unlockRecipes, type RecipeState } from '../../core/rules/recipes';
 import { t, type Lang } from '../../i18n';
 import { Button, ConfirmDialog, Panel, Tabs } from '../kit';
+import { LevelMedal } from '../character/LevelMedal';
 import type { Action, EditorState } from '../state/document-store';
 import { ItemHover } from '../item/ItemTooltip';
 import { itemIcon, itemName, rarityColor } from '../character/item-view';
@@ -32,7 +33,8 @@ export function RecipesTab({ state, dispatch, cat, lang, worldPath }: {
   const [ask, setAsk] = useState<RecipeDef[] | null>(null);
   const [askForget, setAskForget] = useState(false);
 
-  const flame = doc ? flameLevelOf(doc.knowledge, cat) : 1;
+  // уровень Пламени — из мира (его показывает и проверяет игра); мира нет или не прочитан — по ступеням персонажа
+  const flame = doc ? (doc.world?.flame ?? flameLevelOf(doc.knowledge, cat)) : 1;
   const world = doc?.world ?? null;
   const states = useMemo(
     () => (doc ? recipeStates(doc.knowledge, world?.knowledge ?? null, { flame, playerLevel: doc.character.level }) : new Map<number, RecipeState>()),
@@ -73,13 +75,26 @@ export function RecipesTab({ state, dispatch, cat, lang, worldPath }: {
       <div className="recipes-body">
         <aside className="recipes-pane recipes-left">
           <Panel>
+            {world && (
+              <div className="recipes-box recipes-world">
+                <span className="recipes-box__label">{t('recipes.info.world', lang)}</span>
+                <span className="recipes-world__name" title={world.name}>{world.name}</span>
+              </div>
+            )}
             <dl className="recipes-summary">
               <div className="recipes-summary__open"><dt>{t('recipes.summary.open', lang)}</dt><dd>{total.open}</dd></div>
               <div className="recipes-summary__closed"><dt>{t('recipes.summary.closed', lang)}</dt><dd>{total.closed}</dd></div>
               <div className="recipes-summary__flame"><dt>{t('recipes.summary.flame', lang)}</dt><dd>{total.flame}</dd></div>
             </dl>
-            <p className="recipes-note recipes-note--flame">{t('recipes.flameNow', lang, { n: flame })}</p>
-            {world && <p className="recipes-note recipes-note--flame">{t('recipes.world', lang, { name: world.name })}</p>}
+            {/* Медальон как у уровня персонажа: − и + меняют уровень Пламени (ступени улучшения у алтаря). */}
+            <section className="recipes-box recipes-flame">
+              <span className="recipes-box__label">{t('stats.flame.title', lang)}</span>
+              <LevelMedal flame
+                label={t('stats.flame.title', lang)} lang={lang} testId="recipes-flame"
+                value={flame} min={1} max={maxFlameLevel(cat)} disabled={readOnly}
+                onChange={(l) => dispatch({ type: 'flameLevel', level: l })}
+              />
+            </section>
             {world?.readOnly && <p className="recipes-note recipes-note--warn" role="alert">{t('recipes.world.readOnly', lang, { msg: world.readOnly })}</p>}
             {!world && <p className="recipes-note recipes-note--warn" role="alert">{t('recipes.world.none', lang, { path: worldPath ?? '—' })}</p>}
             <div className="kit-button-group kit-button-group--center">
@@ -87,7 +102,6 @@ export function RecipesTab({ state, dispatch, cat, lang, worldPath }: {
               <Button variant="danger" disabled={readOnly || !forgetPreview.playerRemoved && !forgetPreview.worldRemoved} onClick={() => setAskForget(true)}>{t('recipes.forgetAll', lang)}</Button>
             </div>
             <p className="recipes-note">{t('recipes.writesBoth', lang)}</p>
-            <p className="recipes-note">{t('recipes.flameNote', lang)}</p>
             <nav className="recipes-stations" aria-label={t('tab.recipes', lang)}>
               <StationButton id={ALL} active={station === ALL} label={t('recipes.all', lang)} item={ALL_ICON} list={recipeData.recipes} st={st}
                 onPick={() => { setStation(ALL); setLimit(PAGE); }} />
@@ -135,7 +149,7 @@ export function RecipesTab({ state, dispatch, cat, lang, worldPath }: {
         items={ask && preview ? [
           t('recipes.confirm.items', lang, { n: ask.length }),
           t('recipes.confirm.flags', lang, { p: preview.playerChanged, w: preview.worldChanged }),
-          t('recipes.flameNote', lang),
+          t('recipes.confirm.flame', lang),
           t('recipes.confirm.note', lang),
         ] : []}
         confirmLabel={t('recipes.confirm.ok', lang)}
@@ -213,7 +227,7 @@ function RecipeRow({ r, state, cat, lang, showStation, canUnlock, onUnlock }: {
   if (r.playerLevel) notes.push(t('recipes.playerLevel', lang, { n: r.playerLevel }));
   if (r.altars) notes.push(t('recipes.altars', lang, { n: r.altars }));
   return (
-    <li className={`recipe-row recipe-row--${state}`}>
+    <li className={`recipe-row kit-line recipe-row--${state}`}>
       <span className="recipe-row__out">
         {r.out.map((o) => <ItemIcon key={o.item} itemId={o.item} count={o.count} cat={cat} lang={lang} big />)}
       </span>
@@ -221,7 +235,7 @@ function RecipeRow({ r, state, cat, lang, showStation, canUnlock, onUnlock }: {
         <span className="recipe-row__name">{name}{main && main.count > 1 && <span className="recipe-row__times"> ×{main.count}</span>}</span>
         <span className="recipe-row__meta">
           {notes.join(' · ')}
-          {r.event && <span className="recipe-badge recipe-badge--event" title={t('recipes.event.hint', lang)}>{t('recipes.event', lang)}</span>}
+          {r.event && <span className="kit-badge kit-badge--accent" title={t('recipes.event.hint', lang)}>{t('recipes.event', lang)}</span>}
         </span>
       </span>
       <span className="recipe-row__inputs">

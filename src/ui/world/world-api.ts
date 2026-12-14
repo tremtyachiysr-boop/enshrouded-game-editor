@@ -45,7 +45,8 @@ export type WorldEdit =
   | { kind: 'chest'; chest: number; prefab: number; before: KnownItem[]; after: KnownItem[] }
   /** Улучшить сундук до `to` (сундук дальше по цепочке; содержимое остаётся). */
   | { kind: 'upgrade'; chest: number; prefab: number; to: number }
-  | { kind: 'rename'; name: string };
+  | { kind: 'rename'; name: string }
+  | { kind: 'flameLevel'; level: number };
 
 /** Мир слота для общей записи «Сохранить»: модель (рецепты мира) — если правилась, и правки сундуков/имени. */
 export type WorldSlotWrite = { path: string; expectSha: string; model: SaveModel | null; edits: WorldEdit[] };

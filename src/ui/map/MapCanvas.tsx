@@ -2,7 +2,8 @@
 // Метки и подписи — в отдельном слое (только сдвиг, позиции × масштаб): не растягиваются и остаются чёткими.
 // Масштаб не меньше «заполнить окно»: за край карты не уводится, пустоты вокруг нет.
 import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
-import { mapData, type PointState } from '../../core/rules/map';
+import { isStateless, mapData, type PointState } from '../../core/rules/map';
+import type { MapGroup } from '../../core/data/map-types';
 import { t, type Lang } from '../../i18n';
 import type { Altar } from '../../core/save/bases';
 import type { LivePlayer } from '../../platform/types';
@@ -19,6 +20,13 @@ const groups = new Map(mapData.groups.map((g) => [g.id, g]));
 const doneIcon = iconUrl('mapmarker_completed');
 /** Позиция метки: пиксели фона × масштаб (--k на слое меток). При зуме меняется только --k — React метки не перерисовывает. */
 const at = (x: number, z: number) => ({ ['--px' as string]: x * W2P, ['--py' as string]: (mapData.size - z) * W2P }) as React.CSSProperties;
+
+/** Значок группы: картинка игры; у групп с tint — тот же значок одним цветом (цвет — в map.css из theme.css). */
+export function MarkIcon({ g }: { g: MapGroup }) {
+  const src = iconUrl(g.icon!);
+  if (g.tint) return <span className={`map-tint map-tint--${g.tint}`} style={{ ['--icon' as string]: `url("${src}")` }} />;
+  return <img src={src} alt="" draggable={false} />;
+}
 
 /** Значок своего алтаря Пламени (метка на карте и группа в фильтре). */
 export function AltarIcon() {
@@ -202,6 +210,7 @@ export function MapCanvas({ lang, states, off, prefs, focusGroup, fresh, fog, ha
   const visible = useCallback((i: number) => {
     const p = mapData.points[i]!;
     if (off.has(p.g)) return false;
+    if (isStateless(p)) return true; // места предметов и боссов: состояния нет — переключатели по состоянию их не прячут
     const s = states[i];
     if (prefs.hideDone && s === 'done') return false;
     if (prefs.onlyFound && s === 'hidden') return false;
@@ -273,13 +282,13 @@ const Pins = memo(function Pins({ lang, states, visible, focusGroup, fresh, onHo
         if (!g.icon) {
           return <div key={i} className={`map-place${cls}`} style={style}>{pointName(p, lang)}</div>;
         }
-        const src = iconUrl(g.icon); // неоткрытые — та же иконка, серая (CSS), полностью видимая
+        // неоткрытые — та же иконка, серая (CSS), полностью видимая
         return (
           <div
             key={i} className={`map-pin map-pin--${st} map-pin--${p.g}${cls}`} style={style}
             onPointerEnter={() => onHover(i)} onPointerLeave={() => onHover(null)}
           >
-            <img src={src} alt="" draggable={false} />
+            <MarkIcon g={g} />
             {st === 'done' && doneIcon && <img className="map-pin__done" src={doneIcon} alt="" draggable={false} />}
           </div>
         );
@@ -311,7 +320,7 @@ function PinTip({ i, view, lang, state, hasSave }: { i: number; view: View; lang
     <div className="map-tip" style={{ left: x, top: y }} role="tooltip">
       <strong>{name || gn}</strong>
       {name && name !== gn && <span className="map-tip__group">{gn}</span>}
-      {hasSave && <span className={`map-tip__state map-tip__state--${state}`}>{t(`map.state.${state}`, lang)}</span>}
+      {hasSave && !g.stateless && <span className={`map-tip__state map-tip__state--${state}`}>{t(`map.state.${state}`, lang)}</span>}
       {p.sp ? <span className="map-tip__sp">{t('map.skillPoint', lang, { n: p.sp })}</span> : null}
     </div>
   );

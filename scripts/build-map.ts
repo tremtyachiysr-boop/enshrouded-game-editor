@@ -12,6 +12,7 @@ import { DUMP, LOCA, MAP as LAYERS, OUT_ASSETS, OUT_DATA } from './lib/paths';
 
 const src = mapFolderSource(DUMP, LOCA, LAYERS);
 const knowledge = JSON.parse(readFileSync(join(OUT_DATA, 'knowledge.json'), 'utf8'));
+knowledge.items = JSON.parse(readFileSync(join(OUT_DATA, 'items.json'), 'utf8'));
 // папку целиком не стираем: в ней лежат плитки tiles/ (их строит scripts/build-map-tiles.ts, долго)
 rmSync(join(OUT_ASSETS, 'map', 'icons'), { recursive: true, force: true });
 mkdirSync(join(OUT_ASSETS, 'map', 'icons'), { recursive: true });

@@ -40,7 +40,12 @@ export function pointSeen(p: MapPoint, s: MapSave): boolean {
   return knowledgeValue(s.player, id) !== 0 || (!player && !!s.world && knowledgeValue(s.world, id) !== 0);
 }
 
+/** Группы без состояния в сейве (места предметов, боссы): точка всегда «как есть», в счёт найденного не входит. */
+const stateless = new Set(mapData.groups.filter((g) => g.stateless).map((g) => g.id));
+export const isStateless = (p: MapPoint) => stateless.has(p.g);
+
 export function pointState(p: MapPoint, s: MapSave): PointState {
+  if (stateless.has(p.g)) return 'found';
   if (pointDone(p, s)) return 'done';
   if (p.vis) return pointSeen(p, s) ? 'found' : 'hidden';
   if (!s.fog) return 'found';

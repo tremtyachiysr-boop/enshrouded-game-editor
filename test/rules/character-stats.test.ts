@@ -3,7 +3,7 @@ import { resolve } from 'node:path';
 import { beforeAll, describe, expect, it } from 'vitest';
 import { loadCatalog } from '../../src/core/data/catalog';
 import { type CharacterDocument } from '../../src/core/save/document';
-import { computeStats, flameLevelOf, freezeSeconds, xpNeed, type StatsOptions } from '../../src/core/rules/character-stats';
+import { computeStats, flameLevelOf, freezeSeconds, maxFlameLevel, withFlameLevel, xpNeed, type StatsOptions } from '../../src/core/rules/character-stats';
 import { openCharacter } from '../open-save';
 
 const cat = loadCatalog();
@@ -80,6 +80,27 @@ describe('частные случаи', () => {
     expect(flameLevelOf(none, cat)).toBe(1);
     const three = { ...none, entries: [...none.entries, ...cat.stats.flameFlags.slice(0, 3).map((id) => ({ id, value: 2 })), { id: cat.stats.flameFlags[3]!, value: 1 }] };
     expect(flameLevelOf(three, cat)).toBe(4);
+  });
+
+  it('смена уровня Пламени: ступени по порядку, чужие записи не трогаются, тот же блок без изменений', () => {
+    const k = doc.knowledge;
+    expect(maxFlameLevel(cat)).toBe(11);
+    expect(withFlameLevel(k, cat, 6)).toBe(k);
+    for (const lvl of [1, 3, 11]) {
+      const n = withFlameLevel(k, cat, lvl);
+      expect(flameLevelOf(n, cat)).toBe(lvl);
+      expect(cat.stats.flameFlags.map((id) => n.entries.find((e) => e.id === id)?.value ?? 0))
+        .toEqual(cat.stats.flameFlags.map((_, i) => (i < lvl - 1 ? 2 : 0)));
+      const others = (b: typeof k) => b.entries.filter((e) => !cat.stats.flameFlags.includes(e.id));
+      expect(others(n)).toEqual(others(k));
+    }
+    // за пределами — к границам
+    expect(flameLevelOf(withFlameLevel(k, cat, 0), cat)).toBe(1);
+    expect(flameLevelOf(withFlameLevel(k, cat, 99), cat)).toBe(11);
+    // ступень со значением не 2 (не выполнена) при понижении остаётся как есть, при повышении — выполнена
+    const odd = { ...k, entries: [...k.entries.filter((e) => e.id !== cat.stats.flameFlags[7]), { id: cat.stats.flameFlags[7]!, value: 1 }] };
+    expect(withFlameLevel(odd, cat, 3).entries.find((e) => e.id === cat.stats.flameFlags[7])?.value).toBe(1);
+    expect(withFlameLevel(odd, cat, 11).entries.find((e) => e.id === cat.stats.flameFlags[7])?.value).toBe(2);
   });
 
   it('узел Attribute с rank > 0: +1 к атрибуту, здоровье +50', () => {

@@ -253,7 +253,7 @@ export function WorldTab({ worldPath, worlds = [], onPickWorld, cat, lang, busy,
                 </p>
                 <ul className="world-list">
                   {hits.map((h) => (
-                    <li key={itemKey(h.chest.at, h.item.slot)} className="world-row world-row--hit">
+                    <li key={itemKey(h.chest.at, h.item.slot)} className="world-row kit-line world-row--hit">
                       <ItemCell item={h.item} cat={cat} lang={lang} name={nameOf(h.item.id)} />
                       <button type="button" className="world-link" onClick={() => { setSelected(h.index); setQuery(''); }}>
                         {chestLabel(h.index)} · {fill(tx.cell, { n: h.item.slot + 1 })}

@@ -75,6 +75,9 @@ export const mapRu = {
   'map.group.soul': 'Души (статуи)',
   'map.group.hint': 'Зацепки',
   'map.group.place': 'Названия мест',
+  'map.group.legendary': 'Легендарные предметы',
+  'map.group.epic': 'Эпические предметы',
+  'map.group.boss': 'Боссы',
 };
 
 export const mapEn: Record<keyof typeof mapRu, string> = {
@@ -153,4 +156,7 @@ export const mapEn: Record<keyof typeof mapRu, string> = {
   'map.group.soul': 'Souls (statues)',
   'map.group.hint': 'Clues',
   'map.group.place': 'Place Names',
+  'map.group.legendary': 'Legendary Items',
+  'map.group.epic': 'Epic Items',
+  'map.group.boss': 'Bosses',
 };

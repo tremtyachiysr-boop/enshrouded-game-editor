@@ -70,7 +70,7 @@ export function StatsTab({ state, cat, lang }: { state: EditorState; cat: Catalo
 
 function Row({ name, value, sub }: { name: string; value: string; sub?: boolean }) {
   return (
-    <div className={`stats-row${sub ? ' stats-row--sub' : ''}`}>
+    <div className={`kit-row kit-line${sub ? ' kit-row--sub' : ''}`}>
       <dt>{name}</dt>
       <dd>{value}</dd>
     </div>
@@ -81,7 +81,7 @@ function Group({ title, children }: { title: string; children: ReactNode }) {
   return (
     <section className="stats-group">
       <SectionTitle>{title}</SectionTitle>
-      <dl className="stats-rows">{children}</dl>
+      <dl className="kit-rows">{children}</dl>
     </section>
   );
 }
@@ -110,8 +110,8 @@ function Summary({ s, cat, lang }: { s: StatsResult['summary']; cat: Catalog; la
             </p>
           </div>
         </div>
-        <dl className="stats-rows">
-          <div className="stats-row stats-row--flame">
+        <dl className="kit-rows">
+          <div className="kit-row kit-line kit-row--flame">
             <dt>{t('stats.flame.title', lang)}</dt>
             <dd data-testid="stats-flame">{s.flameLevel}</dd>
           </div>
@@ -251,13 +251,13 @@ function Defense({ s, cat, lang, shieldName }: { s: StatsResult; cat: Catalog; l
         <section className="stats-group">
           <SectionTitle>{L('groupProtection')}</SectionTitle>
           <div className="stats-cards">
-            <div className="stats-card">
-              <span className="stats-card__value">{n(block)}</span>
-              <span className="stats-card__label">{L('blockAttribute')}</span>
+            <div className="kit-card">
+              <span className="kit-card__value">{n(block)}</span>
+              <span className="kit-card__label">{L('blockAttribute')}</span>
             </div>
-            <div className="stats-card">
-              <span className="stats-card__value">{n(parry)}</span>
-              <span className="stats-card__label">{parryName}</span>
+            <div className="kit-card">
+              <span className="kit-card__value">{n(parry)}</span>
+              <span className="kit-card__label">{parryName}</span>
             </div>
           </div>
         </section>

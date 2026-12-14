@@ -2,7 +2,7 @@
 // «Живая»: пока режим открыт, раз в несколько секунд проверяем дату сейва; игра пересохранилась —
 // перечитываем знания и туман войны, новые открытия на миг подсвечиваются.
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
-import { mapData, mapStates, fogShare, type MapSave, type PointState } from '../../core/rules/map';
+import { isStateless, mapData, mapStates, fogShare, type MapSave, type PointState } from '../../core/rules/map';
 import { characterProgress, PROGRESS_PAYLOADS, worldProgress, WORLD_KNOWLEDGE_PAYLOADS } from '../../core/save/map-save';
 import { worldPathFor } from '../../core/save/world';
 import { t, type Lang, type MessageKey } from '../../i18n';
@@ -13,8 +13,7 @@ import { landingNear, type Landing } from './fast-travel';
 import { useLive } from './use-live';
 import type { EditorState } from '../state/document-store';
 import { Button, ContextMenu, Panel, Toggle } from '../kit';
-import { AltarIcon, MapCanvas } from './MapCanvas';
-import { iconUrl } from './map-assets';
+import { AltarIcon, MapCanvas, MarkIcon } from './MapCanvas';
 import { groupName } from './map-names';
 import './map.css';
 
@@ -161,12 +160,16 @@ export function MapPage({ platform, state, lang, active, top }: {
 
   const totals = useMemo(() => {
     let done = 0, completable = 0, found = 0;
+    let all = 0;
     mapData.points.forEach((p, i) => {
+      if (isStateless(p)) return; // места предметов и боссов в «Найдено» не входят: их состояния программа не знает
+      all++;
       if (states[i] !== 'hidden') found++;
       if (p.done) { completable++; if (states[i] === 'done') done++; }
     });
-    return { done, completable, found, all: mapData.points.length };
+    return { done, completable, found, all };
   }, [states]);
+  // «Открыто карты» скрыто по просьбе пользователя 14.12 (пока); число оставлено, чтобы вернуть одной строкой.
   const fogPct = live?.save.fog ? Math.round(fogShare(live.save.fog) * 1000) / 10 : null;
 
   return (
@@ -202,7 +205,6 @@ export function MapPage({ platform, state, lang, active, top }: {
               {!live.save.fog && <p className="map-note">{t('map.noFog', lang)}</p>}
               <dl className="map-summary">
                 <div><dt>{t('map.foundTotal', lang)}</dt><dd>{totals.found}<small>/{totals.all}</small></dd></div>
-                <div><dt>{t('map.opened', lang)}</dt><dd>{fogPct === null ? '—' : `${fogPct}%`}</dd></div>
                 <div><dt>{t('map.doneTotal', lang)}</dt><dd>{totals.done}<small>/{totals.completable}</small></dd></div>
               </dl>
             </>
@@ -224,18 +226,19 @@ export function MapPage({ platform, state, lang, active, top }: {
             {mapData.groups.map((g) => {
               const s = stats.get(g.id)!;
               const on = !offSet.has(g.id);
-              const count = !live ? `${s.total}` : `${s.found}/${s.total}`;
-              const full = live && s.found === s.total;
+              // у мест предметов и боссов — только число мест
+              const count = !live || g.stateless ? `${s.total}` : `${s.found}/${s.total}`;
+              const full = live && !g.stateless && s.found === s.total;
               return (
                 <li key={g.id}>
                   <button
                     type="button" role="checkbox" className={`map-group${on ? ' is-on' : ''}`} aria-checked={on}
                     onClick={() => toggleGroup(g.id)} onMouseEnter={() => setFocusGroup(on ? g.id : null)}
-                    title={live ? t('map.count.found', lang) : undefined}
+                    title={live && !g.stateless ? t('map.count.found', lang) : undefined}
                   >
                     <span className="map-group__check" aria-hidden="true" />
                     <span className="map-group__icon">
-                      {g.icon ? <img src={iconUrl(g.icon)} alt="" draggable={false} /> : <span className="map-group__text">Aa</span>}
+                      {g.icon ? <MarkIcon g={g} /> : <span className="map-group__text">Aa</span>}
                     </span>
                     <span className="map-group__name">{groupName(g, lang)}</span>
                     <span className={`map-group__count${full ? ' is-full' : ''}`}>{count}</span>

@@ -23,8 +23,13 @@
 .recipes-summary__open dd { color: var(--color-ok); }
 .recipes-summary__closed dd { color: var(--color-text-dim); }
 .recipes-summary__flame dd { color: #f0a097; }
+/* Рамки «Мир» и «Уровень Пламени» — как карточки «Открыто / Закрыто / Ждут Пламени» */
+.recipes-box { border: 1px solid var(--line-gold); border-radius: 6px; background: rgba(10, 8, 20, .45); }
+.recipes-box__label { font-size: 12px; letter-spacing: .06em; font-variant-caps: all-small-caps; color: var(--color-text-dim); }
+.recipes-world { display: flex; align-items: baseline; justify-content: center; gap: 10px; min-width: 0; padding: 6px 10px; }
+.recipes-world__name { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font: 600 15px/1.3 var(--font-text); color: var(--color-gold-bright); }
+.recipes-flame { display: flex; flex-direction: column; align-items: center; gap: 4px; padding: 8px 6px 10px; }
 .recipes-note { margin: 0; font-size: 13px; line-height: 1.4; color: var(--color-text-dim); }
-.recipes-note--flame { font-size: 15px; color: var(--color-gold-bright); }
 .recipes-note--warn { color: var(--color-danger); }
 
 .recipes-stations { display: flex; flex-direction: column; gap: 2px; margin-top: 4px; padding-top: 10px; border-top: 1px solid var(--line-gold); }
@@ -51,10 +56,9 @@
 .recipes-empty { margin: 24px 0; text-align: center; color: var(--color-text-dim); }
 
 .recipe-row {
-  display: grid; grid-template-columns: auto minmax(160px, 1fr) minmax(0, 1.4fr) minmax(150px, max-content); /* плашка «Нужен уровень Пламени» — по длине текста */ align-items: center; gap: 14px;
-  padding: 8px 6px; border-bottom: 1px solid rgba(201, 164, 92, .12);
+  display: grid; grid-template-columns: auto minmax(160px, 1fr) minmax(0, 1.4fr) 250px; /* одна ширина колонки во всех строках: кнопка и все плашки одного размера (14.12); 250 — влезает «Нужен уровень Пламени 10» */ align-items: center; gap: 14px;
+  padding: 8px 6px;
 }
-.recipe-row:last-child { border-bottom: 0; }
 .recipe-row--closed .recipe-row__out, .recipe-row--closed .recipe-row__name { opacity: .55; }
 .recipe-row__out { display: flex; gap: 6px; }
 .recipe-row__main { min-width: 0; display: flex; flex-direction: column; gap: 3px; }
@@ -63,11 +67,12 @@
 .recipe-row__meta { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; font-size: 12px; color: var(--color-text-dim); }
 .recipe-row__inputs { display: flex; flex-wrap: wrap; gap: 6px; }
 .recipe-row__state { display: flex; justify-content: center; text-align: center; }
-/* Кнопка «Открыть» и плашки «Открыт»/«Закрыт» — одной общей ширины, «Нужен уровень Пламени» — по тексту;
-   все одной высоты, на 30% выше прежнего (решение 14.12) */
-.recipe-row__state > .kit-button { min-width: 150px; text-align: center; }
-.recipe-row__state > .kit-button:not(.kit-button--static) { height: 50px; }
-.recipe-row__state > .kit-button--static { min-width: 124px; height: 39px; line-height: 39px; margin-block: 5px; } /* у картинки кнопки по краям прозрачные поля: видимая ширина кнопки 150px ≈ 124px плашки */
+/* Кнопка «Открыть» и все плашки («Открыт», «Закрыт», «Нужен уровень Пламени») — одной ширины, высоты и формы (14.12) */
+.recipe-row__state > .kit-button { width: 100%; min-width: 0; padding: 0 18px; text-align: center; }
+.recipe-row__state > .kit-button { height: 50px; }
+/* Плашка — тот же рисунок кнопки, только контур (img/state-outline-*.webp — свои картинки, вшиты в exe; форма снята с маски
+   fancy_button_standalone_destructive.webp): та же нарезка и тот же размер — форма и размер как у «Открыть» (14.12). */
+.recipe-row__state > .kit-button--static { line-height: 50px; }
 
 .recipe-icon {
   position: relative; flex: none; width: 42px; height: 42px; display: grid; place-items: center; border-radius: 5px;
@@ -85,13 +90,11 @@
 .recipe-icon__any { position: absolute; left: 3px; top: 1px; font: 700 13px/1 var(--font-text); color: var(--color-gold-bright); text-shadow: 0 0 3px #000; }
 .recipes-any { margin: 8px 0 0; font-size: 13px; color: var(--color-gold-bright); }
 
-.recipe-badge { display: inline-block; padding: 2px 8px; border-radius: 10px; font-size: 12px; line-height: 1.4; border: 1px solid var(--line-gold); color: var(--color-text-dim); }
-.recipe-badge--event { color: #e39ad0; border-color: rgba(227, 154, 208, .5); }
 
 
-/* Плашки состояния — не кнопки: без заливки, только обводка по контуру ромба (заливка только у кнопки «Открыть» в строке; решение пользователя 03.12). */
+/* Плашки состояния — не кнопки: без заливки, только контур по форме кнопки (заливка только у «Открыть»; решение 03.12). */
 .recipe-row__state .kit-button--static .kit-button__ornament, .recipe-row__state .kit-button--static .kit-button__glow { display: none; }
-.recipe-row__state .kit-button--static::before { filter: none; border-width: 0 14px; border-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='40' height='38' viewBox='0 0 40 38'%3E%3Cpolygon points='13.5,0.75 26.5,0.75 39.25,19 26.5,37.25 13.5,37.25 0.75,19' fill='none' stroke='rgb(201,164,92)' stroke-width='1.5'/%3E%3C/svg%3E") 0 14 fill / 0 14px stretch; }
-.recipe-row__state .kit-button--static.kit-button--danger::before { border-image-source: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='40' height='38' viewBox='0 0 40 38'%3E%3Cpolygon points='13.5,0.75 26.5,0.75 39.25,19 26.5,37.25 13.5,37.25 0.75,19' fill='none' stroke='rgb(212,87,74)' stroke-width='1.5'/%3E%3C/svg%3E"); }
-.recipe-row__state .kit-button--static.kit-button--info::before { border-image-source: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='40' height='38' viewBox='0 0 40 38'%3E%3Cpolygon points='13.5,0.75 26.5,0.75 39.25,19 26.5,37.25 13.5,37.25 0.75,19' fill='none' stroke='rgb(120,160,230)' stroke-width='1.5'/%3E%3C/svg%3E"); }
+.recipe-row__state .kit-button--static::before { filter: none; border-image: url('./img/state-outline-secondary.webp') 0 40 fill / 0 14px stretch; }
+.recipe-row__state .kit-button--static.kit-button--danger::before { border-image-source: url('./img/state-outline-danger.webp'); }
+.recipe-row__state .kit-button--static.kit-button--info::before { border-image-source: url('./img/state-outline-info.webp'); }
 .recipe-row__state .kit-button--static.kit-button--danger { color: #f0a097; }

@@ -15,6 +15,10 @@ export type WorldDocument = {
   /** Знания мира, как они лежали в файле (для проверки «изменено»). */
   base: KnowledgeBlock;
   name: string;
+  /** Уровень Пламени мира (его показывает и проверяет игра у алтаря); null — не прочитан, менять нельзя. */
+  flame: number | null;
+  /** Уровень Пламени мира, как он лежит в файле. */
+  flameBase: number | null;
   /** Причина «только чтение» (ядро не разобрало блок знаний мира); null — можно сохранять. */
   readOnly: string | null;
 };
@@ -23,6 +27,17 @@ export type WorldDocument = {
 export const WORLD_PAYLOADS = ['world_metadata', 'world_knowledge'];
 /** world_metadata: имя мира — «u32 длина + UTF-8» со смещения 57. */
 const NAME_AT = 57;
+/** world_metadata: уровень Пламени мира — u32 прямо перед длиной имени (сверено по сейвам: растёт 1 → 6 с игрой). */
+const FLAME_AT = NAME_AT - 4;
+/** Уровни Пламени в игре: 1..11. */
+export const WORLD_FLAME_MAX = 11;
+
+/** Уровень Пламени мира из тела world_metadata; null — не читается. */
+export function readWorldFlame(meta: Uint8Array | undefined): number | null {
+  if (!meta || meta.length < FLAME_AT + 4) return null;
+  const v = new DataView(meta.buffer, meta.byteOffset, meta.byteLength).getUint32(FLAME_AT, true);
+  return v >= 1 && v <= WORLD_FLAME_MAX ? v : null;
+}
 
 /** Путь файла мира того же слота: characterN.ksd -> worldN.ksd в той же папке; null — путь не похож на сейв персонажа. */
 export function worldPathFor(characterPath: string): string | null {
@@ -69,6 +84,7 @@ export function worldDocument(path: string, opened: OpenedSave): WorldDocument {
   let name = '?';
   const meta = opened.payloads.world_metadata;
   try { if (meta) name = readLenString(meta, NAME_AT).value; } catch { /* имя — только для показа */ }
+  const flame = readWorldFlame(meta);
   const reason = opened.problems.find(([n]) => n === 'world_knowledge')?.[1];
   return {
     path,
@@ -77,6 +93,8 @@ export function worldDocument(path: string, opened: OpenedSave): WorldDocument {
     knowledge: k.knowledge,
     base: k.knowledge,
     name,
+    flame,
+    flameBase: flame,
     readOnly: k.editable ? null : `world_knowledge: ${reason ?? 'not parsed'}`,
   };
 }

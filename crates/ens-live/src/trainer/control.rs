@@ -223,6 +223,33 @@ pub struct Run {
     tod_wait: u32,
     /// Отказы проверки перед записью подряд по функциям (`HOLD_GRACE_TICKS`, `MOVED_LIMIT`).
     strikes: BTreeMap<String, u32>,
+    /// «Здоровье» = бессмертие: из `IMMORTAL` функции, которые не удержались при включённом здоровье
+    /// (выключены с уведомлением). Не повторяем их, пока здоровье не выключат.
+    implied_off: BTreeSet<String>,
+}
+
+/// id функции «Здоровье» (`hold.health`).
+pub const HEALTH: &str = "health";
+/// «Здоровье» = бессмертие (решение 14.12): вместе со здоровьем держим «Не получать урон» и защиту от
+/// падения. Свои кнопки у них остаются и работают сами по себе.
+pub const IMMORTAL: &[&str] = &["noDamage", FALL];
+
+/// Что держим на этом тике: включённые пользователем функции и то, что включает «Здоровье».
+fn effective_holds(holds: &BTreeSet<String>, implied_off: &BTreeSet<String>) -> BTreeSet<String> {
+    let mut eff = holds.clone();
+    if holds.contains(HEALTH) {
+        eff.extend(IMMORTAL.iter().filter(|id| !implied_off.contains(**id)).map(|id| id.to_string()));
+    }
+    eff
+}
+
+/// Функция не удержалась: снять её. Входит в бессмертие при включённом «Здоровье» — не повторять, пока оно включено.
+fn drop_hold(holds: &mut BTreeSet<String>, implied_off: &mut BTreeSet<String>, eff: &mut BTreeSet<String>, id: &str) {
+    if IMMORTAL.contains(&id) && holds.contains(HEALTH) {
+        implied_off.insert(id.to_string());
+    }
+    holds.remove(id);
+    eff.remove(id);
 }
 
 /// Можно ли держать функцию на этом тике: `Some((доступна, проверена))`; `None` — на подстроенном
@@ -468,6 +495,8 @@ impl Run {
         self.checked.clear();
         self.check_wait = 0;
         self.strikes.clear();
+        // после паузы (перезаход, загрузка) части бессмертия пробуем снова
+        self.implied_off.clear();
         for st in self.slots.values_mut() {
             st.root = None;
             st.last = None;
@@ -614,8 +643,12 @@ impl Run {
                     }
                 }
             }
+            if !c.holds.contains(HEALTH) {
+                self.implied_off.clear();
+            }
+            let mut eff = effective_holds(&c.holds, &self.implied_off);
             if self.writer.is_some() {
-                let keep = c.holds.clone();
+                let keep = eff.clone();
                 self.restore_removed(&keep, mem, profile, client, worlds, true);
             }
             if !d.allowed {
@@ -801,11 +834,11 @@ impl Run {
                         st.last = None;
                     }
                 }
-                for id in c.holds.clone() {
+                for id in eff.clone() {
                     if let Some(h) = profile.ecs.slot_holds.iter().find(|h| h.id == id && !h.target.once()) {
                         let Some((ok, verified)) = hold_ok(&mut self.check_pending, &self.unavail, &self.checked, profile, &id) else { continue };
                         if !ok {
-                            c.holds.remove(&id);
+                            drop_hold(&mut c.holds, &mut self.implied_off, &mut eff, &id);
                             self.notice = Some(off_notice(profile, &id, &self.unavail));
                             continue;
                         }
@@ -825,7 +858,7 @@ impl Run {
                             }
                             Err(e) if soft(&e) => {
                                 if type_missing(mem, profile, client, worlds, &e, &[h.ty.hash]) {
-                                    c.holds.remove(&id);
+                                    drop_hold(&mut c.holds, &mut self.implied_off, &mut eff, &id);
                                     self.roots.remove(&id);
                                     self.unavail.insert(id.clone());
                                     self.notice = Some(off_notice(profile, &id, &self.unavail));
@@ -833,7 +866,7 @@ impl Run {
                             }
                             Err(e) if grace(&mut self.strikes, &mut self.roots, &mut self.slots, &id, &e) => {}
                             Err(e) => {
-                                c.holds.remove(&id);
+                                drop_hold(&mut c.holds, &mut self.implied_off, &mut eff, &id);
                                 self.roots.remove(&id);
                                 // Вернуть «как было» — restore сам заново проверит игрока и заголовок
                                 // (при сомнении ничего не пишет). Не вышло — состояние остаётся «к возврату»:
@@ -851,7 +884,7 @@ impl Run {
                     if id == DURABILITY {
                         let Some((ok, verified)) = hold_ok(&mut self.check_pending, &self.unavail, &self.checked, profile, &id) else { continue };
                         let Some(inv) = profile.ecs.inventory.as_ref().filter(|_| ok) else {
-                            c.holds.remove(&id);
+                            drop_hold(&mut c.holds, &mut self.implied_off, &mut eff, &id);
                             self.notice = Some(off_notice(profile, &id, &self.unavail));
                             continue;
                         };
@@ -865,7 +898,7 @@ impl Run {
                             }
                             Err(e) if soft(&e) => {
                                 if type_missing(mem, profile, client, worlds, &e, &[inv.setup.hash, inv.inventory.hash, inv.durability.hash]) {
-                                    c.holds.remove(&id);
+                                    drop_hold(&mut c.holds, &mut self.implied_off, &mut eff, &id);
                                     self.roots.remove(&id);
                                     self.unavail.insert(id.clone());
                                     self.notice = Some(off_notice(profile, &id, &self.unavail));
@@ -873,7 +906,7 @@ impl Run {
                             }
                             Err(e) if grace(&mut self.strikes, &mut self.roots, &mut self.slots, &id, &e) => {}
                             Err(e) => {
-                                c.holds.remove(&id);
+                                drop_hold(&mut c.holds, &mut self.implied_off, &mut eff, &id);
                                 self.roots.remove(&id);
                                 self.notice = Some(format!("{id}: выключено — {e:?}"));
                             }
@@ -884,7 +917,7 @@ impl Run {
                         // «Без урона от падения»: свой FallDamage, отдельная цепочка (fall.rs).
                         let (ok, verified) = if self.unavail.contains(&id) { (false, false) } else { feature_ok_in(profile, &id, &self.checked) };
                         let Some(ty) = profile.ecs.fall_damage.as_ref().filter(|_| ok) else {
-                            c.holds.remove(&id);
+                            drop_hold(&mut c.holds, &mut self.implied_off, &mut eff, &id);
                             self.notice = Some(off_notice(profile, &id, &self.unavail));
                             continue;
                         };
@@ -898,7 +931,7 @@ impl Run {
                             }
                             // При быстром падении клиент и сервер могут разойтись больше допуска — пропуск тика.
                             Err(e) if type_missing(mem, profile, client, worlds, &e, &[ty.hash]) => {
-                                c.holds.remove(&id);
+                                drop_hold(&mut c.holds, &mut self.implied_off, &mut eff, &id);
                                 self.roots.remove(&id);
                                 self.unavail.insert(id.clone());
                                 self.notice = Some(off_notice(profile, &id, &self.unavail));
@@ -906,7 +939,7 @@ impl Run {
                             Err(e) if soft(&e) => {}
                             Err(e) if grace(&mut self.strikes, &mut self.roots, &mut self.slots, &id, &e) => {}
                             Err(e) => {
-                                c.holds.remove(&id);
+                                drop_hold(&mut c.holds, &mut self.implied_off, &mut eff, &id);
                                 self.roots.remove(&id);
                                 self.notice = Some(format!("{id}: выключено — {e:?}"));
                             }
@@ -914,12 +947,12 @@ impl Run {
                         continue;
                     }
                     let Some(attr) = profile.ecs.attributes.iter().find(|a| a.id == id) else {
-                        c.holds.remove(&id);
+                        drop_hold(&mut c.holds, &mut self.implied_off, &mut eff, &id);
                         continue;
                     };
                     let (ok, verified) = if self.unavail.contains(&id) { (false, false) } else { feature_ok_in(profile, &id, &self.checked) };
                     if !ok {
-                        c.holds.remove(&id);
+                        drop_hold(&mut c.holds, &mut self.implied_off, &mut eff, &id);
                         self.notice = Some(off_notice(profile, &id, &self.unavail));
                         continue;
                     }
@@ -942,7 +975,7 @@ impl Run {
                         }
                         Err(e) if soft(&e) => {
                             if type_missing(mem, profile, client, worlds, &e, &[attr.ty.hash]) {
-                                c.holds.remove(&id);
+                                drop_hold(&mut c.holds, &mut self.implied_off, &mut eff, &id);
                                 self.roots.remove(&id);
                                 self.unavail.insert(id.clone());
                                 self.notice = Some(off_notice(profile, &id, &self.unavail));
@@ -950,7 +983,7 @@ impl Run {
                         }
                         Err(e) if grace(&mut self.strikes, &mut self.roots, &mut self.slots, &id, &e) => {}
                         Err(e) => {
-                            c.holds.remove(&id);
+                            drop_hold(&mut c.holds, &mut self.implied_off, &mut eff, &id);
                             self.roots.remove(&id);
                             self.notice = Some(format!("{id}: выключено — {e:?}"));
                         }
@@ -970,17 +1003,18 @@ impl Run {
                     self.tod_check = Some((target, ticks - 1));
                 }
             }
-            self.roots.retain(|k, _| c.holds.contains(k));
+            self.roots.retain(|k, _| eff.contains(k));
             // Выключенное, но ещё не возвращённое (запись была на паузе), остаётся «к возврату».
-            self.slots.retain(|k, st| c.holds.contains(k) || st.pending());
-            self.self_check.retain(|k, _| c.holds.contains(k));
-            self.strikes.retain(|k, _| c.holds.contains(k.split('/').next().unwrap_or(k)));
+            self.slots.retain(|k, st| eff.contains(k) || st.pending());
+            self.self_check.retain(|k, _| eff.contains(k));
+            self.strikes.retain(|k, _| eff.contains(k.split('/').next().unwrap_or(k)));
             if c.holds.is_empty() && !self.has_pending() && self.landing == 0 {
                 self.writer = None; // нечего держать и возвращать — дескриптор записи не держим открытым
             }
         }
         if !c.arm {
             self.slots.retain(|_, st| st.pending());
+            self.implied_off.clear();
             c.once.clear();
             c.teleport = None;
             self.landing = 0;
@@ -1227,6 +1261,45 @@ mod tests {
         set_fall(&w, fd, 1, own_y + 40.0);
         tick(&mut r, &ctl, &w, OwnPlayer::Found, Some(false), &writes, &mut opens);
         assert_eq!(fall_start(&w, fd), own_y + 40.0);
+    }
+
+    #[test]
+    fn health_holds_fall_guard_too() {
+        // «Здоровье» = бессмертие (14.12): без своей кнопки «Без урона от падения» падение тоже гасится.
+        let (w, _, [fd, _, _]) = tp_world();
+        let ctl = armed();
+        let (mut r, writes, mut opens) = (Run::default(), Rc::new(RefCell::new(0)), 0);
+        lock(&ctl).holds.insert(HEALTH.into());
+        let own_y = 843.5_f32;
+        set_fall(&w, fd, 1, own_y + 40.0);
+        let s = tick(&mut r, &ctl, &w, OwnPlayer::Found, Some(false), &writes, &mut opens).unwrap();
+        assert_eq!(fall_start(&w, fd), own_y, "высота начала падения опущена до текущей");
+        assert_eq!(s.holds, [HEALTH], "кнопки «Не получать урон» и «Без урона от падения» не включаются: {s:?}");
+        assert!(r.holding());
+        // Здоровье выключили — падение больше не трогаем.
+        lock(&ctl).holds.clear();
+        tick(&mut r, &ctl, &w, OwnPlayer::Found, Some(false), &writes, &mut opens);
+        set_fall(&w, fd, 1, own_y + 40.0);
+        tick(&mut r, &ctl, &w, OwnPlayer::Found, Some(false), &writes, &mut opens);
+        assert_eq!(fall_start(&w, fd), own_y + 40.0);
+        // Своя кнопка «Без урона от падения» работает и без здоровья.
+        lock(&ctl).holds.insert(FALL.into());
+        tick(&mut r, &ctl, &w, OwnPlayer::Found, Some(false), &writes, &mut opens);
+        assert_eq!(fall_start(&w, fd), own_y);
+    }
+
+    #[test]
+    fn immortal_part_that_fails_is_not_retried_while_health_on() {
+        let (mut holds, mut off) = (BTreeSet::from([HEALTH.to_string()]), BTreeSet::new());
+        let mut eff = effective_holds(&holds, &off);
+        assert_eq!(eff, BTreeSet::from([HEALTH.to_string(), "noDamage".to_string(), FALL.to_string()]));
+        drop_hold(&mut holds, &mut off, &mut eff, "noDamage");
+        assert!(holds.contains(HEALTH) && !eff.contains("noDamage"));
+        assert!(!effective_holds(&holds, &off).contains("noDamage"), "не повторяем, пока здоровье включено");
+        // Своя кнопка снята при отказе — и бессмертие её не возвращает.
+        holds.insert(FALL.into());
+        drop_hold(&mut holds, &mut off, &mut eff, FALL);
+        assert_eq!(effective_holds(&holds, &off), BTreeSet::from([HEALTH.to_string()]));
     }
 
     #[test]

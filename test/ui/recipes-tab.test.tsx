@@ -47,7 +47,7 @@ async function openTab(platform: Platform) {
 describe('вкладка «Рецепты»', () => {
   it('список: имя мира, станции, иконки ингредиентов с подсказкой', async () => {
     await openTab(makePlatform().platform);
-    expect(screen.getByText(/^Мир: /)).toBeTruthy();
+    expect(document.querySelector('.recipes-world__name')?.textContent).toBeTruthy();
     expect(screen.getByRole('button', { name: /Кузнец/ })).toBeTruthy();
     fireEvent.click(screen.getByRole('button', { name: /Кузнец/ }));
     const list = document.querySelector('.recipes-list')!;
@@ -95,6 +95,25 @@ describe('вкладка «Рецепты»', () => {
     expect(recipeData.recipes.filter((r) => st.get(r.id) === 'closed')).toHaveLength(0);
     await waitFor(() => expect(screen.getByText(/Сохранено \(персонаж и мир\)/)).toBeTruthy(), W);
     await waitFor(() => expect(saveBtn().disabled).toBe(true), W);
+  });
+
+  it('уровень Пламени: «+» и «−» у медальона, подпись «что изменится», «Сохранить» пишет ступени в персонажа', async () => {
+    const { platform, writeSave, writeSavePair } = makePlatform();
+    await openTab(platform);
+    const was = flameLevelOf((await openCharacter(bytes, cat)).knowledge, cat);
+    const input = screen.getByTestId('recipes-flame') as HTMLInputElement;
+    expect(input.value).toBe(String(was));
+    const up = was < 11;
+    fireEvent.click(within(document.querySelector('.recipes-flame') as HTMLElement).getByRole('button', { name: up ? 'Увеличить' : 'Уменьшить' }));
+    const now = up ? was + 1 : was - 1;
+    await waitFor(() => expect(input.value).toBe(String(now)), W);
+    expect(saveBtn().disabled).toBe(false);
+    fireEvent.click(saveBtn());
+    fireEvent.click(within(await screen.findByRole('dialog', {}, W)).getByRole('button', { name: 'Сохранить' }));
+    await waitFor(() => expect(writeSave.mock.calls.length + writeSavePair.mock.calls.length).toBe(1), W);
+    const model = writeSave.mock.calls.length ? writeSave.mock.calls[0][2] : writeSavePair.mock.calls[0][0].model;
+    const ch = await openCharacter(buildBytes(bytes, model), cat);
+    expect(flameLevelOf(ch.knowledge, cat)).toBe(now);
   });
 
   it('правка только персонажа — мир не пишется', async () => {

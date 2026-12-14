@@ -12,7 +12,7 @@ import { RecipesTab } from './recipes/RecipesTab';
 import { WorldTab, chestSaveLines, type ChestReport } from './world/WorldTab';
 import { tauriWorldApi } from './world/world-api';
 import { worldText } from './world/world-text';
-import { worldDirty } from './shell/save-diff';
+import { worldFlameDirty, worldKnowledgeDirty } from './shell/save-diff';
 import { ConfirmDialog, Tabs } from './kit';
 import { AboutDialog } from './shell/AboutDialog';
 import { BackupsDialog } from './shell/BackupsDialog';
@@ -282,16 +282,18 @@ function Shell({ platform, cat, lang, onLang, state, dispatch }: {
     setBusy(true);
     try {
       // обе модели собираем до записи: если мир не собирается, не пишем ни один файл
-      const knowledge = doc.world && now.baseline && worldDirty(now.baseline, snapshotOf(doc)) ? doc.world : null;
+      const knowledge = doc.world && now.baseline && worldKnowledgeDirty(now.baseline, snapshotOf(doc)) ? doc.world : null;
+      const flameEdit = doc.world && now.baseline && doc.world.flame !== null && worldFlameDirty(now.baseline, snapshotOf(doc))
+        ? [{ kind: 'flameLevel' as const, level: doc.world.flame }] : [];
       const worldModel = knowledge ? saveWorld(knowledge) : null;
       const model = saveCharacter(doc, cat);
       // отпечатки и сверку с диском делает платформа; мир меняли (рецепты мира, сундуки, имя) — персонаж и мир одной записью
       const charWrite = { path: doc.path, expectSha: doc.sha256, model };
-      const world = (knowledge || chests) ? doc.world : null;
+      const world = (knowledge || chests || flameEdit.length) ? doc.world : null;
       // сундуки считаны с другого файла мира, чем документ, — запись откажет сама (отпечаток), но лучше сразу
       if (world && chests && (chests.path !== world.path || chests.sha !== world.sha256)) throw new Error('changed');
       const pair = world
-        ? await (platform.world ?? tauriWorldApi).writeSlot(charWrite, { path: world.path, expectSha: world.sha256, model: worldModel, edits: chests?.edits ?? [] })
+        ? await (platform.world ?? tauriWorldApi).writeSlot(charWrite, { path: world.path, expectSha: world.sha256, model: worldModel, edits: [...(chests?.edits ?? []), ...flameEdit] })
         : null;
       const single = pair ? null : await platform.writeSave(doc.path, doc.sha256, model);
       const backup = pair ? pair.backup : single!.backup;

@@ -5,7 +5,7 @@ An unofficial save editor, world map and trainer for single-player Enshrouded on
 ## What it does
 
 - **Save Editor.** Opens your character and world saves. You can change inventory, equipment, skills, stats, recipes, chests and more. Skill sets let you save a skill tree and load it again or share it as a file. Chests can be upgraded and enchanted, as in the game.
-- **Map.** Shows the world map with your progress, fog of war, your Flame Altars and, while the game runs, where your character is. With the trainer on, you can teleport to a point on the map or to a Flame Spire platform.
+- **Map.** Shows the world map with your progress, fog of war, your Flame Altars, places of legendary and epic items, bosses and, while the game runs, where your character is. With the trainer on, you can teleport to a point on the map or to a Flame Spire platform.
 - **Trainer.** While the game is running, it can hold values such as health, mana and stamina, change damage, experience and movement, and set the time of day. When you switch a feature off or close the game, the original values are put back.
 
 The program works offline. It does not download anything, and it does not install anything.
