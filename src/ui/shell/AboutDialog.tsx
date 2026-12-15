@@ -29,8 +29,8 @@ function SupportInfo({ sup, lang, note }: { sup: SupportStatus; lang: Lang; note
   );
 }
 
-export function AboutDialog({ open, onClose, platform, lang, installedBuild = null }: {
-  open: boolean; onClose: () => void; platform: Platform; lang: Lang; installedBuild?: number | null;
+export function AboutDialog({ open, onClose, platform, lang }: {
+  open: boolean; onClose: () => void; platform: Platform; lang: Lang;
 }) {
   const [sup, setSup] = useState<SupportStatus | null>(null);
   const [note, setNote] = useState<string | null>(null);
@@ -57,7 +57,7 @@ export function AboutDialog({ open, onClose, platform, lang, installedBuild = nu
         <p className="about__name">{t('about.name', lang)}</p>
         <p className="about__meta">{t('about.version', lang, { v: displayVersion() })} · {t('about.author', lang)}</p>
         <p>{t('about.what', lang)}</p>
-        <GameBuildInfo lang={lang} installedBuild={installedBuild} />
+        <GameBuildInfo lang={lang} />
         {sup && <SupportInfo sup={sup} lang={lang} note={note} />}
         {/* Все кнопки окна — одной колонкой одинаковой ширины (.about__buttons): в ряд они плыли и обрезали текст (05.12). */}
         {platform.support && (

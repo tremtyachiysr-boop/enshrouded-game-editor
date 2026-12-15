@@ -25,8 +25,6 @@ import { TrainerPage } from './trainer/TrainerPage';
 import { MapPage } from './map/MapPage';
 import { SaveDialog } from './shell/SaveDialog';
 import { StatusBar, type StatusMessage, type TrainerState } from './shell/StatusBar';
-import { buildMatches } from './shell/game-build';
-import { VersionWarning } from './shell/VersionWarning';
 import './fonts.css';
 import './theme.css';
 import './shell/shell.css';
@@ -118,15 +116,6 @@ function Shell({ platform, cat, lang, onLang, state, dispatch }: {
   const [trainerSeen, setTrainerSeen] = useState(false);
   useEffect(() => { if (mode === 'trainer') setTrainerSeen(true); }, [mode]);
   useEffect(() => { if (mode === 'map') setMapSeen(true); }, [mode]);
-  // Сборка установленной игры (манифест Steam) — для сверки с версией данных редактора в строке состояния
-  const [installedBuild, setInstalledBuild] = useState<number | null>(null);
-  // Другая версия игры — одно предупреждение за запуск программы.
-  const [versionSeen, setVersionSeen] = useState(false);
-  useEffect(() => {
-    let off = false;
-    platform.gameBuild().then((b) => { if (!off) setInstalledBuild(b); }, () => {});
-    return () => { off = true; };
-  }, [platform]);
   const stateRef = useRef(state);
   stateRef.current = state;
   // Несохранённые правки вкладки «Сундуки»: пишет общая «Сохранить» вместе с персонажем
@@ -404,8 +393,7 @@ function Shell({ platform, cat, lang, onLang, state, dispatch }: {
       </main>
       <StatusBar lang={lang} onLang={onLang} message={status} onDismiss={() => setStatus(null)}
         onAbout={() => setAboutOpen(true)} trainer={trainerState} />
-      <AboutDialog open={aboutOpen} onClose={() => setAboutOpen(false)} platform={platform} lang={lang} installedBuild={installedBuild} />
-      <VersionWarning open={!versionSeen && buildMatches(installedBuild) === false} onClose={() => setVersionSeen(true)} lang={lang} />
+      <AboutDialog open={aboutOpen} onClose={() => setAboutOpen(false)} platform={platform} lang={lang} />
 
       <SaveDialog open={saveOpen} state={state} cat={cat} lang={lang} extra={chestDirty(chestEdits) ? chestSaveLines(chestEdits!, lang) : []} onConfirm={() => void doSave()} onCancel={() => setSaveOpen(false)} />
       {state.slot && (

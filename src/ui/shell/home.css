@@ -32,4 +32,3 @@
 
 /* Версия игры в окне «О программе» */
 .about__game { margin: 0; padding: 8px 12px 8px 26px; display: grid; gap: 4px; font-size: 13px; color: var(--color-text-dim); border: 1px solid var(--line-gold); border-radius: 4px; }
-.about__game--mismatch [role='alert'] { color: var(--color-danger); }

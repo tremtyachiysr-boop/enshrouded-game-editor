@@ -175,10 +175,11 @@ pub fn support_profile(text: &str, sha: &str, bytes: &[u8], serial: u64) -> Resu
     Ok(p)
 }
 
-/// Читать память можно, только если чтение позиции проверено в игре на этой сборке.
+/// Читать память можно, если чтение позиции описано в профиле сборки (пометка
+/// «проверено в игре» доступ не ограничивает).
 fn readable_build(p: &profile::Profile) -> Result<(), ConnectError> {
     match p.feature("position") {
-        Some(f) if f.verified_in_game => Ok(()),
+        Some(_) => Ok(()),
         _ => Err(ConnectError::NotVerified),
     }
 }
@@ -251,11 +252,13 @@ mod tests {
     }
 
     #[test]
-    fn unverified_feature_gives_no_right_to_read() {
+    fn feature_without_check_mark_is_readable_but_missing_one_is_not() {
         let mut p = profile::all().remove(0);
         assert_eq!(readable_build(&p), Ok(()));
-        p.features[0].verified_in_game = false;
-        assert_eq!(readable_build(&p), Err(ConnectError::NotVerified));
+        for f in &mut p.features {
+            f.verified_in_game = false;
+        }
+        assert_eq!(readable_build(&p), Ok(()));
         p.features.clear();
         assert_eq!(readable_build(&p), Err(ConnectError::NotVerified));
     }

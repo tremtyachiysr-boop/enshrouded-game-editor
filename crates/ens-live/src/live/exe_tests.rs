@@ -130,12 +130,9 @@ fn exe_adapt_gives_same_layout() {
     for x in got.attributes.iter_mut() {
         x.max_sum = None;
     }
-    // Подстроенный профиль строже (размеры точные) и без таблицы стопок — остальное то же.
-    assert!(got.exact_sizes && got.inventory.as_ref().is_some_and(|i| i.max_stack.is_empty()));
+    // Подстроенный профиль строже (размеры точные); таблица стопок — из известного профиля.
+    assert!(got.exact_sizes);
     got.exact_sizes = false;
-    if let (Some(g), Some(w)) = (got.inventory.as_mut(), want.inventory.as_ref()) {
-        g.max_stack = w.max_stack.clone();
-    }
     assert_eq!(got, want);
     assert_eq!((a.time_date_stamp, a.size_of_image), (p.time_date_stamp, p.size_of_image));
     // Все функции — как в профиле этой сборки (решение 29.11: на новой версии не выключаем).

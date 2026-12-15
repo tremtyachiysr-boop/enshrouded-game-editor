@@ -207,14 +207,14 @@ describe('TrainerPage', () => {
     expect(screen.queryByTestId('trainer-adapted')).toBeNull();
     await f.status({ ...status('ready'), adapted: true });
     await f.attrs({ ...previewAttributes(1), verified: true });
-    expect(screen.getByTestId('trainer-adapted').textContent).toBe('Новая версия игры');
+    expect(screen.queryByTestId('trainer-adapted'), 'на новой версии игры предупреждения нет').toBeNull();
     const st: TrainerState = { armed: true, writing: false, backup: 'b', holds: [], reasons: [], unverified: [], notice: null, unavailable: ['oxygen', 'fall'] };
     await act(() => { trainerSubs.forEach((h) => h(st)); });
     const sw = (id: string) => screen.getByTestId(`trainer-row-${id}`).querySelector('[role="switch"]') as HTMLButtonElement;
     expect(sw('oxygen').disabled).toBe(true);
     expect(sw('noFallDamage').disabled).toBe(true);
     expect(sw('stamina').disabled).toBe(false);
-    expect(screen.getByTestId('trainer-off-oxygen').textContent).toBe('Новая версия игры: эта функция пока недоступна');
+    expect(screen.getByTestId('trainer-off-oxygen').textContent).toBe('Функция недоступна');
     expect(screen.queryByTestId('trainer-off-stamina')).toBeNull();
   });
   it('числа: ввод в пределах, значение уходит в единицах игры; «Добавить опыт» — разово', async () => {

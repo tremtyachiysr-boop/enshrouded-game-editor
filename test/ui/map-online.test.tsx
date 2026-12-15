@@ -90,7 +90,7 @@ describe('«Онлайн» на карте', () => {
       [status('no-position'), 'Позиция не читается'],
       [status('error', { problem: 'several-processes' }), 'Запущено несколько копий игры'],
       [status('error', { problem: 'check-failed' }), 'Не получилось проверить игру'],
-      [status('error', { problem: 'not-verified' }), 'Позиция для этой версии игры не проверена'],
+      [status('error', { problem: 'not-verified' }), 'Позиция для этой версии игры недоступна'],
       [status('error', { problem: 'scan-too-large' }), 'Игра заняла слишком много памяти — поиск не выполнен'],
       [status('error', { problem: 'scan-failed' }), 'Поиск игрока не удался'],
       [status('error', { problem: 'several-worlds' }), 'Найдено несколько миров — позиция не показана'],

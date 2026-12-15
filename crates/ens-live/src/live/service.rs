@@ -371,8 +371,8 @@ impl<S: Source> Monitor<S> {
         let (game, problem, pause) = match result {
             Ok(c) => {
                 self.failed_checks = 0;
-                // Функция включается, только если проверена в игре (профиль сборки).
-                if !c.profile.feature("position").is_some_and(|f| f.verified_in_game) {
+                // Чтение позиции должно быть описано в профиле сборки (пометка «проверено» доступ не ограничивает).
+                if c.profile.feature("position").is_none() {
                     (LiveGame::Error, Some(Problem::NotVerified), REFUSED_RETRY)
                 } else {
                     #[cfg(feature = "trainer-write")]
@@ -624,7 +624,7 @@ impl<S: Source> Monitor<S> {
 
 /// Событие показателей. «Рваное» чтение — без события (следующий тик через 250 мс).
 fn attributes_event(profile: &Profile, read: Result<attrs::Attributes, EcsError>, t: u64) -> Option<LiveAttributes> {
-    let verified = profile.feature("attributes").is_some_and(|f| f.verified_in_game);
+    let verified = profile.feature("attributes").is_some();
     let empty = |state| LiveAttributes { state, verified, attrs: Vec::new(), network_server: None, network_client: None, t };
     let a = match read {
         Ok(a) => a,
@@ -1032,7 +1032,10 @@ mod tests {
             }
             let mut p = profile::all().remove(0);
             for f in &mut p.features {
-                f.verified_in_game = self.verified;
+                f.verified_in_game = false;
+            }
+            if !self.verified {
+                p.features.clear();
             }
             Ok(Connected { link: self.clone(), profile: p, foreign_patches: self.foreign })
         }
@@ -1177,7 +1180,7 @@ mod tests {
     }
 
     #[test]
-    fn unverified_position_is_not_read() {
+    fn position_missing_in_profile_is_not_read() {
         let (mut f, _, _) = one_world();
         f.verified = false;
         let mut r = Run::new(&f);

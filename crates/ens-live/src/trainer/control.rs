@@ -2,9 +2,8 @@
 // каждом тике службы (`Run`). Правила:
 // - запись включается только после решения `decide_write`: известная сборка, нет чужих патчей,
 //   бэкап сейвов сделан, свой игрок найден в серверном мире; режим сессии не блокируем;
-// - функция работает, только если проверена в игре (`hold.<id>` в профиле); в отладочной сборке
-//   разрешена и непроверенная — для опыта в игре, с пометкой; на подстроенном профиле (новая версия
-//   игры) пять функций выключены (`ADAPTED_OFF`), три из них возвращает живая самопроверка раскладки;
+// - функция работает, если описана в профиле (`hold.<id>`); пометка «проверена в игре» доступ не
+//   ограничивает, на подстроенном профиле (новая версия игры) тоже работают все;
 // - чужие патчи — запись выключается совсем; иные нарушения — запись приостановлена, пока не пройдут;
 // - сомнение при записи (не тот rootId, плохой заголовок, неправдоподобные числа) — функция выключается;
 // - дескриптор записи открывается только при разрешении и закрывается при любом выключении.
@@ -316,7 +315,9 @@ fn feature_ok_in(profile: &Profile, id: &str, checked: &BTreeSet<String>) -> (bo
         return (false, false);
     }
     let Some(f) = profile.feature(&format!("hold.{id}")).filter(|f| f.kind == "hold") else { return (false, false) };
-    (f.verified_in_game || cfg!(debug_assertions) || cfg!(feature = "trainer-unverified"), f.verified_in_game)
+    // Решение 15.12.2026: пометка «проверена в игре» функцию не ограничивает и в интерфейсе не показывается.
+    let _ = f;
+    (true, true)
 }
 
 /// Статическая часть: без самопроверок (на подстроенном профиле пять функций выключены).
@@ -357,7 +358,7 @@ fn off_notice(profile: &Profile, id: &str, unavail: &BTreeSet<String>) -> String
     if support_off(profile, id) || (profile.adapted && (ADAPTED_OFF.contains(&id) || unavail.contains(id))) {
         format!("{id}: {UNAVAILABLE_TEXT}")
     } else {
-        format!("{id}: функция не проверена в игре")
+        format!("{id}: {UNAVAILABLE_TEXT}")
     }
 }
 
@@ -1321,7 +1322,7 @@ mod tests {
         let s = tick(&mut r, &ctl, &w, OwnPlayer::Found, Some(false), &writes, &mut opens).unwrap();
         assert!(s.writing && s.notice.is_none() && s.tp_error.is_none(), "{s:?}");
         assert_eq!(s.tp_seq, 1);
-        assert_eq!(s.unverified, [TELEPORT], "в отладочной сборке — с пометкой «не проверено»");
+        assert!(s.unverified.is_empty(), "пометки «не проверено» нет");
         assert_eq!(w.mem.borrow().read_vec(tc, 1).unwrap()[0], 1, "счётчик телепортов + 1");
         assert!(lock(&ctl).teleport.is_none(), "разово");
         // После переноса служба тикает чаще и держит запись открытой, пока гасит падение.
@@ -1346,38 +1347,28 @@ mod tests {
         assert_eq!(w.mem.borrow().read_vec(tc, 1).unwrap()[0], 1);
     }
 
-    /// Семь функций выключены на подстроенном профиле; остальные — как были; самопроверка возвращает
-    /// телепорт, прочность, опыт и время, но не стак.
+    /// Решение 15.12.2026: на подстроенном профиле доступны все функции из профиля, как на известной версии.
     #[test]
     fn adapted_profile_feature_matrix() {
         let mut p = crate::live::profile::all().into_iter().find(|p| p.feature("hold.teleport").is_some() && p.feature("hold.stacks").is_some() && p.feature("hold.timeOfDay").is_some()).unwrap();
-        assert_eq!(ADAPTED_OFF, ["teleport", "stacks", "durability", "addXp", "xpMultiplier", "timeOfDay"]);
+        assert!(ADAPTED_OFF.is_empty() && ADAPTED_SELF_CHECKED.is_empty());
         let base: Vec<(bool, bool)> = ALL_HOLDS.iter().map(|id| feature_ok(&p, id)).collect();
         assert!(base.iter().all(|b| b.0), "на известной версии доступно всё: {base:?}");
         p.adapted = true;
         for (id, b) in ALL_HOLDS.iter().zip(&base) {
-            let now = feature_ok(&p, id);
-            if ADAPTED_OFF.contains(id) {
-                assert_eq!(now, (false, false), "{id}");
-            } else {
-                assert_eq!(now, *b, "{id}");
-            }
+            assert_eq!(feature_ok(&p, id), *b, "{id}");
         }
-        let checked: BTreeSet<String> = ALL_HOLDS.iter().map(|s| s.to_string()).collect();
-        for (id, b) in ALL_HOLDS.iter().zip(&base) {
-            let now = feature_ok_in(&p, id, &checked);
-            if *id == STACKS {
-                assert_eq!(now, (false, false), "стак самопроверка не возвращает");
-            } else {
-                assert_eq!(now, *b, "{id}");
-            }
+        // Пометка «проверена в игре» доступ не ограничивает.
+        for f in &mut p.features {
+            f.verified_in_game = false;
         }
+        assert!(ALL_HOLDS.iter().all(|id| feature_ok(&p, id) == (true, true)));
         // Нет записи в профиле — нельзя никогда.
-        assert_eq!(feature_ok_in(&p, "nonsense", &checked), (false, false));
+        assert_eq!(feature_ok(&p, "nonsense"), (false, false));
         assert!(ALL_HOLDS.iter().all(|id| !["walkSpeed", "swimSpeed", "staminaCost", "toolDamage", "healthRecharge", "staminaRecharge", "manaRecharge", "damageTaken"].contains(id)));
     }
 
-    /// Раскладка не сошлась: телепорт, стак и опыт на подстроенном профиле ничего не пишут.
+    /// Раскладка не сошлась (проверки перед самой записью): телепорт и опыт на подстроенном профиле ничего не пишут.
     #[test]
     fn adapted_profile_requests_write_nothing() {
         let (w, tc, _) = tp_world_with(true, None); // LastTransform у нуля, игрок — у алтаря: не сходится
@@ -1395,19 +1386,16 @@ mod tests {
         let s = tick(&mut r, &ctl, &w, OwnPlayer::Found, Some(false), &writes, &mut opens).unwrap();
         assert_eq!(*writes.borrow(), 0, "ничего не записано");
         assert_eq!(w.mem.borrow().read_vec(tc, 1).unwrap()[0], 0);
-        assert_eq!((s.tp_seq, s.tp_error.as_deref()), (1, Some(TP_VERSION)));
-        assert!(s.notice.as_deref().is_some_and(|n| n.contains(UNAVAILABLE_TEXT)), "{:?}", s.notice);
-        for id in ["teleport", "stacks", "durability", "addXp", "xpMultiplier"] {
-            assert!(s.unavailable.iter().any(|u| u == id), "{id} недоступно: {:?}", s.unavailable);
-        }
+        assert_eq!((s.tp_seq, s.tp_error.as_deref()), (1, Some("tp-retry")));
+        assert!(s.unverified.is_empty());
         // Остальное — как на известной версии.
         assert!(!s.unavailable.iter().any(|u| ["health", "mana", "stamina", "fall", "critChance", "runSpeed", "glide"].contains(&u.as_str())), "{:?}", s.unavailable);
     }
 
-    /// Самопроверка телепорта прошла — на подстроенном профиле он работает; стак всё равно выключен.
+    /// Подстроенный профиль, раскладка сошлась: телепорт работает сразу, без ожидания самопроверки.
     #[test]
-    fn adapted_profile_teleport_after_selfcheck() {
-        let (w, tc, [_, sct, cct]) = tp_world_with(true, Some([3737.7, 843.5, 1428.0]));
+    fn adapted_profile_teleport_works_at_once() {
+        let (w, tc, _) = tp_world_with(true, Some([3737.7, 843.5, 1428.0]));
         let ctl = SharedCtl::default();
         let (mut r, writes, mut opens) = (Run::default(), Rc::new(RefCell::new(0)), 0);
         {
@@ -1421,39 +1409,20 @@ mod tests {
         assert_eq!(s.tp_error, None, "{s:?}");
         assert_eq!(w.mem.borrow().read_vec(tc, 1).unwrap()[0], 1);
         assert!(!s.unavailable.iter().any(|u| u == "teleport"), "{:?}", s.unavailable);
-        assert!(s.unavailable.iter().any(|u| u == "stacks"));
-        assert!(s.notice.as_deref().is_some_and(|n| n.starts_with("stacks:") && n.contains(UNAVAILABLE_TEXT)), "{:?}", s.notice);
-        // Клиент догнал сервер; пауза (меню, загрузка): проверки забыты и проходят заново.
-        let pos = w.mem.borrow().read_vec(sct, 24).unwrap();
-        FakeWriter { mem: &w.mem, log: RefCell::default() }.write_block(cct, &pos).unwrap();
-        tick(&mut r, &ctl, &w, OwnPlayer::Unknown, Some(false), &writes, &mut opens);
-        assert!(r.checked.is_empty());
-        let s = tick(&mut r, &ctl, &w, OwnPlayer::Found, Some(false), &writes, &mut opens);
-        assert!(s.is_some_and(|s| !s.unavailable.iter().any(|u| u == "teleport")));
-        assert!(r.checked.contains(TELEPORT));
+        assert!(s.unverified.is_empty());
+        assert!(r.checked.is_empty(), "самопроверки не нужны для доступа");
     }
 
-    /// Подстроенный профиль: включённая прочность ждёт самопроверку (после загрузки инвентарь может быть
-    /// не готов) и не выключается сразу; не прошла за `SELFCHECK_WAIT_TICKS` — «недоступно».
+    /// Подстроенный профиль: включённая прочность не ждёт самопроверку — доступна сразу.
     #[test]
-    fn adapted_hold_waits_for_selfcheck() {
+    fn adapted_hold_is_available_without_waiting() {
         let mut p = crate::live::profile::all().into_iter().find(|p| p.feature("hold.durability").is_some()).unwrap();
         p.adapted = true;
         let mut r = Run::default();
-        for _ in 1..SELFCHECK_WAIT_TICKS {
-            assert_eq!(hold_ok(&mut r.check_pending, &r.unavail, &r.checked, &p, DURABILITY), None);
+        for id in [DURABILITY, STACKS] {
+            assert_eq!(hold_ok(&mut r.check_pending, &r.unavail, &r.checked, &p, id), Some((true, true)), "{id}");
         }
-        assert_eq!(hold_ok(&mut r.check_pending, &r.unavail, &r.checked, &p, DURABILITY), Some((false, false)));
-        // прошла — доступна, счётчик сброшен
-        r.checked.insert(DURABILITY.into());
-        assert!(hold_ok(&mut r.check_pending, &r.unavail, &r.checked, &p, DURABILITY).is_some_and(|x| x.0));
         assert!(r.check_pending.is_empty());
-        // стак самопроверкой не возвращается — сразу «нет»
-        assert_eq!(hold_ok(&mut r.check_pending, &r.unavail, &r.checked, &p, STACKS), Some((false, false)));
-        // на известной версии — без ожидания
-        p.adapted = false;
-        r.checked.clear();
-        assert!(hold_ok(&mut r.check_pending, &r.unavail, &r.checked, &p, DURABILITY).is_some_and(|x| x.0));
     }
 
     /// Точная высота (точка приземления) идёт через очередь трейнера как есть.
@@ -1675,7 +1644,7 @@ mod tests {
     }
 
     #[test]
-    fn time_on_new_game_version_waits_for_selfcheck() {
+    fn time_on_new_game_version_checks_layout_without_selfcheck_gate() {
         // Длины дня/ночи не сходятся с настройками мира — раскладка под сомнением: ничего не пишем.
         let (w, [sp, _]) = day_world(true, 20 * MIN);
         let ctl = armed();
@@ -1684,9 +1653,9 @@ mod tests {
         
         let st = tick(&mut r, &ctl, &w, OwnPlayer::Found, Some(false), &writes, &mut opens).unwrap();
         assert_eq!(*writes.borrow(), 0);
-        assert!(st.notice.is_some_and(|n| n.contains(UNAVAILABLE_TEXT)));
+        drop(st);
         assert_eq!(day_read(&w, sp).version, 4);
-        // Сходится — самопроверка проходит, функция работает.
+        // Сходится — функция работает.
         let (w, [sp, cp]) = day_world(true, 12 * MIN);
         let mut r = Run::default();
         lock(&ctl).once.push((TIME_OF_DAY.into(), 12.0));

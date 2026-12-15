@@ -227,7 +227,6 @@ export function TrainerPage({ platform, cat, lang, onState }: {
     if (control) run(() => control.arm(true, true), 'trainer.alert.armFailed');
   };
   // Новая версия игры: часть функций недоступна (без живой самопроверки).
-  const adapted = !!game.status?.adapted;
   // Недоступно на этой версии: подстроенный профиль или выключено файлом поддержки (список считает Rust).
   const unavailable = (id: string) => !!st?.unavailable?.includes(id);
   // Разовые действия — только пока игрок в мире и запись идёт: в меню и загрузке их не принимаем
@@ -290,7 +289,6 @@ export function TrainerPage({ platform, cat, lang, onState }: {
               </p>
             )
           )}
-          {adapted && <p className="trainer-adapted" role="status" data-testid="trainer-adapted">{t('trainer.adapted', lang)}</p>}
           <ul className="trainer-rows">
             <RowView r={{ id: 'write', label: { key: 'trainer.fn.write' }, control: { kind: 'toggle' }, hold: control ? 'write' : undefined }} data={null} sw={writeSwitch} cat={cat} lang={lang} />
           </ul>
