@@ -9,7 +9,8 @@ export type StatId = keyof typeof statsUi;
 /** Название: из локализации игры (`stat`) или своё (`key` i18n). */
 export type Label = { stat: StatId } | { key: MessageKey };
 /** Число на странице: пределы и шаг — в показанных единицах (`scale` × единицы игры), `def` — по умолчанию. */
-export type Num = { min: number; max: number; step: number; def: number; unit?: '%' | 'x'; scale?: number };
+/** `step` — шаг кнопок +/−; `input` — точность ручного ввода (нет — как `step`). */
+export type Num = { min: number; max: number; step: number; def: number; unit?: '%' | 'x'; scale?: number; input?: number };
 /** Выбор из готовых значений: кнопка на каждое, нажатие — разовая запись числа `value` (единицы игры). */
 export type Choice = { key: MessageKey; value: number };
 /** toggle — Выкл/Вкл; number — «− число +» и Выкл/Вкл (держать введённое); action — число и «Применить»
@@ -33,7 +34,10 @@ export type Section = { id: string; title: Label; rows: Row[] };
 const toggle: Control = { kind: 'toggle' };
 const none: Control = { kind: 'none' };
 /** Множитель «×k» (единицы игры = показанные). */
-const times = (min: number, max: number, step: number, def: number): Control => ({ kind: 'number', min, max, step, def, unit: 'x' });
+const times = (min: number, max: number, step: number, def: number, input?: number): Control =>
+  ({ kind: 'number', min, max, step, def, unit: 'x', ...(input !== undefined && { input }) });
+/** Множитель (решение 18.12): кнопки +/− — целыми ×1, вручную — до десятых. */
+const mult = (min: number, max: number, def: number): Control => times(min, max, 1, def, 0.1);
 
 /** Поле `NetworkPlayerAttributes` (сервер, иначе клиент). */
 function net(field: string, fmt: (n: number) => string = String) {
@@ -52,7 +56,6 @@ export const SECTIONS: Section[] = [
       // Две колонки, заполнение по строкам. Левая сверху вниз: здоровье, мана, выносливость, фокус,
       // время в Пелене (порядок задал пользователь 06.12). Комфорт — уровень 0…255 (как в игре).
       { id: 'health', label: { stat: 'health' }, control: toggle, hold: 'health' },
-      { id: 'noDamage', label: { key: 'trainer.fn.noDamage' }, control: toggle, hold: 'noDamage' },
       { id: 'mana', label: { stat: 'mana' }, control: toggle, hold: 'mana' },
       { id: 'oxygen', label: { stat: 'oxygen' }, control: toggle, hold: 'oxygen' },
       { id: 'stamina', label: { stat: 'stamina' }, control: toggle, hold: 'stamina' },
@@ -63,14 +66,22 @@ export const SECTIONS: Section[] = [
     ],
   },
   {
+    // Сразу под блоком со здоровьем (пользователь 18.12). Пока включено — работающие станции и растущие
+    // растения мира сразу доходят до готового (instant.rs); часы игры и настройки мира не меняются.
+    id: 'base', title: { key: 'trainer.sec.base' }, rows: [
+      { id: 'instantProduction', label: { key: 'trainer.fn.instantProduction' }, control: toggle, hold: 'instantProduction' },
+      { id: 'instantGrowth', label: { key: 'trainer.fn.instantGrowth' }, control: toggle, hold: 'instantGrowth' },
+    ],
+  },
+  {
     id: 'combat', title: { stat: 'groupCombat' }, rows: [
       // Общий шанс крита (корень CritChance), не выше предела игры (CritChance_Max, обычно 75 %).
       // По типам оружия игра держит только добавки (Adder) — их не пишем.
       { id: 'critChance', label: { stat: 'offenseCritChance' }, control: { kind: 'number', min: 0, max: 75, step: 1, def: 50, unit: '%', scale: 100 }, hold: 'critChance' },
-      { id: 'critDamage', label: { stat: 'offenseCritical' }, control: times(1, 50, 0.1, 2), hold: 'critDamage' },
-      { id: 'damageMelee', label: { stat: 'damageMelee' }, control: times(0.1, 50, 0.1, 2), hold: 'damageMelee' },
-      { id: 'damageRanged', label: { stat: 'damageRanged' }, control: times(0.1, 50, 0.1, 2), hold: 'damageRanged' },
-      { id: 'damageSpell', label: { stat: 'damageSpell' }, control: times(0.1, 50, 0.1, 2), hold: 'damageSpell' },
+      { id: 'critDamage', label: { stat: 'offenseCritical' }, control: mult(1, 50, 2), hold: 'critDamage' },
+      { id: 'damageMelee', label: { stat: 'damageMelee' }, control: mult(0.1, 50, 2), hold: 'damageMelee' },
+      { id: 'damageRanged', label: { stat: 'damageRanged' }, control: mult(0.1, 50, 2), hold: 'damageRanged' },
+      { id: 'damageSpell', label: { stat: 'damageSpell' }, control: mult(0.1, 50, 2), hold: 'damageSpell' },
       // Натяжение лука — множитель времени (решение пользователя 29.11): ×0,5 — вдвое быстрее, для любого лука.
       // Скорость атаки ближнего боя убрана (пользователь 29.11).
       { id: 'bowDraw', label: { key: 'trainer.fn.bowDrawTime' }, control: times(0.1, 1, 0.1, 0.5), hold: 'bowDraw' },
@@ -94,7 +105,7 @@ export const SECTIONS: Section[] = [
       },
       // Разово, не выше «порог − 1»: уровень записью не меняем, он придёт от следующего опыта в игре.
       { id: 'addXp', label: { key: 'trainer.fn.addXp' }, control: { kind: 'action', min: 1, max: 1000000, step: 100, def: 1000 }, hold: 'addXp' },
-      { id: 'xpMultiplier', label: { key: 'trainer.fn.xpMultiplier' }, control: times(1, 10, 1, 2), hold: 'xpMultiplier' },
+      { id: 'xpMultiplier', label: { key: 'trainer.fn.xpMultiplier' }, control: mult(1, 10, 2), hold: 'xpMultiplier' },
     ],
   },
   {
@@ -102,7 +113,7 @@ export const SECTIONS: Section[] = [
       { id: 'noFallDamage', label: { key: 'trainer.fn.noFallDamage' }, control: toggle, hold: 'fall' },
       { id: 'glide', label: { key: 'trainer.fn.glide' }, control: toggle, hold: 'glide' },
       // Бег и спринт = значение игры × k.
-      { id: 'runSpeed', label: { stat: 'baseMovementSpeed' }, control: times(1, 3, 0.1, 1.5), hold: 'runSpeed' },
+      { id: 'runSpeed', label: { stat: 'baseMovementSpeed' }, control: mult(1, 3, 1.5), hold: 'runSpeed' },
     ],
   },
   {

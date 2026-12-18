@@ -418,6 +418,100 @@ pub fn player_ids(mem: &dyn MemRead, lay: &EcsLayout, w: u64) -> Result<Vec<u32>
     Ok(out)
 }
 
+/// Кусок таблицы (ячеек), который читается одним вызовом при обходе всех сущностей.
+const SWEEP_SLOTS: u64 = 1 << 16;
+/// Записи сущностей ближе друг к другу, чем на столько байт, читаются одним вызовом.
+const SWEEP_GAP: u64 = 4096;
+/// Один вызов при чтении записей — не больше стольких байт.
+const SWEEP_SPAN: u64 = 1 << 20;
+
+/// Все сущности мира `w`, у которых есть компонент типа `t` (18.12, станции и растения): (id, запись).
+/// Обход всей карты сущностей крупными чтениями: битовая карта занятости, ключи и значения кусками,
+/// записи сущностей — пачками соседних адресов; наличие компонента — по архетипу (один раз на архетип).
+/// Сущность, чья запись не читается или не похожа на запись, пропускается.
+pub fn entities_with(mem: &dyn MemRead, lay: &EcsLayout, w: u64, t: u16) -> Result<Vec<(u32, EntityRecord)>> {
+    if t as u64 >= max_types(lay) {
+        return Err(EcsError::BadTypeIndex(t));
+    }
+    let table = HashTable::read(mem, lay, add(w, lay.entity_map)?)?;
+    if table.count == 0 {
+        return Ok(Vec::new());
+    }
+    let occ = mem.read_vec(table.occupancy, table.capacity.div_ceil(64) as usize * 8)?;
+    let bit = |i: u64| (occ[(i / 8) as usize] >> (i % 8)) & 1 == 1;
+    // (id, указатель на запись) занятых ячеек.
+    let mut live: Vec<(u32, u64)> = Vec::with_capacity(table.count as usize);
+    let mut start = 0u64;
+    while start < table.capacity {
+        let n = SWEEP_SLOTS.min(table.capacity - start);
+        if (start..start + n).any(bit) {
+            let keys = mem.read_vec(add(table.keys, start * 4)?, n as usize * 4)?;
+            let vals = mem.read_vec(add(table.values, start * 8)?, n as usize * 8)?;
+            for i in 0..n {
+                if bit(start + i) {
+                    let k = i as usize;
+                    let id = u32::from_le_bytes(keys[k * 4..k * 4 + 4].try_into().unwrap());
+                    let p = u64::from_le_bytes(vals[k * 8..k * 8 + 8].try_into().unwrap());
+                    if plausible_ptr(p) {
+                        live.push((id, p));
+                    }
+                }
+            }
+        }
+        start += n;
+    }
+    if live.len() > table.count as usize {
+        return Err(EcsError::BadTable);
+    }
+    live.sort_by_key(|x| x.1);
+    let rec_len = lay.record_layout.max(lay.record_chunk).max(lay.record_index) + 8;
+    let mut has: std::collections::HashMap<u64, bool> = std::collections::HashMap::new();
+    let mut out = Vec::new();
+    let mut i = 0;
+    while i < live.len() {
+        // Пачка соседних записей: [i, j).
+        let first = live[i].1;
+        let mut j = i + 1;
+        while j < live.len() && live[j].1 - live[j - 1].1 <= SWEEP_GAP && live[j].1 + rec_len - first <= SWEEP_SPAN {
+            j += 1;
+        }
+        let end = live[j - 1].1 + rec_len;
+        // Пачка не читается целиком (запись на краю освобождённой памяти) — читаем записи по одной.
+        let whole = mem.read_vec(first, (end - first) as usize).ok();
+        for &(id, p) in &live[i..j] {
+            let one;
+            let (buf, o) = match &whole {
+                Some(b) => (b, (p - first) as usize),
+                None => match mem.read_vec(p, rec_len as usize) {
+                    Ok(b) => {
+                        one = b;
+                        (&one, 0)
+                    }
+                    Err(_) => continue,
+                },
+            };
+            let at = |f: u64| u64::from_le_bytes(buf[o + f as usize..o + f as usize + 8].try_into().unwrap());
+            let r = EntityRecord { layout: at(lay.record_layout), chunk: at(lay.record_chunk), index: at(lay.record_index) as u32 };
+            if !plausible_ptr(r.layout) || !plausible_ptr(r.chunk) || r.index >= MAX_CHUNK_INDEX {
+                continue;
+            }
+            let yes = match has.get(&r.layout) {
+                Some(&y) => y,
+                None => {
+                    let y = has_component(mem, lay, &r, t).unwrap_or(false);
+                    has.insert(r.layout, y);
+                    y
+                }
+            };
+            if yes {
+                out.push((id, r));
+            }
+        }
+        i = j;
+    }
+    Ok(out)
+}
+
 #[cfg(test)]
 pub(crate) mod tests {
     use super::*;

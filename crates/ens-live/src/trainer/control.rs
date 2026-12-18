@@ -15,6 +15,7 @@ use serde::Serialize;
 use super::daytime::{self, Daytime, TodOutcome};
 use super::fall::{fall_once, landing_once, FallOutcome};
 use super::hold::{hold_once, MemWrite, Refuse};
+use super::instant::{instant_once, InstantState, Kind};
 use super::inv::{durability_once, durability_selfcheck, stacks_once};
 use super::slot::{experience_selfcheck, restore, slot_once, SlotOutcome, SlotState};
 use super::teleport::{teleport_once, teleport_selfcheck, TpError};
@@ -119,6 +120,8 @@ pub const ALL_HOLDS: &[&str] = &[
     TELEPORT,
     // Время суток (разово) — синглтон времени суток (05.12):
     TIME_OF_DAY,
+    // Станции производства и растения сразу до готового (18.12, instant.rs):
+    INSTANT_PRODUCTION, INSTANT_GROWTH,
 ];
 /// Через сколько тиков (≈1 с) повторять самопроверку раскладки подстроенного профиля, если она не прошла.
 const SELFCHECK_RETRY_TICKS: u32 = 10;
@@ -183,6 +186,9 @@ const GAME_OWN: &str = "не применено — у игры своя ско�
 
 /// «Бесконечная прочность» (держать) и «Максимальный стак» (разово) — инвентари своего игрока (inv.rs).
 pub const DURABILITY: &str = "durability";
+/// «Моментальное производство» и «Моментальный рост» — станции и растения мира своего игрока (instant.rs).
+pub const INSTANT_PRODUCTION: &str = "instantProduction";
+pub const INSTANT_GROWTH: &str = "instantGrowth";
 pub const STACKS: &str = "stacks";
 
 /// Состояние на время одного подключения к игре: дескриптор записи и запомненные rootId.
@@ -190,6 +196,8 @@ pub const STACKS: &str = "stacks";
 pub struct Run {
     writer: Option<Box<dyn MemWrite>>,
     roots: BTreeMap<String, u32>,
+    /// «Моментальное производство» и «Моментальный рост»: найденные сущности и что им записали.
+    instant: BTreeMap<String, InstantState>,
     /// Сколько тиков подряд не сходится самопроверка (новая версия игры).
     self_check: BTreeMap<String, u32>,
     /// Функции «держать слот»: что записали и что было до нас (для «× k» и восстановления).
@@ -493,6 +501,7 @@ impl Run {
         // Срок идёт и на паузе — в меню она не висит вечно.
         self.landing = self.landing.saturating_sub(1);
         self.roots.clear();
+        self.instant.clear();
         self.checked.clear();
         self.check_wait = 0;
         self.strikes.clear();
@@ -615,6 +624,7 @@ impl Run {
         if !c.arm {
             self.writer = None;
             self.roots.clear();
+            self.instant.clear();
             c.holds.clear();
         } else {
             let d = decide_write(&Inputs {
@@ -905,6 +915,43 @@ impl Run {
                                     self.notice = Some(off_notice(profile, &id, &self.unavail));
                                 }
                             }
+                            Err(e) if grace(&mut self.strikes, &mut self.roots, &mut self.slots, &id, &e) => {}
+                            Err(e) => {
+                                drop_hold(&mut c.holds, &mut self.implied_off, &mut eff, &id);
+                                self.roots.remove(&id);
+                                self.notice = Some(format!("{id}: выключено — {e:?}"));
+                            }
+                        }
+                        continue;
+                    }
+                    if id == INSTANT_PRODUCTION || id == INSTANT_GROWTH {
+                        let (ok, verified) = if self.unavail.contains(&id) { (false, false) } else { feature_ok_in(profile, &id, &self.checked) };
+                        let (ty, kind) = if id == INSTANT_PRODUCTION {
+                            (profile.ecs.factory_station.as_ref(), Kind::Production)
+                        } else {
+                            (profile.ecs.dynamic_growth.as_ref(), Kind::Growth)
+                        };
+                        let Some(ty) = ty.filter(|_| ok) else {
+                            drop_hold(&mut c.holds, &mut self.implied_off, &mut eff, &id);
+                            self.notice = Some(off_notice(profile, &id, &self.unavail));
+                            continue;
+                        };
+                        if !verified {
+                            unverified.push(id.clone());
+                        }
+                        let st = self.instant.entry(id.clone()).or_default();
+                        match instant_once(mem, w.as_ref(), &profile.ecs, client, worlds, ty, kind, st) {
+                            Ok(_) => {
+                                self.roots.insert(id.clone(), 0);
+                                grace_ok(&mut self.strikes, &id);
+                            }
+                            Err(e) if type_missing(mem, profile, client, worlds, &e, &[ty.hash]) => {
+                                drop_hold(&mut c.holds, &mut self.implied_off, &mut eff, &id);
+                                self.roots.remove(&id);
+                                self.unavail.insert(id.clone());
+                                self.notice = Some(off_notice(profile, &id, &self.unavail));
+                            }
+                            Err(e) if soft(&e) => {}
                             Err(e) if grace(&mut self.strikes, &mut self.roots, &mut self.slots, &id, &e) => {}
                             Err(e) => {
                                 drop_hold(&mut c.holds, &mut self.implied_off, &mut eff, &id);
@@ -1350,7 +1397,7 @@ mod tests {
     /// Решение 15.12.2026: на подстроенном профиле доступны все функции из профиля, как на известной версии.
     #[test]
     fn adapted_profile_feature_matrix() {
-        let mut p = crate::live::profile::all().into_iter().find(|p| p.feature("hold.teleport").is_some() && p.feature("hold.stacks").is_some() && p.feature("hold.timeOfDay").is_some()).unwrap();
+        let mut p = crate::live::profile::all().into_iter().find(|p| p.feature("hold.teleport").is_some() && p.feature("hold.stacks").is_some() && p.feature("hold.timeOfDay").is_some() && p.feature("hold.instantProduction").is_some() && p.feature("hold.instantGrowth").is_some()).unwrap();
         assert!(ADAPTED_OFF.is_empty() && ADAPTED_SELF_CHECKED.is_empty());
         let base: Vec<(bool, bool)> = ALL_HOLDS.iter().map(|id| feature_ok(&p, id)).collect();
         assert!(base.iter().all(|b| b.0), "на известной версии доступно всё: {base:?}");

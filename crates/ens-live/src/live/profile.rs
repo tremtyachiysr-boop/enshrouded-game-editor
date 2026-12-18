@@ -319,6 +319,11 @@ pub struct EcsLayout {
     pub player_state: TypeInfo,
     /// Состояние падения своего игрока (живая игра, не выгрузка): нет в профиле — функции нет.
     pub fall_damage: Option<TypeInfo>,
+    /// Станции производства (`FactoryStation`, 104 байта) — «Моментальное производство» (18.12).
+    /// Нет в профиле — функции нет.
+    pub factory_station: Option<TypeInfo>,
+    /// Рост растений (`DynamicGrowth`, 16 байт) — «Моментальный рост» (18.12). Нет в профиле — функции нет.
+    pub dynamic_growth: Option<TypeInfo>,
     /// Телепорт по карте: LastTransform и TeleportCount своего игрока. Нет в профиле — функции нет.
     pub teleport: Option<TeleportTypes>,
     /// Время суток и скорость времени. Нет в профиле — функций нет.
@@ -414,6 +419,21 @@ fn type_info(e: &Value, key: &str) -> Result<TypeInfo, String> {
         hash: n(e, &format!("types.{key}.hash"))? as u32,
         size: n(e, &format!("types.{key}.size"))?,
     })
+}
+
+/// Необязательный тип `types.<key>` ровно заданного размера: нет в профиле — None.
+fn sized_type(e: &Value, key: &str, size: u64) -> Result<Option<TypeInfo>, String> {
+    if at_path(e, &format!("types.{key}")).is_none() {
+        return Ok(None);
+    }
+    let t = type_info(e, key)?;
+    if t.size != size {
+        return Err(format!("types.{key}: размер не {size}"));
+    }
+    if crate::live::ecs::fnv1a32(t.name.as_bytes()) != t.hash {
+        return Err(format!("types.{key}: хеш не от имени"));
+    }
+    Ok(Some(t))
 }
 
 fn plain_type(v: &Value, what: &str) -> Result<TypeInfo, String> {
@@ -624,6 +644,8 @@ impl Profile {
                     Some(t)
                 }
             },
+            factory_station: sized_type(e, "factoryStation", 104)?,
+            dynamic_growth: sized_type(e, "dynamicGrowth", 16)?,
             teleport: match (at_path(e, "types.lastTransform"), at_path(e, "types.teleportCount")) {
                 (None, None) => None,
                 _ => {

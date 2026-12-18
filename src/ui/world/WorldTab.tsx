@@ -174,7 +174,11 @@ export function WorldTab({ worldPath, worlds = [], onPickWorld, cat, lang, busy,
 
   const newName = name ?? d.name ?? '';
   const next = chest && editable ? nextUpgrade(chest, ups) : null;
-  const chestLabel = (i: number) => fill(tx.chest, { n: i + 1 });
+  const chestLabel = (i: number) => {
+    const label = fill(tx.chest, { n: i + 1 });
+    const name = chests[i]?.name?.trim();
+    return name ? `${label} · ${name}` : label;
+  };
   const usedOf = (c: WorldChest) => (drafts[c.at] ?? chestEntries(c, cat)).filter((e) => e.count > 0).length;
   const model = chestModel(entries);
   const entryOf = (key: string) => entryAt(model, key);

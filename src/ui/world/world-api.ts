@@ -21,6 +21,8 @@ export type WorldChest = {
   prefab: number;
   capacity: number;
   items: WorldItem[];
+  /** Название, которое игрок дал сундуку в игре; null — без названия. */
+  name?: string | null;
   /** Причина «только чтение»; null — правка на месте разрешена. */
   readOnly: string | null;
   /** Во что сундук можно улучшить, по порядку; пусто — не улучшается. */

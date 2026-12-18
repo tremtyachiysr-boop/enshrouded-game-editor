@@ -278,6 +278,11 @@ pub struct Chest {
     /// Конец записи сундука (смещение после последнего предмета).
     #[serde(skip)]
     pub end: usize,
+    /// Ключ названия, которое игрок дал сундуку в игре (строка в блоке `custom_strings`); `None` — без названия.
+    #[serde(skip)]
+    pub name_key: Option<[u8; 8]>,
+    /// Название сундука из `custom_strings`; `None` — названия нет или оно не нашлось.
+    pub name: Option<String>,
     /// Причина «только чтение»; `None` — сундук найден однозначно, правка на месте разрешена.
     pub read_only: Option<String>,
     /// Во что сундук можно улучшить, по порядку цепочки; пусто — не улучшается (последний в цепочке,
@@ -307,9 +312,17 @@ pub struct ChestUpgrade {
 }
 
 impl Chest {
-    /// Начало записи сундука (байт `01` перед префабом).
+    /// Начало записи сундука (байт признаков `01`/`09` перед префабом).
     fn start(&self) -> usize {
         self.at - 1
+    }
+    /// Байт рядов: сразу за префабом, у сундука с названием — за префабом и ключом названия.
+    fn rows_at(&self) -> usize {
+        self.at + 4 + if self.name_key.is_some() { NAME_KEY_LEN } else { 0 }
+    }
+    /// Байт `n` (число записей предметов).
+    fn n_at(&self) -> usize {
+        self.rows_at() + 1
     }
     fn overlaps(&self, other: &Chest) -> bool {
         self.start() < other.end && other.start() < self.end
@@ -347,24 +360,38 @@ fn read_item(b: &[u8], p: usize, capacity: u16, cat: &Catalog) -> Option<(ChestI
     Some((ChestItem { slot: item.slot, id: item.id, count: item.count, flags: rest[7], level: item.level, at: p, item }, q))
 }
 
+/// Байт признаков перед префабом: `01` — сундук без названия, `09` — с названием (бит 3; за префабом
+/// стоит `u64` ключ строки в `custom_strings`). Сверено 18.12 по двум сундукам, названным в игре
+/// (сборка 27410447, `сейвы-копии/песочница/сундуки-с-названием-2026-12-18`).
+const CHEST_PLAIN: u8 = 0x01;
+const CHEST_NAMED: u8 = 0x09;
+const NAME_KEY_LEN: usize = 8;
+
 /// Сундук с префабом на позиции `o`, если всё сходится:
-/// байт перед префабом `01`; префаб — известный сундук; байт рядов = вместимость / 8;
+/// байт перед префабом `01` или `09` (тогда за префабом 8 байт ключа названия); префаб — известный сундук; байт рядов = вместимость / 8;
 /// `n` не больше вместимости; каждая запись разбирается, id предмета известен, флаги известны;
 /// слоты строго по возрастанию и меньше вместимости.
 fn chest_at(b: &[u8], o: usize, cat: &Catalog) -> Option<Chest> {
-    if o == 0 || b[o - 1] != 1 || o + 6 > b.len() {
+    let named = match o.checked_sub(1).map(|i| b[i]) {
+        Some(CHEST_PLAIN) => false,
+        Some(CHEST_NAMED) => true,
+        _ => return None,
+    };
+    let rows = o + 4 + if named { NAME_KEY_LEN } else { 0 };
+    if rows + 2 > b.len() {
         return None;
     }
     let prefab = get_u32(b, o);
     let capacity = cat.capacity(prefab)?;
-    if u16::from(b[o + 4]) * 8 != capacity {
+    if u16::from(b[rows]) * 8 != capacity {
         return None;
     }
-    let n = b[o + 5];
+    let name_key: Option<[u8; 8]> = if named { Some(b[o + 4..rows].try_into().ok()?) } else { None };
+    let n = b[rows + 1];
     if u16::from(n) > capacity {
         return None;
     }
-    let mut p = o + 6;
+    let mut p = rows + 2;
     let mut items = Vec::with_capacity(n as usize);
     for _ in 0..n {
         let (it, q) = read_item(b, p, capacity, cat)?;
@@ -374,7 +401,7 @@ fn chest_at(b: &[u8], o: usize, cat: &Catalog) -> Option<Chest> {
         items.push(it);
         p = q;
     }
-    Some(Chest { at: o, prefab, capacity, items, end: p, read_only: None, upgrades: vec![], enchant: None })
+    Some(Chest { at: o, prefab, capacity, items, end: p, name_key, name: None, read_only: None, upgrades: vec![], enchant: None })
 }
 
 /// Начало потока сущностей: `u16 N`, затем N GUID по 16 байт.
@@ -414,7 +441,8 @@ pub fn read_chests_of(b: &[u8], cat: &Catalog, version: u32) -> Vec<Chest> {
     for c in &mut found {
         if clash.contains(&c.at) {
             c.read_only = Some("chest-overlap".into());
-        } else if !anchor_ok(b, c.at, version) {
+        } else if !anchor_ok(b, c.at, version) || (version == ENTITY_V21 && c.name_key.is_some()) {
+            // сундук с названием видели только в версии 24
             c.read_only = Some("chest-odd".into());
         } else if c.items.iter().any(|i| u32::from(i.count) > cat.max_stack(i.id).unwrap_or(0).max(1)) {
             c.read_only = Some("chest-big-stack".into());
@@ -545,11 +573,41 @@ pub fn world_view(file: &[u8], cat: &Catalog, codec: &dyn Codec) -> Result<World
         .ok()
         .and_then(|m| read_name(&m))
         .map(|(n, _)| n);
-    let (chests, problem) = match find_block(&layout, ENTITY_BLOCK, ENTITY_KIND).and_then(|(_, raw, v)| Ok((unpack(raw, codec)?, v))) {
+    let (mut chests, problem) = match find_block(&layout, ENTITY_BLOCK, ENTITY_KIND).and_then(|(_, raw, v)| Ok((unpack(raw, codec)?, v))) {
         Ok((b, v)) => (read_chests_of(&b, cat, v), None),
         Err(e) => (vec![], Some(format!("world-unreadable|{e}"))),
     };
+    if chests.iter().any(|c| c.name_key.is_some()) {
+        let names = find_block(&layout, STRINGS_BLOCK, STRINGS_KIND)
+            .and_then(|(_, raw, _)| unpack(raw, codec))
+            .ok()
+            .and_then(|b| read_strings(&b))
+            .unwrap_or_default();
+        for c in &mut chests {
+            c.name = c.name_key.and_then(|k| names.get(&k).cloned());
+        }
+    }
     Ok(WorldView { name, chests, problem })
+}
+
+/// Строки, которые игрок ввёл в игре (названия сундуков, дверей): `u32 n`, затем n × (`u64 ключ`,
+/// `u32 длина`, байты UTF-8). Сущность ссылается на строку ключом.
+const STRINGS_BLOCK: &str = "custom_strings";
+const STRINGS_KIND: (u8, &[u32]) = (4, &[2]);
+
+/// Ключ → строка из тела `custom_strings`; `None` — тело не того вида (тогда названий нет вовсе).
+fn read_strings(b: &[u8]) -> Option<HashMap<[u8; 8], String>> {
+    let n = usize::try_from(get_u32(b.get(..4)?, 0)).ok()?;
+    let mut p = 4;
+    let mut out = HashMap::new();
+    for _ in 0..n {
+        let key: [u8; 8] = b.get(p..p + 8)?.try_into().ok()?;
+        let len = usize::try_from(get_u32(b.get(p + 8..p + 12)?, 0)).ok()?;
+        let text = std::str::from_utf8(b.get(p + 12..p + 12 + len)?).ok()?;
+        out.insert(key, text.to_string());
+        p += 12 + len;
+    }
+    (p == b.len()).then_some(out)
 }
 
 // ---------------------------------------------------------------- правка
@@ -882,7 +940,7 @@ fn apply_contents(body: &[u8], version: u32, chests: &[Chest], edits: &[&WorldEd
     let mut from = table_end;
     for p in &plan {
         let c = p.c;
-        let head = c.at + 5; // байт n (после префаба и байта рядов)
+        let head = c.n_at(); // байт n (после префаба, ключа названия и байта рядов)
         let start = if p.to.is_some() { c.at.checked_sub(3).ok_or("записи сундуков пересекаются")? } else { head };
         let end = if p.contents.is_some() { c.end } else { head };
         if start < from || end > body.len() {
@@ -897,8 +955,9 @@ fn apply_contents(body: &[u8], version: u32, chests: &[Chest], edits: &[&WorldEd
             }
             let rows = u8::try_from(to.slots / 8).map_err(|_| "слишком много ячеек")?;
             out.extend_from_slice(&index_of[&to.item].to_le_bytes());
-            out.push(1);
+            out.push(body[c.start()]); // признаки: с названием или без — как было
             out.extend_from_slice(&to.item.to_le_bytes());
+            out.extend_from_slice(&body[c.at + 4..c.rows_at()]); // ключ названия — как был
             out.push(rows);
             regions.push(Region { old: (start, head), new: (new_start, out.len()) });
         }
@@ -950,6 +1009,9 @@ fn apply_contents(body: &[u8], version: u32, chests: &[Chest], edits: &[&WorldEd
         if Some(new.at) != moved(old.at) {
             return Err("после правки сундуки читаются не на своих местах".into());
         }
+        if new.name_key != old.name_key {
+            return Err(format!("после правки у сундука @{} другое название", old.at));
+        }
         let want: Vec<&KnownItem> = match plan.iter().find(|p| p.c.at == old.at) {
             Some(p) => {
                 if new.read_only.is_some() {
@@ -988,6 +1050,7 @@ fn same_layout(a: &[Chest], b: &[Chest]) -> bool {
             x.at == y.at
                 && x.end == y.end
                 && x.prefab == y.prefab
+                && x.name_key == y.name_key
                 && x.read_only == y.read_only
                 && x.items.len() == y.items.len()
                 && x.items.iter().zip(&y.items).all(|(i, j)| i.at == j.at && i.slot == j.slot && i.id == j.id && i.flags == j.flags)
@@ -1461,6 +1524,47 @@ mod tests {
         let mut b = body(recs);
         b.splice(19..21, [0x40, 0x00, 0x20]);
         b
+    }
+
+    /// Тело версии 24 с одним сундуком с названием: байт признаков `09`, за префабом ключ названия.
+    fn named24(recs: &[(u8, u32, u16)]) -> Vec<u8> {
+        let mut b = body24_tpl(recs);
+        let at = read_chests_of(&b, &cat(), ENTITY_V24)[0].at;
+        b[at - 1] = CHEST_NAMED;
+        b.splice(at + 4..at + 4, [0x16, 0x9a, 0xf6, 0x36, 0x76, 0xd6, 0xd5, 0x82]);
+        b
+    }
+
+    #[test]
+    fn named_chest_reads_edits_and_upgrades_with_its_key() {
+        let c = cat();
+        let key = [0x16, 0x9a, 0xf6, 0x36, 0x76, 0xd6, 0xd5, 0x82];
+        let b = named24(&[(0, WOOD, 5), (31, WOOD, 7)]);
+        let cs = read_chests_of(&b, &c, ENTITY_V24);
+        assert_eq!(cs.len(), 1);
+        assert_eq!(cs[0].name_key, Some(key));
+        assert!(cs[0].read_only.is_none());
+        assert_eq!(cs[0].items.iter().map(|i| (i.slot, i.count)).collect::<Vec<_>>(), [(0, 5), (31, 7)]);
+        // в версии 21 сундук с названием не встречался — только чтение
+        let mut b21 = b.clone();
+        b21.splice(19..22, [0x40, 0x80]);
+        assert_eq!(read_chests_of(&b21, &c, ENTITY_V21)[0].read_only.as_deref(), Some("chest-odd"));
+        // новое содержимое: ключ на месте, обратно — те же байты
+        let e = WorldEdit::Chest { chest: cs[0].at, prefab: CHEST, before: cs[0].items.iter().map(|i| i.item.clone()).collect(), after: vec![] };
+        let out = apply_contents(&b, ENTITY_V24, &cs, &[&e], &c).unwrap();
+        let again = read_chests_of(&out, &c, ENTITY_V24);
+        assert_eq!((again[0].name_key, again[0].items.len()), (Some(key), 0));
+        let back = WorldEdit::Chest { chest: again[0].at, prefab: CHEST, before: vec![], after: cs[0].items.iter().map(|i| i.item.clone()).collect() };
+        assert_eq!(apply_contents(&out, ENTITY_V24, &again, &[&back], &c).unwrap(), b);
+        // улучшение: байт признаков и ключ остаются, префаб и ряды — нового сундука
+        let e = WorldEdit::Upgrade { chest: cs[0].at, prefab: CHEST, to: MAGIC_56 };
+        let out = apply_contents(&b, ENTITY_V24, &cs, &[&e], &c).unwrap();
+        let again = read_chests_of(&out, &c, ENTITY_V24);
+        let at = again[0].at;
+        assert_eq!((again[0].prefab, again[0].capacity, again[0].name_key), (MAGIC_56, 56, Some(key)));
+        assert_eq!(out[at - 1], CHEST_NAMED);
+        assert_eq!(out[at + 12], 7, "рядов 56 / 8 — за ключом названия");
+        assert_eq!(out[at + 4 + 8 + 1..], b[cs[0].at + 4 + 8 + 1..], "записи и всё после — прежние");
     }
 
     #[test]

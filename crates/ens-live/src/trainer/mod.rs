@@ -9,6 +9,7 @@ pub mod control;
 pub mod daytime;
 pub mod fall;
 pub mod hold;
+pub mod instant;
 pub mod inv;
 pub mod slot;
 pub mod teleport;

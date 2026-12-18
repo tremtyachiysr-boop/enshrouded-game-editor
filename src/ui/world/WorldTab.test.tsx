@@ -257,6 +257,15 @@ describe('WorldTab', () => {
     expect(btn().classList.contains('is-changed')).toBe(false);
   });
 
+  it('название сундука из игры — в списке и в заголовке окна сундука', async () => {
+    const named = { ...opened, chests: chests.map((c, i) => (i === 2 ? { ...c, name: 'Еда' } : c)) };
+    show({ chests: vi.fn(async () => named), writeSlot: vi.fn() });
+    await waitFor(() => screen.getByText('Сундук 3 · Еда'));
+    expect(screen.getByText('Сундук 1')).toBeTruthy();
+    fireEvent.click(screen.getByText('Сундук 3 · Еда'));
+    expect(screen.getAllByText((_, el) => !!el?.textContent?.startsWith('Сундук 3 · Еда —')).length).toBeGreaterThan(0);
+  });
+
   it('поиск: заголовок «Найти предмет», в поле — подсказка бегущей строкой', async () => {
     show(api());
     await waitFor(() => screen.getByText('Сундук 1'));

@@ -35,7 +35,9 @@
       "playerState": { "name": "keen::ecs::PlayerState", "hash": "0x6FF967BB", "size": 104 },
       "fallDamage": { "name": "keen::ecs::FallDamage", "hash": "0xEC76DB63", "size": 16 },
       "lastTransform": { "name": "keen::ecs::LastTransform", "hash": "0x4B6ABCF9", "size": 72 },
-      "teleportCount": { "name": "keen::ecs::TeleportCount", "hash": "0xBFFE34EF", "size": 16 }
+      "teleportCount": { "name": "keen::ecs::TeleportCount", "hash": "0xBFFE34EF", "size": 16 },
+      "factoryStation": { "name": "keen::ecs::FactoryStation", "hash": "0x05599679", "size": 104 },
+      "dynamicGrowth": { "name": "keen::ecs::DynamicGrowth", "hash": "0x48A1B98B", "size": 16 }
     },
     "daytime": {
       "singleton": "g38_daytime::Daytime",
@@ -239,6 +241,8 @@
     { "id": "hold.runSpeed", "kind": "hold", "verifiedInGame": true },
     { "id": "hold.durability", "kind": "hold", "verifiedInGame": true },
     { "id": "hold.stacks", "kind": "hold", "verifiedInGame": true },
-    { "id": "hold.timeOfDay", "kind": "hold", "verifiedInGame": true }
+    { "id": "hold.timeOfDay", "kind": "hold", "verifiedInGame": true },
+    { "id": "hold.instantProduction", "kind": "hold", "verifiedInGame": true },
+    { "id": "hold.instantGrowth", "kind": "hold", "verifiedInGame": true }
   ]
 }

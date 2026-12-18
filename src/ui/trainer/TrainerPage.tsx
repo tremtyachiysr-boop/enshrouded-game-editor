@@ -39,13 +39,22 @@ function numText(v: number, n: Num): string {
   return n.unit === 'x' ? `×${s}` : n.unit === '%' ? `${s} %` : s;
 }
 
-/** Ввод: «×1,5», «50 %», «1000» → число в пределах и по шагу; не число — прежнее. */
+const clampNum = (v: number, n: Num) => Math.min(n.max, Math.max(n.min, Math.round(v * 1000) / 1000));
+
+/** Ввод: «×1,5», «50 %», «1000» → число в пределах и с точностью ввода (`input`, иначе шаг); не число — прежнее. */
 export function parseNum(text: string, prev: number, n: Num): number {
   const raw = text.replace(/[×x%\s]/gi, '').replace(',', '.');
   const v = raw === '' ? NaN : Number(raw);
   if (!Number.isFinite(v)) return prev;
-  const stepped = Math.round(v / n.step) * n.step;
-  return Math.min(n.max, Math.max(n.min, Math.round(stepped * 1000) / 1000));
+  const q = n.input ?? n.step;
+  return clampNum(Math.round(v / q) * q, n);
+}
+
+/** Кнопка +/−: к следующему делению шага (×1,5 + 1 → ×2, ×0,1 + 1 → ×1), в пределах. */
+export function stepNum(value: number, d: 1 | -1, n: Num): number {
+  const k = Math.round((value / n.step) * 1000) / 1000;
+  const next = (d > 0 ? Math.floor(k) + 1 : Math.ceil(k) - 1) * n.step;
+  return clampNum(next, n);
 }
 
 function NumberBox({ n, value, disabled, onChange, lang }: { n: Num; value: number; disabled: boolean; onChange: (v: number) => void; lang: Lang }) {
@@ -56,7 +65,7 @@ function NumberBox({ n, value, disabled, onChange, lang }: { n: Num; value: numb
     setText(null);
     if (v !== value) onChange(v);
   };
-  const step = (d: number) => onChange(Math.min(n.max, Math.max(n.min, Math.round((value + d * n.step) * 1000) / 1000)));
+  const step = (d: 1 | -1) => onChange(stepNum(value, d, n));
   return (
     <div className="kit-number__row trainer-number">
       <button type="button" className="kit-number__step" title={t('kit.decrease', lang)} disabled={disabled || value <= n.min} onClick={() => step(-1)}>−</button>
