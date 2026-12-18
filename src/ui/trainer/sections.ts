@@ -36,7 +36,7 @@ const none: Control = { kind: 'none' };
 /** Множитель «×k» (единицы игры = показанные). */
 const times = (min: number, max: number, step: number, def: number, input?: number): Control =>
   ({ kind: 'number', min, max, step, def, unit: 'x', ...(input !== undefined && { input }) });
-/** Множитель (решение 18.12): кнопки +/− — целыми ×1, вручную — до десятых. */
+/** Множитель: кнопки +/− — целыми ×1, вручную — до десятых. */
 const mult = (min: number, max: number, def: number): Control => times(min, max, 1, def, 0.1);
 
 /** Поле `NetworkPlayerAttributes` (сервер, иначе клиент). */
@@ -53,20 +53,20 @@ function net(field: string, fmt: (n: number) => string = String) {
 export const SECTIONS: Section[] = [
   {
     id: 'player', title: { key: 'trainer.sec.player' }, rows: [
-      // Две колонки, заполнение по строкам. Левая сверху вниз: здоровье, мана, выносливость, фокус,
-      // время в Пелене (порядок задал пользователь 06.12). Комфорт — уровень 0…255 (как в игре).
+      // Две колонки, заполнение по строкам. Левая сверху вниз: здоровье, мана, выносливость, фокус; правая: время
+      // в Пелене, кислород, температура, комфорт. Комфорт — уровень 0…255 (как в игре).
       { id: 'health', label: { stat: 'health' }, control: toggle, hold: 'health' },
+      { id: 'fogResistance', label: { stat: 'fogResistanceDuration' }, control: toggle, hold: 'fogResistance' },
       { id: 'mana', label: { stat: 'mana' }, control: toggle, hold: 'mana' },
       { id: 'oxygen', label: { stat: 'oxygen' }, control: toggle, hold: 'oxygen' },
       { id: 'stamina', label: { stat: 'stamina' }, control: toggle, hold: 'stamina' },
       { id: 'bodyHeat', label: { stat: 'bodyHeat' }, control: toggle, hold: 'bodyHeat' },
       { id: 'focus', label: { key: 'trainer.fn.focus' }, control: toggle, hold: 'focus' },
       { id: 'comfort', label: { key: 'trainer.fn.comfort' }, control: { kind: 'number', min: 0, max: 255, step: 1, def: 30 }, hold: 'comfort' },
-      { id: 'fogResistance', label: { stat: 'fogResistanceDuration' }, control: toggle, hold: 'fogResistance' },
     ],
   },
   {
-    // Сразу под блоком со здоровьем (пользователь 18.12). Пока включено — работающие станции и растущие
+    // Сразу под блоком со здоровьем. Пока включено — работающие станции и растущие
     // растения мира сразу доходят до готового (instant.rs); часы игры и настройки мира не меняются.
     id: 'base', title: { key: 'trainer.sec.base' }, rows: [
       { id: 'instantProduction', label: { key: 'trainer.fn.instantProduction' }, control: toggle, hold: 'instantProduction' },
