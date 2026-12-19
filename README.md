@@ -2,38 +2,6 @@
 
 An unofficial save editor, world map and trainer for single-player Enshrouded on Windows.
 
-## What it does
-
-- **Save Editor.** Opens your character and world saves. You can change inventory, equipment, skills, stats, recipes, chests and more. Skill sets let you save a skill tree and load it again or share it as a file. Chests can be upgraded and enchanted, as in the game, chests you named in the game show their name, and the Max stack button sets every stack in a chest to the max.
-- **Map.** Shows the world map with your progress, fog of war, your Flame Altars, places of legendary and epic items, bosses and, while the game runs, where your character is. With the trainer on, you can teleport to a point on the map or to a Flame Spire platform.
-- **Trainer.** While the game is running, it can hold values such as health, mana and stamina, change damage, experience and movement, set the time of day, and make workshops finish their whole queue and crops grow to ripe at once. When you switch a feature off or close the game, the original values are put back.
-
-The program works offline. It does not download anything, and it does not install anything.
-
-## No game materials inside
-
-The program and this repository contain no game materials. On the first start the program finds your Enshrouded installation and reads item data, texts, icons, interface pictures, fonts and the map from it (about 2 minutes, once per game version). It keeps them only on your computer, in `%LOCALAPPDATA%\local.enshrouded.editor\game-assets`. Game files are only read, never changed.
-
-## Screenshots
-
-![Character and skill tree](images/01-character-and-skills.png)
-![Skill sets](images/02-skill-sets.png)
-![Chests](images/03-chests.png)
-![World map and progress](images/04-world-map.png)
-![Item editor](images/05-item-editor.png)
-![Trainer](images/08-trainer.png)
-![Live map and teleport](images/10-live-map.png)
-![First start](images/11-first-start.png)
-
-## Download
-
-Ready-to-run builds:
-
-- **Nexus Mods:** https://www.nexusmods.com/enshrouded/mods/491
-- **GitHub:** the [Releases](https://github.com/tremtyachiysr-boop/enshrouded-game-editor/releases) page of this repository
-
-The program is a single `.exe`. Run it; no installer is needed.
-
 <details>
 <summary><h2>Version history</h2></summary>
 
@@ -108,6 +76,38 @@ The program is a single `.exe`. Run it; no installer is needed.
 - Supports Steam build 27093864 (game version 1317040).
 
 </details>
+
+## What it does
+
+- **Save Editor.** Opens your character and world saves. You can change inventory, equipment, skills, stats, recipes, chests and more. Skill sets let you save a skill tree and load it again or share it as a file. Chests can be upgraded and enchanted, as in the game, chests you named in the game show their name, and the Max stack button sets every stack in a chest to the max.
+- **Map.** Shows the world map with your progress, fog of war, your Flame Altars, places of legendary and epic items, bosses and, while the game runs, where your character is. With the trainer on, you can teleport to a point on the map or to a Flame Spire platform.
+- **Trainer.** While the game is running, it can hold values such as health, mana and stamina, change damage, experience and movement, set the time of day, and make workshops finish their whole queue and crops grow to ripe at once. When you switch a feature off or close the game, the original values are put back.
+
+The program works offline. It does not download anything, and it does not install anything.
+
+## No game materials inside
+
+The program and this repository contain no game materials. On the first start the program finds your Enshrouded installation and reads item data, texts, icons, interface pictures, fonts and the map from it (about 2 minutes, once per game version). It keeps them only on your computer, in `%LOCALAPPDATA%\local.enshrouded.editor\game-assets`. Game files are only read, never changed.
+
+## Screenshots
+
+![Character and skill tree](images/01-character-and-skills.png)
+![Skill sets](images/02-skill-sets.png)
+![Chests](images/03-chests.png)
+![World map and progress](images/04-world-map.png)
+![Item editor](images/05-item-editor.png)
+![Trainer](images/08-trainer.png)
+![Live map and teleport](images/10-live-map.png)
+![First start](images/11-first-start.png)
+
+## Download
+
+Ready-to-run builds:
+
+- **Nexus Mods:** https://www.nexusmods.com/enshrouded/mods/491
+- **GitHub:** the [Releases](https://github.com/tremtyachiysr-boop/enshrouded-game-editor/releases) page of this repository
+
+The program is a single `.exe`. Run it; no installer is needed.
 
 ## Requirements
 
