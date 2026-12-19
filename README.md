@@ -34,6 +34,81 @@ Ready-to-run builds:
 
 The program is a single `.exe`. Run it; no installer is needed.
 
+<details>
+<summary><h2>Version history</h2></summary>
+
+### 1.4.3
+
+- Chests tab: a new gold button **Max stack** under each chest that you can change. It sets every stackable item in that chest to its max stack. Press **Save** to write it.
+- Character: if you placed more than one marker of your own on the map, the editor shows the character name again. Before, it showed "?" instead of the name.
+- Supports Steam build 27410447 (Hotfix #9, game version 1326332).
+
+### 1.4.2
+
+- Chests tab: a chest that you gave a name in the game now shows its items. Before, the editor skipped such a chest. Thanks to Bokkoors for the report!
+- Chests tab: a chest with a name shows that name in the list, in the chest window and in search results, for example "Chest 3 · Wood".
+- Trainer: new block **Workshops and crops**. **Instant production**: while it is on, production stations give the whole queue at once, as long as you have the materials. **Instant growth**: plants grow to ripe at once, or up to the growth limit if you set one. The game clock, day and night and world settings stay as they are.
+- Trainer: the Take no damage switch is gone. Health still makes you immortal, and No fall damage still has its own switch.
+- Trainer: the Player block has a fixed order. Left column: Health, Mana, Stamina, Focus. Right column: time in the Shroud, Oxygen, body temperature, Comfort.
+- Trainer: the − and + buttons of multipliers (critical damage, damage, speed, experience) now change the value by a whole ×1. You can still type any value with one decimal place, for example ×2.5. Bow draw time still changes by 0.1.
+- Supports Steam build 27410447 (Hotfix #9, game version 1326332). After a game update all functions work right away, as in 1.4.1.
+
+### 1.4.1
+
+- Supports the game update of 15 December (Hotfix #9, game version 1326332).
+- After a game update all functions of the program work right away. The trainer no longer turns functions off on a new game version, and the program no longer shows "New game version".
+
+### 1.4
+
+- Recipes: Flame level of the world. A new World block on the Recipes tab shows it; change it with − and +. Recipes of a higher Flame level become available in the game. Your character's Flame steps change together with it.
+- Map: new marker layers: Legendary Items, Epic Items and Bosses.
+- Trainer: Health now makes you immortal.
+- All tabs: rows, labels, buttons and cards look the same everywhere.
+
+### 1.3.2
+
+- Chests tab: choose the world, the same way you choose a save. If there is only one world in the save folder, it opens right away. "Open file" with a world file opens it as the world for the current character. The program remembers your choice.
+- Trainer: Max stack now fills the first row of the backpack too.
+- Recipes: the Unlock button and the Unlocked / Locked labels are the same size in every row.
+
+### 1.3.1
+
+- No more "Different game version" window after updating from an older version of the program.
+- The About window shows one line: which Steam build and game version the program is made for.
+
+### 1.3
+
+- Trainer switches stay on when you die, teleport, travel or load. The trainer waits until your character is back and goes on by itself.
+- Supports the game update of 9 December (Hotfix #8, game version 1321983).
+
+### 1.2.1
+
+- The trainer works with mods that change the running game. A window warns you, and you can turn it on at your own risk. Your saves are copied first.
+
+### 1.2
+
+- A character with the Fell Curse opens in full.
+- Characters changed by mods (extra skill points, level above 50) can be saved.
+- Backups work when Documents cannot be written to (OneDrive, Proton and similar).
+- If a save has something unknown, the character still opens: level, skills and recipes can be changed, the unknown part is kept as it is.
+
+### 1.1
+
+- Dyed items are read correctly, and dye can be picked or removed in the item window.
+- The program opens the save you used last time.
+- Game files changed by mods no longer stop the first start. The reason of a failed first start is shown and written to first-run.log.
+
+### 1.0
+
+- Save Editor: level and experience, skill tree with skill sets, Shroud Roots and Elixir Wells, inventory and equipment, recipes, chests (change items, upgrade, enchant), backups.
+- Map: points of interest with your progress, filters, fog of war, check lists, your position while the game runs, teleport.
+- Trainer: hold health, mana, stamina and more; combat, inventory, experience and movement changes; time of day. Original values come back when you turn a function off or close the game.
+- No game materials inside: on the first start the program reads them from your installed Enshrouded (about 2 minutes, once per game version) and keeps them on your computer.
+- Support for new game versions can come as a small signed support file, without a new exe (About window, "Add support file").
+- Supports Steam build 27093864 (game version 1317040).
+
+</details>
+
 ## Requirements
 
 - Windows 10 or 11 (64-bit)
