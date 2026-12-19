@@ -8,8 +8,11 @@ use crate::wire::{len_u32, put_u32, Cursor, Parsed};
 
 const GUID_LEN: usize = 16;
 const RESERVED_LEN: usize = 24;
-/// Длина секции бита 0 до байта длины строки.
-const PLACE_FIXED: usize = 33;
+/// Секция бита 0 — список меток: `u32` число меток, затем у каждой метки 29 байт,
+/// байт длины названия и само название (UTF-8). Байты секции хранятся как есть.
+const PLACE_COUNT: usize = 4;
+/// Длина метки до байта длины названия.
+const MARK_FIXED: usize = 29;
 const MASK_KNOWN: u8 = 0x0F;
 
 pub(crate) const V3: u32 = 3;
@@ -43,9 +46,8 @@ pub(crate) fn decode(data: &[u8], version: u32) -> Parsed<CharacterData> {
         return Err(format!("неизвестные биты маски секций 0x{mask:02X}"));
     }
     let place = if mask & 1 != 0 {
-        let rest = c.rest();
-        let text_len = *rest.get(PLACE_FIXED).ok_or("секция места обрывается")? as usize;
-        Some(Bytes::from(c.take(PLACE_FIXED + 1 + text_len)?))
+        let len = place_len(c.rest())?;
+        Some(Bytes::from(c.take(len)?))
     } else {
         None
     };
@@ -84,6 +86,21 @@ pub(crate) fn decode(data: &[u8], version: u32) -> Parsed<CharacterData> {
         last,
         extra,
     })
+}
+
+/// Длина секции меток в начале `data`; секция не помещается — ошибка.
+fn place_len(data: &[u8]) -> Parsed<usize> {
+    let head = data.get(..PLACE_COUNT).ok_or("секция места обрывается")?;
+    let count = u32::from_le_bytes([head[0], head[1], head[2], head[3]]) as usize;
+    let mut at = PLACE_COUNT;
+    for _ in 0..count {
+        let text_len = *data.get(at + MARK_FIXED).ok_or("секция места обрывается")? as usize;
+        at += MARK_FIXED + 1 + text_len;
+        if at > data.len() {
+            return Err("секция места обрывается".into());
+        }
+    }
+    Ok(at)
 }
 
 pub(crate) fn encode(cd: &CharacterData) -> Parsed<Vec<u8>> {
@@ -169,9 +186,70 @@ pub(crate) fn validate(cd: &CharacterData, orig: &CharacterData) -> Parsed<()> {
     }
     if let Some(place) = &cd.place {
         let p = place.as_slice();
-        if p.len() <= PLACE_FIXED || p.len() != PLACE_FIXED + 1 + p[PLACE_FIXED] as usize {
-            return Err("секция места: длина не совпадает с байтом длины строки".into());
+        if place_len(p).ok() != Some(p.len()) {
+            return Err("секция места: длина не совпадает с числом меток и длинами названий".into());
         }
     }
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn mark(d: &mut Vec<u8>, text: &str) {
+        d.extend_from_slice(&[0, 0, 0x80, 0x06, 0x97, 0x20]);
+        d.extend_from_slice(&[0; 12]);
+        d.extend_from_slice(&[0xE0, 0x9C, 0x22, 0x08, 0, 0, 3, 0x2D, 0xD0, 0x2F, 0xFE]);
+        d.push(text.len() as u8);
+        d.extend_from_slice(text.as_bytes());
+    }
+
+    /// Блок версии 4 с `marks` метками карты (у игрока две свои метки — 19.12.2026).
+    fn body(marks: &[&str]) -> Vec<u8> {
+        let mut d = vec![0u8];
+        d.extend_from_slice(&0xB640_7B93u32.to_le_bytes());
+        d.extend_from_slice(&4u32.to_le_bytes());
+        d.extend_from_slice(b"Hero");
+        d.extend_from_slice(&[7; GUID_LEN]);
+        d.extend_from_slice(&[0; RESERVED_LEN]);
+        d.extend_from_slice(&123u32.to_le_bytes());
+        d.extend_from_slice(&0u32.to_le_bytes());
+        d.push(0);
+        d.push(0x0F);
+        d.extend_from_slice(&(marks.len() as u32).to_le_bytes());
+        for m in marks {
+            mark(&mut d, m);
+        }
+        for ids in [&[11u32, 12][..], &[21], &[]] {
+            d.extend_from_slice(&(ids.len() as u32).to_le_bytes());
+            for id in ids {
+                d.extend_from_slice(&id.to_le_bytes());
+            }
+        }
+        d.extend_from_slice(&5u32.to_le_bytes());
+        d.push(0);
+        d
+    }
+
+    #[test]
+    fn reads_any_number_of_map_marks_and_writes_same_bytes() {
+        for marks in [&[][..], &["Озеро/Кремний"], &["Пользовательский маркер", "Пользовательский маркер"]] {
+            let data = body(marks);
+            let cd = decode(&data, V4).unwrap();
+            assert_eq!(cd.name, "Hero");
+            assert_eq!(cd.list1, Some(vec![11, 12]));
+            assert_eq!(cd.list2, Some(vec![21]));
+            assert_eq!(cd.last, 5);
+            assert_eq!(encode(&cd).unwrap(), data);
+            validate(&cd, &cd).unwrap();
+        }
+    }
+
+    #[test]
+    fn cut_marks_section_is_an_error() {
+        let data = body(&["Пользовательский маркер", "Пользовательский маркер"]);
+        let cut_at = data.len() - 60;
+        assert!(decode(&data[..cut_at], V4).is_err());
+    }
 }

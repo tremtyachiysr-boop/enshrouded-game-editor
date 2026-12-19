@@ -20,7 +20,7 @@ import { cellMenuItems } from '../character/cell-menu';
 import { hasItem, itemIcon, itemName, rarityColor, shownItem } from '../character/item-view';
 import { SlotGrid } from '../character/SlotGrid';
 import {
-  applyChestAction, chestEntries, chestKeys, chestModel, canEnchant, chestNow, editsOf, enchantIn, freeCells, nextUpgrade, upgradeIn, type ChestAction, type Drafts, type Upgrades,
+  applyChestAction, chestEntries, chestKeys, chestModel, canEnchant, chestNow, editsOf, enchantIn, freeCells, maxAllStacks, nextUpgrade, upgradeIn, type ChestAction, type Drafts, type Upgrades,
 } from './chest-edit';
 import { tauriWorldApi, type WorldApi, type WorldChest, type WorldEdit, type WorldItem, type WorldOpened } from './world-api';
 import { itemKey, nameProblem, searchWorld, totalOf } from './world-edits';
@@ -285,6 +285,15 @@ export function WorldTab({ worldPath, worlds = [], onPickWorld, cat, lang, busy,
                 {editable && canEnchant(chest, ups) && (
                   <div className="world-enchant">
                     <Button title={tx.enchantHint} onClick={() => setUps((u) => enchantIn(u, chest))}>{tx.enchant}</Button>
+                  </div>
+                )}
+                {/* «Максимальный стак» для всего сундука — как «Зачаровать»: по центру полосы, золотая */}
+                {editable && (
+                  <div className="world-enchant">
+                    <Button variant="primary" title={tx.maxStackHint} disabled={maxAllStacks(entries, cat) === entries}
+                      onClick={() => { const next = maxAllStacks(entries, cat); if (next !== entries) setDrafts((d) => ({ ...d, [chest.at]: next })); }}>
+                      {tx.maxStack}
+                    </Button>
                   </div>
                 )}
               </div>

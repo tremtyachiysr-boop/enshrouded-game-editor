@@ -62,6 +62,21 @@ export function applyChestAction(entries: ItemEntry[], capacity: number, a: Ches
   return next === inv ? entries : next.main;
 }
 
+/**
+ * «Максимальный стак» для всего сундука: каждый складываемый предмет (максимум стопки больше 1) — до максимума.
+ * Пустые записи (количество 0) и предметы, которых нет в каталоге, не трогаем. Менять нечего — тот же список (===).
+ */
+export function maxAllStacks(entries: ItemEntry[], cat: Catalog): ItemEntry[] {
+  let changed = false;
+  const next = entries.map((e) => {
+    const max = cat.items.get(e.itemId)?.maxStack ?? 1;
+    if (e.count <= 0 || max <= 1 || e.count >= max) return e;
+    changed = true;
+    return { ...e, count: max };
+  });
+  return changed ? next : entries;
+}
+
 /** Свободных ячеек в сундуке. */
 export const freeCells = (entries: ItemEntry[], capacity: number): number =>
   chestKeys(capacity).filter((k) => !entryAt(chestModel(entries), k)).length;

@@ -184,6 +184,21 @@ describe('WorldTab', () => {
     ]);
   });
 
+  it('«Максимальный стак»: складываемые предметы сундука — до максимума, пустые записи и нескладываемые не трогает', async () => {
+    show(api());
+    await waitFor(() => screen.getByText('Сундук 1'));
+    const btn = screen.getByRole('button', { name: 'Максимальный стак' });
+    expect(btn.getAttribute('title')).toBe('Все предметы сундука, что складываются, — до максимального стака');
+    fireEvent.click(btn);
+    expect(edits()).toEqual([{ kind: 'chest', chest: 100, prefab: chestDef.id, before: chests[0].items.map((i) => i.item),
+      after: [rec(0, stack.id, stack.maxStack), rec(3, leveled.id, 1, 2), rec(9, stack.id, 0)] }]);
+    // всё уже на максимуме — кнопка закрыта
+    expect((screen.getByRole('button', { name: 'Максимальный стак' }) as HTMLButtonElement).disabled).toBe(true);
+    // сундук только для просмотра — кнопки нет
+    fireEvent.click(screen.getByText('Сундук 2'));
+    expect(screen.queryByRole('button', { name: 'Максимальный стак' })).toBeNull();
+  });
+
   it('зачарование: кнопка только у обычного сундука; вид магический того же размера, предметы остаются', async () => {
     show(api());
     await waitFor(() => screen.getByText('Сундук 4'));
