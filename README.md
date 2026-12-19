@@ -89,7 +89,8 @@ The program works offline. It does not download anything, and it does not instal
 
 The program and this repository contain no game materials. On the first start the program finds your Enshrouded installation and reads item data, texts, icons, interface pictures, fonts and the map from it (about 2 minutes, once per game version). It keeps them only on your computer, in `%LOCALAPPDATA%\local.enshrouded.editor\game-assets`. Game files are only read, never changed.
 
-## Screenshots
+<details>
+<summary><h2>Screenshots</h2></summary>
 
 ![Character and skill tree](images/01-character-and-skills.png)
 ![Skill sets](images/02-skill-sets.png)
@@ -99,6 +100,8 @@ The program and this repository contain no game materials. On the first start th
 ![Trainer](images/08-trainer.png)
 ![Live map and teleport](images/10-live-map.png)
 ![First start](images/11-first-start.png)
+
+</details>
 
 ## Download
 
