@@ -1,4 +1,4 @@
-# Enshrouded Game Editor
+# Enshrouded Game Editor (Save Editor - Map - Trainer)
 
 An unofficial save editor, world map and trainer for single-player Enshrouded on Windows.
 
