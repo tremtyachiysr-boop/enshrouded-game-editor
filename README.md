@@ -547,11 +547,17 @@ The map shows the places of the game world and what your character has done ther
 
 **Teleport.** Start the game, load your world, turn the trainer on (**Trainer** → **Activate**) and turn **Online** on. Then **right-click** a point on the map and click **Teleport here**. A right-click next to an Ancient Spire or your Flame Altar lands the character on its platform.
 
+![Map with the Online switch on: the character's position and the Teleport here menu](images/ui-map-teleport.png)
+
 ---
 
 ## Trainer
 
 The trainer changes values in the running game. It is for single-player. Start the game, load your world and click **Trainer** at the top.
+
+![Trainer: connection, player, workshops and combat](images/12-trainer.png)
+
+![Trainer: combat, inventory, experience, movement and time of day](images/ui-trainer-more.png)
 
 **Connection & safety**
 
@@ -689,6 +695,7 @@ It shows the program version and the Steam build and game version the program is
 ![Recipes and the Flame level](images/06-recipes.png)
 ![Map on the whole window](images/10-map-full-window.png)
 ![The 15 languages of the game](images/11-languages.png)
+![Trainer](images/12-trainer.png)
 
 </details>
 
