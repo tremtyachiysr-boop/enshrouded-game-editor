@@ -1,26 +1,31 @@
 /* @ts-self-types="./ens_save_wasm.d.ts" */
 
 /**
- * Исходные байты файла и модель (строка JSON) -> байты нового файла.
+ * Исходные байты файла и модель (строка JSON) -> байты нового файла. `items` — справочник предметов
+ * программы (`src/data/items.json`): по нему проверяются краски, как в программе.
  * @param {Uint8Array | number[]} bytes
  * @param {string} json
+ * @param {string} items
  * @returns {Uint8Array}
  */
-export function build(bytes, json) {
+export function build(bytes, json, items) {
     try {
         const retptr = wasm.__wbindgen_add_to_stack_pointer(-16) >>> 0;
-        let ptr0, len0, ptr1, len1;
+        let ptr0, len0, ptr1, len1, ptr2, len2;
         try {
             ptr0 = passArray8ToWasm0(bytes, wasm.__wbindgen_export);
             len0 = WASM_VECTOR_LEN;
             ptr1 = passStringToWasm0(json, wasm.__wbindgen_export, wasm.__wbindgen_export3);
             len1 = WASM_VECTOR_LEN;
+            ptr2 = passStringToWasm0(items, wasm.__wbindgen_export, wasm.__wbindgen_export3);
+            len2 = WASM_VECTOR_LEN;
         } catch (e) {
+            if (ptr2) { wasm.__wbindgen_export2(ptr2, len2 * 1, 1); }
             if (ptr1) { wasm.__wbindgen_export2(ptr1, len1 * 1, 1); }
             if (ptr0) { wasm.__wbindgen_export2(ptr0, len0 * 1, 1); }
             throw e;
         }
-        wasm.build(retptr, ptr0, len0, ptr1, len1);
+        wasm.build(retptr, ptr0, len0, ptr1, len1, ptr2, len2);
         var r0 = getDataViewMemory0().getInt32(retptr + 4 * 0, true);
         var r1 = getDataViewMemory0().getInt32(retptr + 4 * 1, true);
         var r2 = getDataViewMemory0().getInt32(retptr + 4 * 2, true);
@@ -28,9 +33,9 @@ export function build(bytes, json) {
         if (r3) {
             throw takeFromExternrefTable0(r2);
         }
-        var v3 = getArrayU8FromWasm0(r0, r1).slice();
+        var v4 = getArrayU8FromWasm0(r0, r1).slice();
         wasm.__wbindgen_export2(r0, r1 * 1, 1);
-        return v3;
+        return v4;
     } finally {
         wasm.__wbindgen_add_to_stack_pointer(16);
     }

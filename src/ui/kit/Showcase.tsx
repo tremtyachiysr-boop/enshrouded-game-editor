@@ -2,7 +2,7 @@ import { useState, type ReactNode } from 'react';
 import { t, type Lang, type MessageKey } from '../../i18n';
 import '../fonts.css';
 import '../theme.css';
-import { Button, ConfirmDialog, Modal, NumberField, Panel, Tabs, Toggle, Tooltip } from './index';
+import { Button, ConfirmDialog, LangSelect, Modal, NumberField, Panel, Tabs, Toggle, Tooltip } from './index';
 
 const row = { display: 'flex', flexWrap: 'wrap', gap: 20, alignItems: 'center' } as const;
 
@@ -31,11 +31,7 @@ export function Showcase() {
     <div style={{ minHeight: '100%', padding: '24px 40px 80px', background: 'radial-gradient(ellipse at top, #251f45 0%, var(--color-bg) 60%)' }}>
       <div style={{ ...row, justifyContent: 'space-between', marginBottom: 24 }}>
         <h1 style={{ margin: 0, fontFamily: 'var(--font-logo)', fontSize: 30, letterSpacing: '.06em', color: 'var(--color-gold-bright)' }}>Design Kit</h1>
-        <span role="group">
-          {(['ru', 'en'] as const).map((l) => (
-            <Button key={l} variant={lang === l ? 'primary' : 'secondary'} onClick={() => setLang(l)}>{l.toUpperCase()}</Button>
-          ))}
-        </span>
+        <LangSelect lang={lang} onLang={setLang} label={T('app.language')} />
       </div>
 
       <Block title="Tabs">

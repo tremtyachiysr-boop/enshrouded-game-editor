@@ -18,6 +18,7 @@ mod error;
 #[cfg(all(feature = "io", not(target_arch = "wasm32")))]
 pub mod io;
 pub mod model;
+pub mod rules;
 pub mod world;
 mod wire;
 
@@ -32,7 +33,7 @@ pub use codec::{Codec, FrameMode};
 pub use error::{Result, SaveError};
 pub use model::*;
 
-pub use build::build_with;
+pub use build::{build_with, build_with_rules};
 
 /// Разобрать файл кодеком по умолчанию.
 #[cfg(any(feature = "native-zstd", feature = "pure-zstd"))]

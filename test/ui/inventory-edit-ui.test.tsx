@@ -58,7 +58,7 @@ describe('окно выбора предмета', () => {
     const add = within(dlg).getByRole('button', { name: t('inv.pick.add', 'ru') });
     expect(add.hasAttribute('disabled')).toBe(true);
     const mat = pickableItems(cat, hasItemIcon).find((p) => p.def.category === 'Materials' && p.def.maxStack >= 50)!;
-    fireEvent.change(within(dlg).getByRole('combobox'), { target: { value: mat.ru } });
+    fireEvent.change(within(dlg).getAllByRole('combobox')[0]!, { target: { value: mat.ru } });
     const grid = within(dlg).getByTestId('pick-grid');
     fireEvent.click(grid.querySelector('button.item-slot')!);
     expect(add.hasAttribute('disabled')).toBe(false);

@@ -1,5 +1,6 @@
 // Тексты окна «Наборы навыков» (ru/en). Свой словарь рядом с окном; тексты ошибок — в src/i18n/errors.ts.
 import type { Lang } from '../../i18n';
+import { overlay } from '../../i18n/locales';
 
 const RU = {
   title: 'Наборы навыков',
@@ -16,7 +17,7 @@ const RU = {
   remove: 'Удалить',
   cancel: 'Отмена',
   close: 'Закрыть',
-  ok: 'Ок',
+  ok: 'ОК',
   empty: 'Наборов пока нет. Соберите дерево и сохраните его как набор.',
   pick: 'Выберите набор.',
   pickFile: 'Выберите набор, который нужно сохранить в файл.',
@@ -96,5 +97,13 @@ const EN: Dict = {
 };
 
 export type LoadoutText = Dict;
-export const loadoutText = (lang: Lang): LoadoutText => (lang === 'en' ? EN : RU);
+const made = new Map<Lang, LoadoutText>();
+export function loadoutText(lang: Lang): LoadoutText {
+  if (lang === 'ru') return RU;
+  if (lang === 'en') return EN;
+  let d = made.get(lang);
+  if (!d) made.set(lang, (d = overlay(EN, lang, 'lo')));
+  return d;
+}
+export const loadoutBase = { ru: RU, en: EN };
 export const fill = (s: string, vars: Record<string, string | number>) => s.replace(/\{(\w+)\}/g, (m, k: string) => (k in vars ? String(vars[k]) : m));

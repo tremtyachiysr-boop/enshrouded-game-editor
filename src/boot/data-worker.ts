@@ -9,6 +9,7 @@ import { buildFastTravel } from '../../scripts/lib/fast-travel-data';
 import type { ImageSink } from '../../scripts/lib/map-source';
 import { protocolMapSource } from './map-protocol-source';
 import { checkData, type WorkerIn, type WorkerOut } from './protocol';
+import { buildLangFile, EXTRA_LANGS, pairTexts } from '../../scripts/lib/lang-data';
 
 const post = (m: WorkerOut) => (self as unknown as Worker).postMessage(m);
 
@@ -67,6 +68,9 @@ self.onmessage = async (e: MessageEvent<WorkerIn>) => {
       'map.json': map,
       'fast-travel.json': fastTravel,
     };
+    // Названия на остальных языках игры: по языку за раз, чтобы не держать все локализации в памяти.
+    const pairs = pairTexts(all), keys = Object.keys(data['loca.en.json'] as object);
+    for (const l of EXTRA_LANGS) all[l.file] = buildLangFile(loca.En_Us, JSON.parse(await get(base, `loca/${l.game}`)), keys, pairs);
     checkData(all);
     const files: Record<string, string> = {};
     for (const [name, value] of Object.entries(all)) files[name] = JSON.stringify(value);

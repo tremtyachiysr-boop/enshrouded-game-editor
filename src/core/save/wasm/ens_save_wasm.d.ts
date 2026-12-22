@@ -2,9 +2,10 @@
 /* eslint-disable */
 
 /**
- * Исходные байты файла и модель (строка JSON) -> байты нового файла.
+ * Исходные байты файла и модель (строка JSON) -> байты нового файла. `items` — справочник предметов
+ * программы (`src/data/items.json`): по нему проверяются краски, как в программе.
  */
-export function build(bytes: Uint8Array | number[], json: string): Uint8Array;
+export function build(bytes: Uint8Array | number[], json: string, items: string): Uint8Array;
 
 /**
  * Почему блоки с разбором остались неразобранными: JSON-массив пар `[имя, причина]`.
@@ -36,7 +37,7 @@ export type InitInput = RequestInfo | URL | Response | BufferSource | WebAssembl
 
 export interface InitOutput {
     readonly memory: WebAssembly.Memory;
-    readonly build: (a: number, b: number, c: number, d: number, e: number) => void;
+    readonly build: (a: number, b: number, c: number, d: number, e: number, f: number, g: number) => void;
     readonly opaqueReasons: (a: number, b: number, c: number) => void;
     readonly parse: (a: number, b: number, c: number) => void;
     readonly payload: (a: number, b: number, c: number, d: number, e: number) => void;

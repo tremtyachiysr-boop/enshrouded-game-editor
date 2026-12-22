@@ -72,7 +72,7 @@ export function ItemEditDialog({ open, entry, cat, lang, onEdit, onAction, onRem
             <label className="item-edit__label">
               <span>{t('inv.edit.rarity', lang)}</span>
               <select
-                className="item-edit__select item-edit__rarity" value={rarities.find((o) => o.selected)?.rarity ?? 0}
+                className="kit-input item-edit__select item-edit__rarity" value={rarities.find((o) => o.selected)?.rarity ?? 0}
                 style={{ color: rarityColor(RARITY_NAMES[rarities.find((o) => o.selected)?.rarity ?? 0]) }}
                 onChange={(e) => onEdit({ patch: { rarity: Number(e.target.value) } })}
               >
@@ -103,21 +103,21 @@ export function ItemEditDialog({ open, entry, cat, lang, onEdit, onAction, onRem
             <div className="item-edit__with-btn">
               <NumberField label={t('inv.edit.durability', lang)} lang={lang} value={entry.durability} min={0}
                 max={entry.durabilityMax ?? entry.durability} onChange={(durability) => onEdit({ patch: { durability } })} />
-              <button type="button" className="item-edit__inline-btn" disabled={entry.durability >= (entry.durabilityMax ?? entry.durability)} onClick={() => onAction('repair')}>{t('inv.edit.repair', lang)}</button>
+              <button type="button" className="kit-inline-button" disabled={entry.durability >= (entry.durabilityMax ?? entry.durability)} onClick={() => onAction('repair')}>{t('inv.edit.repair', lang)}</button>
             </div>
           )}
           {entry.liquid !== undefined && (
             <div className="item-edit__with-btn">
               <NumberField label={t('inv.edit.liquid', lang)} lang={lang} value={entry.liquid} min={0} max={Math.max(liquidMax, entry.liquid)}
                 onChange={(liquid) => onEdit({ patch: { liquid } })} />
-              <button type="button" className="item-edit__inline-btn" disabled={entry.liquid >= liquidMax} onClick={() => onAction('refill')}>{t('inv.edit.refill', lang)}</button>
+              <button type="button" className="kit-inline-button" disabled={entry.liquid >= liquidMax} onClick={() => onAction('refill')}>{t('inv.edit.refill', lang)}</button>
             </div>
           )}
           {entry.gem !== undefined && (
             <div className="item-edit__gem">
               <label className="item-edit__label">
                 <span>{t('inv.edit.gem', lang)}</span>
-                <select className="item-edit__select" value={gem?.itemId ?? 0} onChange={(e) => setGem(Number(e.target.value))}>
+                <select className="kit-input item-edit__select" value={gem?.itemId ?? 0} onChange={(e) => setGem(Number(e.target.value))}>
                   <option value={0}>{t('inv.edit.gemNone', lang)}</option>
                   {/* самоцвет из сейва, которого нет среди камней каталога, остаётся выбранным */}
                   {gem && !gems.some((g) => g.id === gem.itemId) && <option value={gem.itemId}>{itemName(cat, gem.itemId, lang)}</option>}
@@ -134,7 +134,7 @@ export function ItemEditDialog({ open, entry, cat, lang, onEdit, onAction, onRem
           {(isPaintable(def) || entry.color !== undefined) && (
             <label className="item-edit__label">
               <span>{t('inv.edit.color', lang)}</span>
-              <select className="item-edit__select item-edit__color" value={entry.color ?? 0}
+              <select className="kit-input item-edit__select item-edit__color" value={entry.color ?? 0}
                 onChange={(e) => onEdit({ patch: { color: Number(e.target.value) || null } })}>
                 <option value={0}>{t('inv.edit.colorNone', lang)}</option>
                 {/* краска из сейва, которой нет в каталоге, остаётся выбранной */}

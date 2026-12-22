@@ -25,6 +25,12 @@ const famOf = (debugName: string, lang: 'ru' | 'en' = 'ru'): string => {
 };
 const groupOfName = (debugName: string) => cellOf(debugName).variants[0]!.item.group;
 
+/** Выбирает пункт списка «Вид» по его надписи. */
+const pickGroup = (dlg: HTMLElement, label: string) => {
+  const sel = within(dlg).getByTestId('pick-category') as HTMLSelectElement;
+  fireEvent.change(sel, { target: { value: [...sel.options].find((o) => o.textContent === label)!.value } });
+};
+
 describe('структура групп и подразделов (инварианты)', () => {
   it('порядок кнопок: Оружие, Снаряжение, Сеты, Снаряды, Припасы, Инструмент, Материалы, Строительство, Мебель и декор, Ферма, Коллекции, Разное', () => {
     expect(GROUP_ORDER).toEqual(['Weapons', 'Equipment', SETS_GROUP, 'Ammunition', 'Supplies', 'Tools', 'Materials', 'Building', 'Furnishing', 'Farm', 'Collections', MISC_GROUP]);
@@ -188,8 +194,8 @@ describe('окно: группы и подразделы', { timeout: 30000 }, (
 
   it('кнопки групп идут по порядку: Все, Оружие … Разное', () => {
     const { dlg } = open();
-    const cats = dlg.querySelector('.item-pick__cats')!;
-    expect([...cats.querySelectorAll('button')].map((b) => b.textContent)).toEqual(
+    const cats = dlg.querySelector('[data-testid="pick-category"]')!;
+    expect([...cats.querySelectorAll('option')].map((b) => b.textContent)).toEqual(
       ['Все', 'Оружие', 'Снаряжение', 'Сеты', 'Снаряды', 'Припасы', 'Инструмент', 'Материалы', 'Строительство', 'Мебель и декор', 'Ферма', 'Коллекции', 'Разное']);
   });
 
@@ -197,19 +203,19 @@ describe('окно: группы и подразделы', { timeout: 30000 }, (
     const { dlg } = open();
     expect(within(dlg).getByTestId('pick-grid')).toBeTruthy();
     expect(within(dlg).queryByTestId('pick-sections')).toBeNull();
-    fireEvent.click(within(dlg).getByRole('button', { name: t('pgroup.Equipment' as never, 'ru') }));
+    fireEvent.change(within(dlg).getByTestId('pick-category'), { target: { value: 'Equipment' } });
     expect(within(dlg).queryByTestId('pick-grid')).toBeNull();
     const secs = within(within(dlg).getByTestId('pick-sections')).getAllByTestId('pick-section');
     expect(secs.map((s) => s.querySelector('.kit-heading__text')!.textContent)).toEqual(expect.arrayContaining(['Голова', 'Кольцо', 'Щиты', 'Заплечный мешок']));
     expect(secs[0]!.querySelector('.kit-heading__text')!.textContent).toBe('Голова');
     expect(secs[0]!.querySelectorAll('button.item-slot').length).toBeGreaterThan(10);
-    fireEvent.click(within(dlg).getByRole('button', { name: t('inv.pick.allCategories', 'ru') }));
+    fireEvent.change(within(dlg).getByTestId('pick-category'), { target: { value: '' } });
     expect(within(dlg).getByTestId('pick-grid')).toBeTruthy();
   });
 
   it('«Мебель и декор» — одна кнопка: сначала мебель для уюта, затем декор (блок справа от заголовка); англ. названия', () => {
     const { dlg } = open('en');
-    fireEvent.click(within(dlg).getByRole('button', { name: 'Furniture & Decor' }));
+    pickGroup(dlg, 'Furniture & Decor');
     const secs = within(dlg).getAllByTestId('pick-section');
     const asides = secs.map((s) => s.querySelector('.kit-heading__aside')?.textContent);
     expect(asides[0]).toBe('Comfort Furniture');
@@ -221,15 +227,15 @@ describe('окно: группы и подразделы', { timeout: 30000 }, (
 
   it('«Припасы»: блок «Еда» справа от заголовка (англ.)', () => {
     const { dlg } = open('en');
-    fireEvent.click(within(dlg).getByRole('button', { name: 'Supplies' }));
+    pickGroup(dlg, 'Supplies');
     const liquid = within(dlg).getAllByTestId('pick-section').find((s) => s.querySelector('.kit-heading__text')!.textContent === 'Liquid')!;
     expect(liquid.querySelector('.kit-heading__aside')!.textContent).toBe('Food');
   });
 
   it('поиск в группе оставляет только подразделы с совпадениями; выбор предмета и подтверждение работают', () => {
     const { dlg, onConfirm } = open();
-    fireEvent.click(within(dlg).getByRole('button', { name: t('pgroup.Equipment' as never, 'ru') }));
-    fireEvent.change(within(dlg).getByRole('combobox'), { target: { value: 'мех' } });
+    fireEvent.change(within(dlg).getByTestId('pick-category'), { target: { value: 'Equipment' } });
+    fireEvent.change(within(dlg).getAllByRole('combobox')[0]!, { target: { value: 'мех' } });
     const secs = within(dlg).getAllByTestId('pick-section');
     expect(secs.length).toBeGreaterThan(1);
     expect(secs.length).toBeLessThan(11);
@@ -245,8 +251,8 @@ describe('окно: группы и подразделы', { timeout: 30000 }, (
 
   it('поиск с одним семейством в группе — обычная сетка', () => {
     const { dlg } = open();
-    fireEvent.click(within(dlg).getByRole('button', { name: t('pgroup.Equipment' as never, 'ru') }));
-    fireEvent.change(within(dlg).getByRole('combobox'), { target: { value: 'Кольцо малой маны' } });
+    fireEvent.change(within(dlg).getByTestId('pick-category'), { target: { value: 'Equipment' } });
+    fireEvent.change(within(dlg).getAllByRole('combobox')[0]!, { target: { value: 'Кольцо малой маны' } });
     expect(within(dlg).queryByTestId('pick-sections')).toBeNull();
     expect(within(dlg).getByTestId('pick-grid')).toBeTruthy();
   });

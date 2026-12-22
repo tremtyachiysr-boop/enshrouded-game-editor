@@ -1,3 +1,4 @@
+import { localNum } from '../../i18n/langs';
 // Подсказка предмета: что он даёт (урон, броня, блок, характеристики, перки по улучшениям, описание).
 // Принимает запись из сейва (ItemEntry) или «голый» предмет каталога ({ itemId, level? }): расчёты — core/rules/item-info.ts.
 import { plainText } from '../../core/data/plain-text';
@@ -16,7 +17,7 @@ type UiId = keyof typeof statsUi;
 
 const num = (x: number, lang: Lang): string => {
   const s = String(Math.round(x * 10) / 10);
-  return lang === 'ru' ? s.replace('.', ',') : s;
+  return localNum(s, lang);
 };
 
 /** Подписи брони по типам — официальные строки игры («Физическая броня», «+ режущий урон»…). */
@@ -73,7 +74,7 @@ const gemIcon = (itemId: number): string | null => itemIcon(itemId);
 /** Число с одной цифрой после запятой, как в игре (119,6), целое — без дроби. */
 const dec = (x: number, lang: Lang): string => {
   const s = String(Math.round(x * 10) / 10);
-  return lang === 'ru' ? s.replace('.', ',') : s;
+  return localNum(s, lang);
 };
 /** Подставляет значения в %k описания по порядку: время — секунды (7,1), числа — как есть (43). Без значений — текст как есть. */
 function fillK(text: string | undefined, values: InfoLine[] | null, lang: Lang): string | undefined {

@@ -5,7 +5,7 @@ import type { Catalog } from '../../core/data/catalog';
 import { MAX_PLAYER_LEVEL } from '../../core/save/document';
 import { xpNeed } from '../../core/rules/character-stats';
 import { t, type Lang } from '../../i18n';
-import { Button, ConfirmDialog, Panel, SectionTitle } from '../kit';
+import { Button, ConfirmDialog, Marquee, Panel, SectionTitle } from '../kit';
 import { attributeTotals } from '../tree/tree-ui';
 import { budget, treeBaseLevel, type Action, type EditorState } from '../state/document-store';
 import { itemIcon } from './item-view';
@@ -27,7 +27,7 @@ export function ProgressPanel({ state, dispatch, cat, lang }: {
   const level = state.doc.character.level;
   const xp = state.doc.character.xp;
   const need = xpNeed(level, cat);
-  const xpFill = need > 0 ? Math.min(1, xp / need) : 0;
+  const xpFill = need ? Math.min(1, xp / need) : 0;
   // Полоса: доля потраченного от заработанного; при перерасходе — полная и красная
   // «Заработано» не показываем: сначала свободные очки, затем потраченные
   const tiles = [
@@ -50,13 +50,13 @@ export function ProgressPanel({ state, dispatch, cat, lang }: {
           )}
           <p className="char-progress__xp" data-testid="xp">
             <span>{t('stats.xp', lang)}</span>
-            <b>{level >= MAX_PLAYER_LEVEL ? t('progress.xpMax', lang) : `${xp} / ${need}`}</b>
+            <b>{level >= MAX_PLAYER_LEVEL ? t('progress.xpMax', lang) : need === null ? `${xp}` : `${xp} / ${need}`}</b>
           </p>
         </div>
         <div className="char-budget" data-testid="budget" role="group" aria-label={t('progress.points', lang)}>
           {tiles.map((x) => (
             <div key={x.key} className={`char-budget__tile char-budget__tile--${x.key}`}>
-              <span className="char-budget__label">
+              <span className="kit-label">
                 {skillPointIcon() && <img className="char-budget__icon" src={skillPointIcon()!} alt="" draggable={false} />}
                 {x.label}
               </span>
@@ -73,20 +73,26 @@ export function ProgressPanel({ state, dispatch, cat, lang }: {
         )}
         <div className="char-progress__actions">
           <div className="char-progress__act">
-            <Button size="small" variant={b.issues.length ? 'primary' : 'secondary'} onClick={() => dispatch({ type: 'resetToLegal' })}>
+            <Button size="row" variant={b.issues.length ? 'primary' : 'secondary'} onClick={() => dispatch({ type: 'resetToLegal' })}>
               {t('progress.resetLegal', lang)}
             </Button>
             <p className="char-progress__hint">{t('progress.resetLegal.hint', lang)}</p>
           </div>
           <div className="char-progress__act">
-            <Button size="small" onClick={() => setConfirmRefund(true)}>{t('progress.refundAll', lang)}</Button>
+            <Button size="row" onClick={() => setConfirmRefund(true)}>{t('progress.refundAll', lang)}</Button>
             <p className="char-progress__hint">{t('progress.refundAll.hint', lang)}</p>
           </div>
+          <div className="char-progress__act">
+            <Button size="row" disabled={!state.history.length} onClick={() => dispatch({ type: 'undo' })}>
+              {t('progress.undo', lang)}
+            </Button>
+            <p className="char-progress__hint">{t('progress.undo.hint', lang)}</p>
+          </div>
         </div>
-        <ul className="char-attrs" aria-label={t('tree.attributes', lang)}>
+        <ul className="kit-sep char-attrs" aria-label={t('tree.attributes', lang)}>
           {attrs.map((a) => (
             <li key={a.guid}>
-              <span>{cat.text(a.nameKey, lang)}</span>
+              <Marquee>{cat.text(a.nameKey, lang)}</Marquee>
               <b>{a.value}</b>
             </li>
           ))}

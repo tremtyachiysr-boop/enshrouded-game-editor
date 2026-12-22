@@ -1,3 +1,4 @@
+import { pairText } from '../../core/data/game-text';
 // Сводка «Добавить N очков»: что включится и какие достижения Steam будут выданы. Предупреждение показано всегда.
 import type { Catalog } from '../../core/data/catalog';
 import type { GrantPlan } from '../../core/rules/skill-points';
@@ -8,7 +9,7 @@ const ROMAN = ['', 'I', 'II', 'III', 'IV', 'V', 'VI', 'VII'];
 
 export const regionName = (cat: Catalog, id: number, lang: Lang): string => {
   const r = cat.knowledge.regions.find((x) => x.id === id);
-  return `${ROMAN[id] ?? id} ${r ? (lang === 'ru' ? r.nameRu : r.nameEn) : ''}`.trim();
+  return `${ROMAN[id] ?? id} ${r ? pairText({ ru: r.nameRu, en: r.nameEn }, lang) : ''}`.trim();
 };
 
 /** Подпись достижения Steam (регион или «первый Колодец»). */

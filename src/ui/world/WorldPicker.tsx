@@ -3,13 +3,24 @@
 import { useState } from 'react';
 import type { Lang } from '../../i18n';
 import { Marquee, Modal } from '../kit';
+import type { SaveSlot } from '../../platform/types';
+import { SlotBadge } from '../shell/SlotPicker';
 import type { WorldApi } from './world-api';
 import { worldText } from './world-text';
 
 /** Имя из пути, пока имя мира не прочитано: world1.ksd → world1. */
 const fileLabel = (path: string) => path.replace(/^.*[\\/]/, '').replace(/\.ksd$/i, '');
 
-export function WorldPicker({ worlds, current, label, lang, disabled, api, onPick }: {
+/** Откуда файл мира — по его папке (в списке бывают миры из папки Steam и из локальной); не узнали — как у сейва. */
+export function worldSource(path: string, fallback: SaveSlot['source'] | undefined): SaveSlot['source'] | undefined {
+  if (/[\\/]Saved Games[\\/]keen games[\\/]/i.test(path)) return 'local';
+  if (/[\\/]userdata[\\/][^\\/]+[\\/]1203620[\\/]/i.test(path)) return 'steam';
+  return fallback;
+}
+
+export function WorldPicker({ worlds, current, label, lang, disabled, api, onPick, source }: {
+  /** Откуда сейв: метка-значок, как у выбора сейва (один стиль; решение пользователя 21.12). */
+  source?: SaveSlot['source'];
   /** Файлы миров в папке сейва (по номеру). */
   worlds: string[];
   current: string | null;
@@ -35,14 +46,16 @@ export function WorldPicker({ worlds, current, label, lang, disabled, api, onPic
   return (
     <>
       <button type="button" className="slot-button world-picker" aria-label={`${tx.pick}: ${label}`} disabled={disabled} onClick={show}>
+        {(() => { const s = current ? worldSource(current, source) : source; return s && <SlotBadge source={s} />; })()}
         <Marquee className="slot-button__label">{label}</Marquee>
         <span aria-hidden="true">▾</span>
       </button>
       <Modal open={open} onClose={() => setOpen(false)} title={tx.pickTitle} lang={lang}>
-        <ul className="slot-list">
+        <ul className="kit-list slot-list">
           {worlds.map((w) => (
             <li key={w}>
-              <button type="button" className="slot-item" aria-current={w === current || undefined} onClick={() => choose(w)}>
+              <button type="button" className="kit-list-item" aria-current={w === current || undefined} onClick={() => choose(w)}>
+                {(() => { const s = worldSource(w, source); return s && <SlotBadge source={s} />; })()}
                 <Marquee className="slot-item__name">{info[w]?.name ?? fileLabel(w)}</Marquee>
               </button>
             </li>

@@ -6,7 +6,8 @@
 import type { Catalog } from '../data/catalog';
 import type { SkillNodeDef } from '../data/types';
 
-export type Lang = 'ru' | 'en';
+import { cyr, localNum, type Lang } from '../../i18n/langs';
+export type { Lang };
 
 /** %k, перед которым стоит глагол про нажатие кнопки: подставить нечего, игра рисует значок клавиши. */
 const BUTTON = /(?:нажать|нажми(?:те)?|нажав|удерживая|удерживайте|удерж\.|с помощью|press(?:ing)?(?: the)?|holding(?: the)?|hold(?: down)?(?: the)?|jump(?:ing)? with|using|press)\s*$/i;
@@ -40,18 +41,18 @@ const ATTRIBUTE_PER_POINT: Record<string, string> = {
 const trim = (x: number, digits: number, lang: Lang): string => {
   const f = 10 ** digits;
   const s = String(Math.round(x * f) / f);
-  return lang === 'ru' ? s.replace('.', ',') : s;
+  return localNum(s, lang);
 };
 
 /** Формат числа как в игре: доля — проценты, секунды — «3 с» / «1 мин», остальное — число. */
 export function formatNodeValue(v: number, fmt: number, lang: Lang, unitInText = false): string {
   if (fmt === 1) return `${trim(v * 100, 1, lang)}%`;
   if (fmt === 2 && !unitInText) {
-    const s = lang === 'ru' ? 'с' : 's';
+    const s = cyr(lang) ? 'с' : 's';
     if (v < 60) return `${trim(v, 1, lang)} ${s}`;
     const m = Math.floor(v / 60);
     const rest = Math.round(v - m * 60);
-    const mn = lang === 'ru' ? 'мин' : 'min';
+    const mn = lang === 'uk' ? 'хв' : lang === 'ru' ? 'мин' : 'min';
     return rest ? `${m} ${mn} ${rest} ${s}` : `${m} ${mn}`;
   }
   return trim(v, 2, lang);

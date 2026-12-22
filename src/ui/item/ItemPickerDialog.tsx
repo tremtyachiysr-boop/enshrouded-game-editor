@@ -1,3 +1,4 @@
+import { pairText } from '../../core/data/game-text';
 ﻿// Окно выбора предмета: поиск по имени (ру/англ), фильтр категорий, сетка иконок с подсказкой, количество.
 // Не знает про инвентарь: отдаёт выбор через onConfirm(itemId, count, rarity) — переиспользуется для сундуков.
 // rarity — индекс редкости из включённого фильтра (если есть): с ней и создаётся предмет, если игра её допускает.
@@ -5,7 +6,7 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties } from 'react';
 import type { Catalog } from '../../core/data/catalog';
 import type { ItemDef } from '../../core/data/types';
-import { GROUP_ORDER, SETS_GROUP, buildSets, filterCells, filterSets, groupPickable, pickableItems, sectionCells, tierOf, type PickCell, type PickSet, type PickVariant } from '../../core/data/pickable';
+import { itemLabel, cellLabel, GROUP_ORDER, SETS_GROUP, buildSets, filterCells, filterSets, groupPickable, pickableItems, sectionCells, tierOf, type PickCell, type PickSet, type PickVariant } from '../../core/data/pickable';
 import { describeItem } from '../../core/rules/item-info';
 import { RARITY_NAMES, allowedRarities, catalogRarity, createdRarity, rarityIndex } from '../../core/rules/item-rarity';
 import type { ItemEntry } from '../../core/save/character-view';
@@ -122,7 +123,7 @@ export function ItemPickerDialog({ open, cat, lang, title, confirmLabel, allow, 
   const maxStack = def?.maxStack || 1;
   const name = (id: number) => {
     const p = byId.get(id);
-    return (lang === 'ru' ? p?.ru : p?.en) ?? `#${id}`;
+    return p ? itemLabel(p, lang) : `#${id}`;
   };
 
   const rootRef = useRef<HTMLDivElement>(null);
@@ -158,7 +159,7 @@ export function ItemPickerDialog({ open, cat, lang, title, confirmLabel, allow, 
       <div className="item-pick" ref={rootRef}>
         <div className="item-pick__searchbox">
           <input
-            className="item-pick__search" type="search" data-autofocus value={query} placeholder={t('inv.pick.search', lang)}
+            className="kit-input" type="search" data-autofocus value={query} placeholder={t('inv.pick.search', lang)}
             aria-label={t('inv.pick.search', lang)} role="combobox" aria-expanded={suggestions.length > 0} aria-controls="item-pick-suggest"
             onChange={(e) => { setQuery(e.target.value); setSuggestOpen(true); setActive(0); }}
             onBlur={() => setSuggestOpen(false)}
@@ -173,52 +174,48 @@ export function ItemPickerDialog({ open, cat, lang, title, confirmLabel, allow, 
           {suggestions.length > 0 && (
             <ul className="item-pick__suggest" id="item-pick-suggest" role="listbox">
               {suggestions.map(({ cell, v }, i) => (
-                <li key={v.item.def.id} role="option" aria-selected={i === active} className="item-pick__sugg"
+                <li key={v.item.def.id} role="option" aria-selected={i === active} className="item-pick__sugg" data-item={v.item.def.id}
                   onMouseEnter={() => setActive(i)} onMouseDown={(e) => { e.preventDefault(); choose(v.item.def.id); }}>
                   <ItemSlot entry={asEntry(v.item.def.id, cat)} cat={cat} lang={lang} size={34} />
                   <span className="item-pick__sugg-names">
-                    <b>{lang === 'ru' ? cell.ru : cell.en}</b>
-                    <span>{lang === 'ru' ? cell.en : cell.ru}{cell.variants.length > 1 ? ` · ${variantFacts(v, cat, lang).join(' · ')}` : ''}</span>
+                    <b>{cellLabel(cell, lang)}</b>
+                    <span>{lang === 'en' ? cell.ru : cell.en}{cell.variants.length > 1 ? ` · ${variantFacts(v, cat, lang).join(' · ')}` : ''}</span>
                   </span>
-                  <span className="item-pick__sugg-id">#{v.item.def.id}</span>
                 </li>
               ))}
             </ul>
           )}
         </div>
-        <div className="item-pick__cats">
-          <button type="button" className="item-pick__cat" aria-pressed={category === null} onClick={() => setCategory(null)}>
-            {t('inv.pick.allCategories', lang)}
-          </button>
-          {categories.map((c) => (
-            <button key={c} type="button" className="item-pick__cat" aria-pressed={category === c} onClick={() => setCategory(c)}>
-              {t(`pgroup.${c}` as MessageKey, lang) ?? c}
-            </button>
-          ))}
-        </div>
-        <div className="item-pick__cats" role="group" aria-label={t('inv.pick.rarity', lang)} data-testid="pick-rarity">
-          <span className="item-pick__filter-title">{t('inv.pick.rarity', lang)}</span>
-          {RARITY_NAMES.map((r) => (
-            <button key={r} type="button" className="item-pick__cat item-pick__cat--rarity" aria-pressed={rarity === r}
-              style={{ '--chip-color': rarityColor(r) } as CSSProperties} onClick={() => setRarity(rarity === r ? null : r)}>
-              {t(`rarity.${r}` as MessageKey, lang)}
-            </button>
-          ))}
-        </div>
-        <div className="item-pick__cats" role="group" aria-label={t('inv.pick.tier', lang)} data-testid="pick-tier">
-          <span className="item-pick__filter-title">{t('inv.pick.tier', lang)}</span>
-          {tiers.map((n) => (
-            <button key={n} type="button" className="item-pick__cat" aria-pressed={tier === n} title={n === 0 ? t('inv.pick.noTier', lang) : undefined}
-              onClick={() => setTier(tier === n ? null : n)}>
-              T{n}
-            </button>
-          ))}
+        {/* Вид, редкость и тир — три выпадающих списка в одну строку (слова пользователя 21.12) */}
+        <div className="item-pick__filters">
+          <label className="kit-field">
+            <span className="kit-label">{t('inv.pick.category', lang)}</span>
+            <select className="kit-input" data-testid="pick-category" value={category ?? ''} onChange={(e) => setCategory(e.target.value || null)}>
+              <option value="">{t('inv.pick.allCategories', lang)}</option>
+              {categories.map((c) => <option key={c} value={c}>{t(`pgroup.${c}` as MessageKey, lang) ?? c}</option>)}
+            </select>
+          </label>
+          <label className="kit-field">
+            <span className="kit-label">{t('inv.pick.rarity', lang)}</span>
+            <select className="kit-input" data-testid="pick-rarity" value={rarity ?? ''} onChange={(e) => setRarity(e.target.value || null)}
+              style={rarity ? { color: rarityColor(rarity) } as CSSProperties : undefined}>
+              <option value="">{t('inv.pick.allCategories', lang)}</option>
+              {RARITY_NAMES.map((r) => <option key={r} value={r} style={{ color: rarityColor(r) }}>{t(`rarity.${r}` as MessageKey, lang)}</option>)}
+            </select>
+          </label>
+          <label className="kit-field">
+            <span className="kit-label">{t('inv.pick.tier', lang)}</span>
+            <select className="kit-input" data-testid="pick-tier" value={tier ?? ''} onChange={(e) => setTier(e.target.value === '' ? null : Number(e.target.value))}>
+              <option value="">{t('inv.pick.allCategories', lang)}</option>
+              {tiers.map((n) => <option key={n} value={n}>{n === 0 ? `T0 — ${t('inv.pick.noTier', lang)}` : `T${n}`}</option>)}
+            </select>
+          </label>
         </div>
         {inSets ? (
           <div className="item-pick__sets" data-testid="pick-sets">
             {setHits.map(({ set, parts }) => (
               <section key={set.key} className="item-pick__set" data-testid="pick-set">
-                <SectionTitle aside={setMeta(set, lang)}>{t('inv.pick.setName', lang, { name: lang === 'ru' ? set.ru : set.en })}</SectionTitle>
+                <SectionTitle aside={setMeta(set, lang)}>{t('inv.pick.setName', lang, { name: pairText(set, lang) })}</SectionTitle>
                 <div className="item-pick__setparts">{parts.map(renderCell)}</div>
                 {onConfirmSet && (() => {
                   // редкость сета: из фильтра, иначе своя (редкий сет — целиком редкий)
@@ -236,8 +233,8 @@ export function ItemPickerDialog({ open, cat, lang, title, confirmLabel, allow, 
           <div className="item-pick__sections" data-testid="pick-sections">
             {sections.map(({ family, cells: cs }) => {
               const f = family === null ? undefined : cat.families[family];
-              const title = f ? (lang === 'ru' ? f.ru : f.en) : t('inv.pick.other', lang);
-              const parent = f && (lang === 'ru' ? f.parentRu : f.parentEn);
+              const title = f ? pairText(f, lang) : t('inv.pick.other', lang);
+              const parent = f && (f.parentRu || f.parentEn) ? pairText({ ru: f.parentRu, en: f.parentEn }, lang) : undefined;
               return (
                 <section key={family ?? 'other'} className="item-pick__set" data-testid="pick-section">
                   <SectionTitle aside={parent || undefined}>{title}</SectionTitle>
@@ -255,7 +252,6 @@ export function ItemPickerDialog({ open, cat, lang, title, confirmLabel, allow, 
             onPick={(id) => { pick(id); setOpenCell(null); }} onClose={() => setOpenCell(null)} />
         )}
         {visible.length === 0 && <div className="item-pick__note">{t('inv.pick.empty', lang)}</div>}
-        {!inSets && sections.length === 0 && found.length > SHOWN && <div className="item-pick__note">{t('inv.pick.more', lang, { n: SHOWN, total: found.length })}</div>}
         {multi ? (
           <div className="item-pick__foot" data-testid="pick-multi">
             <span className="item-pick__chosen">
@@ -335,16 +331,14 @@ function VariantList({ cell, cat, lang, isPicked, anchor, onPick, onClose }: {
   return (
     <ul ref={ref} className="item-pick__variants" data-testid="pick-variants" role="group"
       style={pos ? { left: pos.left, top: pos.top } : { visibility: 'hidden' }}
-      aria-label={t('inv.pick.variantsOf', lang, { name: lang === 'ru' ? cell.ru : cell.en })}>
+      aria-label={t('inv.pick.variantsOf', lang, { name: cellLabel(cell, lang) })}>
       {cell.variants.map((v) => (
         <li key={v.item.def.id}>
-          <button type="button" className="item-pick__variant" aria-pressed={isPicked(v.item.def.id)} onClick={() => onPick(v.item.def.id)}>
+          <button type="button" className="item-pick__variant" data-item={v.item.def.id} aria-pressed={isPicked(v.item.def.id)} onClick={() => onPick(v.item.def.id)}>
             <ItemSlot entry={asEntry(v.item.def.id, cat)} cat={cat} lang={lang} size={34} />
             <span className="item-pick__sugg-names">
               <b>{variantFacts(v, cat, lang).join(' · ')}</b>
-              <span>{v.item.def.debugName}</span>
             </span>
-            <span className="item-pick__sugg-id">#{v.item.def.id}</span>
           </button>
         </li>
       ))}

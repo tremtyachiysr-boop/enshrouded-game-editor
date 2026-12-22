@@ -24,7 +24,7 @@ export function LevelMedal({ value, min, max, onChange, label, lang, disabled = 
   };
   return (
     <div className="char-medal-field">
-      <button type="button" className="char-medal-field__step" title={t('kit.decrease', lang)} aria-label={t('kit.decrease', lang)}
+      <button type="button" className="kit-icon-button kit-icon-button--sm kit-icon-button--round char-medal-field__step" title={t('kit.decrease', lang)} aria-label={t('kit.decrease', lang)}
         disabled={disabled || value <= min} onClick={() => step(-1)}><StepIcon plus={false} /></button>
       <div className={flame ? 'char-medal char-medal--flame' : 'char-medal'}>
         <span className="char-medal__ornament" aria-hidden="true" />
@@ -37,7 +37,7 @@ export function LevelMedal({ value, min, max, onChange, label, lang, disabled = 
           onKeyDown={(e) => { if (e.key === 'Enter') commit(); }}
         />
       </div>
-      <button type="button" className="char-medal-field__step" title={t('kit.increase', lang)} aria-label={t('kit.increase', lang)}
+      <button type="button" className="kit-icon-button kit-icon-button--sm kit-icon-button--round char-medal-field__step" title={t('kit.increase', lang)} aria-label={t('kit.increase', lang)}
         disabled={disabled || value >= max} onClick={() => step(1)}><StepIcon plus /></button>
     </div>
   );

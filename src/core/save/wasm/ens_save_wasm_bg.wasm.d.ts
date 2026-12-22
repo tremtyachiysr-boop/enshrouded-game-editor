@@ -1,7 +1,7 @@
 /* tslint:disable */
 /* eslint-disable */
 export const memory: WebAssembly.Memory;
-export const build: (a: number, b: number, c: number, d: number, e: number) => void;
+export const build: (a: number, b: number, c: number, d: number, e: number, f: number, g: number) => void;
 export const opaqueReasons: (a: number, b: number, c: number) => void;
 export const parse: (a: number, b: number, c: number) => void;
 export const payload: (a: number, b: number, c: number, d: number, e: number) => void;

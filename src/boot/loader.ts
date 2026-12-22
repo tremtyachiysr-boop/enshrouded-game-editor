@@ -109,6 +109,9 @@ export async function extract(progress: (part: number) => void): Promise<number>
 declare global {
   // eslint-disable-next-line no-var
   var __ENS_DATA__: Record<string, unknown> | undefined;
+  /** Части данных игры, пропущенные при подготовке (`skipped` манифеста кэша). */
+  // eslint-disable-next-line no-var
+  var __ENS_SKIPPED__: string[] | undefined;
 }
 
 /** Забыть кэш версии игры, который не открылся: следующая попытка считает данные из игры заново. */
@@ -130,7 +133,9 @@ export async function logFailure(where: string, e: unknown, build?: number): Pro
 
 /** Выбрать кэш версии игры и загрузить все файлы данных в общий объект. */
 export async function loadData(build: number): Promise<void> {
-  await invoke('game_data_use', { build });
+  // Необязательные части, которые при подготовке не получились: окно программы скажет о них при запуске.
+  const skipped = await invoke<string[] | null>('game_data_use', { build });
+  globalThis.__ENS_SKIPPED__ = Array.isArray(skipped) ? skipped : [];
   const entries = await Promise.all(
     DATA_FILES.map(async (name) => {
       const r = await fetch(`${GAMEDATA_BASE}/cache/data/${name}`);

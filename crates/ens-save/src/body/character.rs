@@ -620,7 +620,7 @@ pub(crate) fn write_known(out: &mut Vec<u8>, it: &KnownItem) {
 // ------------------------------------------------------------------ проверки
 
 /// Проверки формата для изменённого блока. `orig` — тот же блок из исходного файла.
-pub(crate) fn validate(ch: &Character, orig: &Character) -> Parsed<()> {
+pub(crate) fn validate(ch: &Character, orig: &Character, rules: &crate::rules::Rules) -> Parsed<()> {
     if ch.sliders.len() != SLIDERS_LEN {
         return Err(format!(
             "ползунки внешности: нужно {SLIDERS_LEN} байт, получено {}",
@@ -674,12 +674,29 @@ pub(crate) fn validate(ch: &Character, orig: &Character) -> Parsed<()> {
         ));
     }
 
+    // Число записей контейнера — до порядка ячеек: иначе 256 записей отказывали бы неточным
+    // «слоты должны возрастать».
+    for (what, list) in [("контейнер A", &ch.main), ("контейнер B", &ch.extra)] {
+        if list.len() > usize::from(u8::MAX) {
+            return Err(format!("{what}: {} записей, в каталоге помещается до 255", list.len()));
+        }
+    }
+
     let lists = [
         ("экипировка", &ch.equipment, &orig.equipment, u8::MAX),
         ("контейнер A", &ch.main, &orig.main, MAX_SLOT_MAIN),
         ("контейнер B", &ch.extra, &orig.extra, MAX_SLOT_EXTRA),
     ];
     for (what, list, before, max_slot) in lists {
+        // Игра (с модом на инвентарь) уже положила вещь дальше обычного предела — такие ячейки есть,
+        // предел — наибольшая ячейка исходника.
+        let max_slot = before
+            .iter()
+            .filter_map(|i| match i {
+                Item::Known(it) => Some(it.slot),
+                Item::Unknown { .. } => None,
+            })
+            .fold(max_slot, u8::max);
         if !list
             .iter()
             .filter(|i| is_unknown(i))
@@ -697,6 +714,8 @@ pub(crate) fn validate(ch: &Character, orig: &Character) -> Parsed<()> {
             if let Item::Known(it) = item {
                 let place = |e: String| format!("{what}, запись {i} (слот {}): {e}", it.slot);
                 check_item(it).map_err(place)?;
+                // краска: код отказа остаётся в начале текста (интерфейс показывает свой текст)
+                check_paint(it, orig, rules).map_err(|e| e.replacen('|', &format!("|{what}, запись {i} (слот {}): ", it.slot), 1))?;
                 // Количество 0 игра пишет сама (в известных файлах 878 таких записей), поэтому
                 // запись с нулём можно переставить, но нельзя завести новую или обнулить другую.
                 let zero_before = |b: &Item| matches!(b, Item::Known(o) if o.id == it.id && o.count == 0);
@@ -788,6 +807,22 @@ fn is_unknown(item: &Item) -> bool {
 }
 
 /// Поля записи в допустимых пределах (id не 0, rest пуст, уровень, прочность, улучшения).
+/// Краска новой или изменённой записи: из красок игры ([`crate::rules::Rules`]) или та же, что уже
+/// лежала в исходном файле у того же предмета (чужое значение не трогаем и не «чиним»).
+pub(crate) fn check_paint(it: &KnownItem, orig: &Character, rules: &crate::rules::Rules) -> Parsed<()> {
+    let Some(color) = it.color else { return Ok(()) };
+    let had = orig
+        .equipment
+        .iter()
+        .chain(&orig.main)
+        .chain(&orig.extra)
+        .any(|i| matches!(i, Item::Known(o) if o.id == it.id && o.color == Some(color)));
+    if had {
+        return Ok(());
+    }
+    rules.check_paint(color)
+}
+
 pub(crate) fn check_item(it: &KnownItem) -> Parsed<()> {
     if it.id == 0 {
         return Err("id предмета не может быть 0".into());

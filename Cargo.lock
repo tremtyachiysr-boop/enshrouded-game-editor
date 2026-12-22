@@ -1082,7 +1082,7 @@ dependencies = [
 
 [[package]]
 name = "enshrouded-save-editor"
-version = "1.4.3"
+version = "1.5.0"
 dependencies = [
  "dirs 5.0.1",
  "ens-kfc",

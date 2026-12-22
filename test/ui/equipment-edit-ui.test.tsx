@@ -31,8 +31,8 @@ function Harness() {
 
 const cell = (key: string) => document.querySelector(`[data-cell="${key}"]`) as HTMLElement;
 const wornId = (s: number) => last.doc!.character.equipment.find((e) => e.slot === s)?.itemId;
-/** Кнопки групп окна выбора (первый ряд). */
-const groupButtons = (dlg: HTMLElement) => [...dlg.querySelectorAll('.item-pick__cats')][0]!.querySelectorAll('button');
+/** Пункты списка «Вид» окна выбора. */
+const groupButtons = (dlg: HTMLElement) => dlg.querySelector('[data-testid="pick-category"]')!.querySelectorAll('option');
 
 describe('экипировка: правка во вкладке «Персонаж»', () => {
   it('клик по шлему — окно «Предмет» со «Снять» и «Заменить»; «Снять» кладёт шлем в инвентарь', () => {
@@ -57,7 +57,7 @@ describe('экипировка: правка во вкладке «Персон�
     const groups = [...groupButtons(dlg)].map((b) => b.textContent);
     // сеты из одной части не собираются — остаётся одна группа
     expect(groups).toEqual([t('inv.pick.allCategories', 'ru'), t('pgroup.Equipment' as never, 'ru')]);
-    const search = within(dlg).getByRole('combobox');
+    const search = within(dlg).getAllByRole('combobox')[0]!;
     fireEvent.change(search, { target: { value: 'кольцо' } });
     within(dlg).getByText(t('inv.pick.empty', 'ru'));
     // первый шлем сетки надевается
@@ -79,7 +79,7 @@ describe('экипировка: правка во вкладке «Персон�
     const ids = [...dlg.querySelectorAll('.item-pick__grid .item-slot')].length;
     expect(ids).toBeGreaterThan(10);
     // id второго кольца нет ни в одной ячейке и ни в одном варианте: поиск по имени отладки не находит
-    const search = within(dlg).getByRole('combobox');
+    const search = within(dlg).getAllByRole('combobox')[0]!;
     fireEvent.change(search, { target: { value: String(other) } });
     within(dlg).getByText(t('inv.pick.empty', 'ru'));
     // другое кольцо по id находится (поиск по id работает)

@@ -3,6 +3,7 @@
 // (одна плашка). Версия игры — в окне «О программе» и в описании мода.
 import { displayVersion } from './app-version';
 import { Marquee } from '../kit/Marquee';
+import { LangSelect } from '../kit/LangSelect';
 import { t, type Lang } from '../../i18n';
 import './statusbar.css';
 
@@ -31,11 +32,7 @@ export function StatusBar({ lang, onLang, message, onDismiss, onAbout, trainer =
   return (
     <footer className="statusbar">
       <div className="statusbar__left">
-        <span role="group" aria-label={t('app.language', lang)} className="statusbar__lang">
-          {(['ru', 'en'] as const).map((l) => (
-            <button key={l} type="button" aria-pressed={lang === l} onClick={() => onLang(l)}>{l.toUpperCase()}</button>
-          ))}
-        </span>
+        <LangSelect lang={lang} onLang={onLang} label={t('app.language', lang)} />
         {message && (
           <span className={`statusbar__msg statusbar__msg--${message.kind}`} role={message.kind === 'error' ? 'alert' : 'status'} title={message.text}>
             <Marquee className="statusbar__text">{message.text}</Marquee>

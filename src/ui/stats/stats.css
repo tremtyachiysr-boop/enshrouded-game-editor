@@ -1,6 +1,6 @@
 /* Вкладка «Характеристики»: две высокие панели на всю высоту, как экран игры; группы — секции без своих рамок. */
 .stats-tab { flex: 1; min-height: 0; display: flex; justify-content: center; }
-.stats-body { flex: 1; max-width: 1680px; min-height: 0; display: grid; grid-template-columns: 400px minmax(0, 1fr); gap: 22px; }
+.stats-body { flex: 1; max-width: var(--page-max); min-height: 0; display: grid; grid-template-columns: 400px minmax(0, 1fr); gap: var(--gap-page); }
 .stats-pane { min-width: 0; min-height: 0; display: flex; flex-direction: column; }
 .stats-pane > .kit-panel { flex: 1; min-height: 0; display: flex; flex-direction: column; }
 .stats-pane > .kit-panel > .kit-panel__body {
@@ -14,16 +14,16 @@
 
 .stats-medal { display: flex; align-items: center; gap: 18px; padding: 6px 0 2px; }
 .stats-medal .char-medal { flex: none; }
-.stats-medal__num { position: relative; font: 700 34px/1 var(--font-digits); color: var(--color-gold-bright); text-shadow: 0 2px 3px #000, 0 0 18px rgba(236, 208, 143, .5); }
+.stats-medal__num { position: relative; font: 700 var(--fs-num)/1 var(--font-digits); color: var(--color-gold-bright); text-shadow: 0 2px 3px #000, 0 0 18px rgba(236, 208, 143, .5); }
 .stats-xp { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 8px; }
 .stats-xp .char-budget__bar { margin: 0 2px; }
-.stats-xp__text { display: flex; justify-content: space-between; align-items: baseline; margin: 0; font-size: 15px; }
+.stats-xp__text { display: flex; justify-content: space-between; align-items: baseline; margin: 0; font-size: var(--fs-md); }
 .stats-xp__text span { color: var(--color-text-dim); }
 .stats-xp__text b { font-family: var(--font-digits); }
 
 
-.stats-table { width: 100%; border-collapse: collapse; font-size: 15px; }
-.stats-table th { padding: 2px 4px 8px; font-weight: 400; font-size: 13px; letter-spacing: .08em; font-variant-caps: all-small-caps; color: var(--color-gold-bright); text-align: right; }
+.stats-table { width: 100%; border-collapse: collapse; font-size: var(--fs-md); }
+.stats-table th { padding: 2px 4px 8px; font-weight: 400; font-size: var(--fs-sm); letter-spacing: .08em; font-variant-caps: all-small-caps; color: var(--color-gold-bright); text-align: right; }
 .stats-table th:first-child { text-align: left; }
 .stats-table td { padding: 7px 4px; border-top: 1px solid var(--line-soft); text-align: right; font-family: var(--font-digits); font-weight: 700; }
 .stats-table td:first-child { text-align: left; font-family: var(--font-text); font-weight: 400; color: var(--color-text-dim); }
@@ -38,23 +38,21 @@
 
 /* Широкий экран: крупнее строки, чтобы панели заполнялись по высоте, как экран игры */
 @media (min-width: 1700px) and (min-height: 900px) {
-  .stats-body { grid-template-columns: 460px minmax(0, 1fr); gap: 28px; }
+  .stats-body { grid-template-columns: 460px minmax(0, 1fr); }
   .stats-pane > .kit-panel > .kit-panel__body { gap: 22px; padding: 20px 32px 22px; }
   .stats-groups { gap: 24px 72px; }
   .stats-col { gap: 24px; }
-  .stats-body { --row-font: 16px; --row-pad-y: 8px; }
-  .stats-table { font-size: 16px; }
+  .stats-body { --row-pad-y: 8px; }
   .stats-table td { padding-top: 8px; padding-bottom: 8px; }
-  .stats-table th { font-size: 15px; }
-  .stats-xp__text { font-size: 17px; }
+  .stats-table th { font-size: var(--fs-md); }
   .stats-medal .char-medal { transform: scale(1.12); margin: 2px 6px; }
-  .stats-pane .kit-heading { font-size: 18px; }
+  .stats-pane .kit-heading { font-size: var(--fs-lg); }
 }
 
 @media (max-width: 1400px) {
-  .stats-body { grid-template-columns: 340px minmax(0, 1fr); gap: 16px; }
+  .stats-body { grid-template-columns: 340px minmax(0, 1fr); }
   .stats-groups { column-gap: 32px; }
-  .stats-body { --row-font: 14px; --row-pad-y: 5px; }
-  .stats-table { font-size: 14px; }
+  .stats-body { --row-font: var(--fs-sm); --row-pad-y: 5px; }
+  .stats-table { font-size: var(--fs-sm); }
   .stats-table td { padding-top: 5px; padding-bottom: 5px; }
 }

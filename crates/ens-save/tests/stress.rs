@@ -233,13 +233,14 @@ fn every_sample_is_safe_and_reasons_are_listed() {
             worlds += 1;
             chests += v.chests.len();
             read_only += v.chests.iter().filter(|c| c.read_only.is_some()).count();
-            // Бэкапы игры, где есть только `world_metadata` (мир ещё без сущностей), сундуков не
-            // имеют — это не отказ разбора.
+            // Бэкапы игры, где есть только `world_metadata` (мир ещё без сущностей): сундуков нет, и
+            // это не отказ разбора (Н2).
             let only_meta = parse(&bytes).unwrap().blocks.iter().all(|b| b.name != "entity_chunk00");
-            match v.problem {
-                Some(_) if only_meta => no_entities += 1,
-                Some(p) => *reasons.entry(format!("мир: {p}")).or_default() += 1,
-                None => {}
+            if only_meta {
+                no_entities += 1;
+                assert!(v.problem.is_none() && v.chests.is_empty(), "{label}: мир без блока сущностей — {:?}", v.problem);
+            } else if let Some(p) = v.problem {
+                *reasons.entry(format!("мир: {p}")).or_default() += 1;
             }
         }
     }
@@ -454,7 +455,13 @@ fn empty_and_overfull_inventory() {
                     assert_safe(&label, &out);
                     eprintln!("{label}: записано");
                 }
-                Ok(Err(e)) => eprintln!("{label}: отказ: {e}"),
+                Ok(Err(e)) => {
+                    eprintln!("{label}: отказ: {e}");
+                    // Н3: 256 записей — отказ по числу записей, а не по порядку ячеек
+                    if what == "256 записей" {
+                        assert!(e.contains("до 255"), "{label}: {e}");
+                    }
+                }
             }
         }
     }
@@ -598,7 +605,8 @@ fn world_mutations() {
         let (header, blocks) = split(&bytes);
         let base = world_view(&bytes, &cat, &codec).unwrap();
         let Some(ei) = blocks.iter().position(|b| b.name == "entity_chunk00") else { continue };
-        let mut lost = 0;
+        assert_eq!(base.unread, 0, "{rel}: в целом мире все сундуки прочитаны");
+        let (mut lost, mut unread) = (0, 0);
         for i in 0..20 {
             let mut bs = blocks.clone();
             let body = &mut bs[ei].body;
@@ -617,13 +625,17 @@ fn world_mutations() {
             assert!(start.elapsed() < Duration::from_secs(10), "{rel}: сундуки читались {:?}", start.elapsed());
             let view = view.unwrap();
             lost += base.chests.len().saturating_sub(view.chests.len());
+            unread += view.unread;
         }
-        eprintln!("{rel}: сундуков {}, при порче пропало в сумме {lost}", base.chests.len());
+        eprintln!("{rel}: сундуков {}, при порче пропало в сумме {lost}, из них видно как «не прочитано» {unread}", base.chests.len());
         for skip in ["entity_chunk00", "world_metadata"] {
             let rest: Vec<RawBlock> = blocks.iter().filter(|b| b.name != skip).cloned().collect();
             let v = join(&header, &rest);
             let view = world_view(&v, &cat, &codec).unwrap();
             eprintln!("{rel} без {skip}: имя {:?}, сундуков {}, проблема {:?}", view.name, view.chests.len(), view.problem);
+            if skip == "entity_chunk00" {
+                assert!(view.problem.is_none() && view.chests.is_empty(), "{rel}: мир без сущностей — пустой, не ошибка (Н2)");
+            }
         }
     }
 }
@@ -716,6 +728,21 @@ fn duplicate_slots_in_original() {
         let label = format!("{rel}: вещь в ячейке 60");
         let mut m = assert_safe(&label, &v).unwrap();
         assert!(character_of(&m).is_some(), "{label}: персонаж не разобран");
+        let moved = |m: &ens_save::SaveModel, slot: u8| {
+            let mut m = m.clone();
+            if let Some(Item::Known(k)) = character_mut(&mut m).main.last_mut() {
+                k.slot = slot;
+            }
+            m
+        };
+        // Н1: предел ячейки — наибольшая ячейка исходника; переложить в 59 можно, в 61 — нет
+        let prev = ch.main.iter().rev().nth(1).and_then(|i| if let Item::Known(k) = i { Some(k.slot) } else { None });
+        if prev.is_none_or(|p| p < 59) {
+            io::build_checked(&v, &moved(&m, 59)).unwrap_or_else(|e| panic!("{label}: в ячейку 59 не переложено: {e}"));
+            let e = io::build_checked(&v, &moved(&m, 61)).unwrap_err();
+            assert!(e.contains("слот больше 60"), "{label}: {e}");
+            eprintln!("{label}: в ячейку 59 переложено, в 61 — отказ");
+        }
         character_mut(&mut m).level += 1;
         match io::build_checked(&v, &m) {
             Ok(_) => eprintln!("{label}: правка уровня записана"),

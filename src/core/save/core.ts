@@ -9,6 +9,9 @@ import type { SaveModel } from './model.gen';
 
 export type OpenOptions = { payloads?: string[]; model?: boolean };
 
+/** Справочник предметов для ядра: проверки сундуков и красок (как в программе). */
+const ITEMS_JSON = JSON.stringify(items);
+
 /**
  * Запуск WASM. В браузере грузит файл рядом с модулем; в тестах модуль уже создан через `initSync`
  * (test/setup.ts), тогда вызов ничего не делает.
@@ -36,10 +39,8 @@ export async function openBytes(bytes: Uint8Array, opts: OpenOptions = {}): Prom
 
 /** Собрать файл: исходные байты и модель дают новые байты (блоки без правок остаются как в исходнике). */
 export function buildBytes(bytes: Uint8Array, model: SaveModel): Uint8Array {
-  return build(bytes, JSON.stringify(model));
+  return build(bytes, JSON.stringify(model), ITEMS_JSON);
 }
-
-const ITEMS_JSON = JSON.stringify(items);
 
 /** Мир: имя и сундуки (как команда `world_chests`, без отпечатка). */
 export async function worldViewBytes(bytes: Uint8Array): Promise<unknown> {

@@ -62,6 +62,15 @@ describe('pickWorld: мир для персонажа (issue #3)', () => {
     expect(pickWorld(ch, worlds, `${dir}world5.ksd`)).toBe(`${dir}world0.ksd`);
     expect(pickWorld(ch, worlds, 'D:\\other\\world2.ksd')).toBe(`${dir}world0.ksd`);
   });
+  it('мир из другой папки сейвов (персонаж Steam в локальном мире): выбор игрока берётся, сам не угадывается', () => {
+    const local = 'C:\\Users\\u\\Saved Games\\keen games\\Enshrouded\\default\\';
+    const worlds = [`${local}world0.ksd`, `${local}world1.ksd`];
+    expect(pickWorld(ch, worlds, `${local}world1.ksd`)).toBe(`${local}world1.ksd`);
+    expect(pickWorld(ch, worlds)).toBeNull();
+    // свой мир с тем же номером — раньше чужих
+    expect(pickWorld(ch, [`${dir}world0.ksd`, ...worlds])).toBe(`${dir}world0.ksd`);
+    expect(pickWorld(ch, [`${dir}world3.ksd`, ...worlds])).toBe(`${dir}world3.ksd`);
+  });
   it('список недоступен — только мир с тем же номером', () => {
     expect(pickWorld(ch, null)).toBe(`${dir}world0.ksd`);
   });

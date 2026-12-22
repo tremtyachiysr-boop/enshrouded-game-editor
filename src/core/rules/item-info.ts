@@ -1,3 +1,4 @@
+import { cyr, localNum, type Lang } from '../../i18n/langs';
 // Что даёт предмет: общие расчёты вещи для подсказки и для экрана «Характеристики» (computeStats берёт отсюда броню).
 // Формулы брони/блока; урон оружия — см. weaponBaseDamage.
 import type { Catalog } from '../data/catalog';
@@ -231,16 +232,16 @@ export function describeItem(entry: ItemRef, cat: Catalog): ItemDescription {
 }
 
 /** Значение строки характеристики как в игре: 0 число, 1 проценты, 2/3 длительность (мс -> «0,6 с», «1:30 м»), 4 дробное. */
-export function formatInfoValue(r: { value: number; fmt: number; signed: boolean }, lang: 'ru' | 'en'): string {
+export function formatInfoValue(r: { value: number; fmt: number; signed: boolean }, lang: Lang): string {
   const num = (x: number, d = 2) => {
     const s = String(Math.round(x * 10 ** d) / 10 ** d);
-    return lang === 'ru' ? s.replace('.', ',') : s;
+    return localNum(s, lang);
   };
   const sign = r.signed && r.value >= 0 ? '+' : '';
   if (r.fmt === 1) return `${sign}${num(r.value)}%`;
   if (r.fmt === 2 || r.fmt === 3) {
     const ms = r.value;
-    const sec = lang === 'ru' ? 'с' : 's', min = lang === 'ru' ? 'м' : 'm';
+    const sec = cyr(lang) ? 'с' : 's', min = lang === 'uk' ? 'хв' : lang === 'ru' ? 'м' : 'm';
     if (Math.abs(ms) < 60000) return `${sign}${num(ms / 1000, 1)} ${sec}`;
     const total = Math.round(Math.abs(ms) / 1000);
     return `${ms < 0 ? '-' : sign}${Math.floor(total / 60)}:${String(total % 60).padStart(2, '0')} ${min}`;

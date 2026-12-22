@@ -78,7 +78,7 @@ async function makeChange(container: HTMLElement) {
 describe('окно редактора: сохранение', () => {
   it('шапка: метка источника, имя, уровень; вкладки «Персонаж» и «Характеристики»; «Сохранить» без правок неактивна', async () => {
     await loadApp(makePlatform().platform);
-    expect(screen.getByText('Local')).toBeTruthy();
+    expect(screen.getAllByRole('img', { name: 'Local' })[0]).toBeTruthy();
     expect(screen.getAllByRole('tab')).toHaveLength(4); // Персонаж, Характеристики, Рецепты, Мир
     expect(screen.getByRole('tab', { name: 'Персонаж' })).toBeTruthy();
     expect(saveBtn().disabled).toBe(true);
@@ -144,6 +144,20 @@ describe('окно редактора: сохранение', () => {
     // сообщение об ошибке скрывается кнопкой
     fireEvent.click(screen.getByRole('button', { name: 'Скрыть сообщение' }));
     expect(screen.queryByRole('alert')).toBeNull();
+  });
+
+  it('сейв «только для чтения»: окно с текстом и кнопкой «ОК»; другая ошибка окна не открывает', async () => {
+    const { platform } = makePlatform({ writeSave: async () => { throw new Error('read-only|C:\\x\\character0.ksd'); } });
+    const { container } = await loadApp(platform);
+    await makeChange(container);
+    fireEvent.click(saveBtn());
+    fireEvent.click(within(await screen.findByRole('dialog')).getByRole('button', { name: 'Сохранить' }));
+    const box = await screen.findByTestId('save-notice');
+    expect(box.textContent).toBe('Файл сейва отмечен «только для чтения». Снимите эту отметку в свойствах файла и повторите. Сейв не изменён.');
+    expect(screen.getByText('Сейв не записан')).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: 'ОК' }));
+    await waitFor(() => expect(screen.queryByTestId('save-notice')).toBeNull());
+    expect(saveBtn().disabled).toBe(false);
   });
 
   it('во время записи смена слота и бэкапы недоступны', async () => {
@@ -215,7 +229,7 @@ describe('окно редактора: сохранение', () => {
     await makeChange(container);
     fireEvent.click(screen.getByRole('button', { name: /Сменить сейв/ }));
     const picker = await screen.findByRole('dialog');
-    expect(within(picker).getByText('Local')).toBeTruthy();
+    expect(within(picker).getAllByRole('img', { name: 'Local' })[0]).toBeTruthy();
     fireEvent.click(await within(picker).findByRole('button', { name: /Тест/ }));
     const ask = await screen.findByRole('dialog');
     expect(within(ask).getByText('Несохранённые изменения')).toBeTruthy();

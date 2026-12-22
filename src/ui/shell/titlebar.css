@@ -1,5 +1,6 @@
 /* Своя рамка окна: векторная золотая рамка с уголками, заголовок (TitleBar.tsx) и программа под ним. */
-/* Высота заголовка и толщина рамки; minWidth/minHeight в tauri.conf.json: 1300 + 2·6 = 1312, 732 + 40 + 2·6 = 784. */
+/* Высота заголовка и толщина рамки; minWidth/minHeight в tauri.conf.json — 1280×720: окно помещается на экране
+   1920×1080 при масштабе Windows 150 %. Под заголовком остаётся 1268×668. */
 :root {
   --titlebar-h: 40px;
   --window-frame: 6px;
@@ -8,7 +9,7 @@
 }
 :root[data-maximized] { --window-frame: 0px; }
 .window {
-  position: relative; display: flex; flex-direction: column; height: 100vh; min-width: calc(1300px + 2 * var(--window-frame)); overflow: hidden;
+  position: relative; display: flex; flex-direction: column; height: 100vh; min-width: calc(1268px + 2 * var(--window-frame)); overflow: hidden;
   padding: var(--window-frame); background: var(--color-bg);
 }
 .window-body { flex: 1; min-height: 0; display: flex; flex-direction: column; }
@@ -56,7 +57,7 @@
 .titlebar__mark { flex: none; width: 20px; height: 20px; pointer-events: none; } /* иконка программы (1B), как у exe */
 .titlebar__title {
   overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
-  font: 700 15px/1 var(--font-text); letter-spacing: .12em; font-variant-caps: small-caps;
+  font: 700 var(--fs-md)/1 var(--font-text); letter-spacing: .12em; font-variant-caps: small-caps;
   color: var(--color-gold-bright); text-shadow: 0 2px 3px #000;
 }
 .titlebar.is-inactive .titlebar__title { color: var(--color-gold-dim); }
@@ -66,7 +67,7 @@
 .titlebar__controls { flex: none; display: flex; gap: 8px; }
 .titlebar__btn {
   width: 34px; height: 24px; padding: 0; display: grid; place-items: center; cursor: default;
-  color: var(--color-gold-bright); border: 1px solid var(--color-gold); border-radius: 2px;
+  color: var(--color-gold-bright); border: 1px solid var(--color-gold); border-radius: var(--radius-sm);
   box-shadow: inset 0 0 0 1px #3b2d12, inset 0 0 0 2px rgba(236, 208, 143, .25), 0 1px 2px #000;
   background: linear-gradient(180deg, rgba(42, 36, 66, .95), rgba(14, 11, 28, .95));
   transition: background .12s, color .12s;

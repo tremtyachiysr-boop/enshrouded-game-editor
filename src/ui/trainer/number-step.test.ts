@@ -1,7 +1,7 @@
 // Множители трейнера: кнопки +/− — целыми ×1 (лук — 0,1), вручную — до десятых.
 import { describe, expect, it } from 'vitest';
 import { SECTIONS, type Num } from './sections';
-import { parseNum, stepNum } from './TrainerPage';
+import { numText, parseNum, stepNum } from './TrainerPage';
 
 const num = (id: string): Num => {
   const c = SECTIONS.flatMap((s) => s.rows).find((r) => r.id === id)!.control;
@@ -47,5 +47,13 @@ describe('множители трейнера', () => {
     // не множители — как раньше, по шагу
     const comfort = SECTIONS.flatMap((s) => s.rows).find((r) => r.id === 'comfort')!.control as Num;
     expect(parseNum('30,6', 30, comfort)).toBe(31);
+  });
+  it('показ числа по языку: RU — запятая и пробел перед %, EN — точка и без пробела', () => {
+    const x = num('bowDraw');
+    expect(numText(0.5, x, 'ru')).toBe('×0,5');
+    expect(numText(0.5, x, 'en')).toBe('×0.5');
+    const pct = { ...x, unit: '%' } as Num;
+    expect(numText(50, pct, 'ru')).toBe('50 %');
+    expect(numText(50, pct, 'en')).toBe('50%');
   });
 });

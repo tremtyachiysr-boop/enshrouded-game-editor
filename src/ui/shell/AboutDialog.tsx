@@ -21,10 +21,10 @@ function SupportInfo({ sup, lang, note }: { sup: SupportStatus; lang: Lang; note
   return (
     <div className="about__support" data-testid="about-support">
       <p>{t(`about.support.${sup.level}`, lang, { date: showDate(sup.issued, lang) })}</p>
-      {message && <p className="about__note" data-testid="about-support-message">{message}</p>}
-      {sup.off.length > 0 && <p className="about__note">{t('about.support.off', lang, { n: sup.off.length })}</p>}
-      {sup.rejected.length > 0 && <p className="about__note">{t('about.support.rejected', lang, { n: sup.rejected.length })}</p>}
-      {note && <p className="about__note" role="status">{note}</p>}
+      {message && <p className="kit-note" data-testid="about-support-message">{message}</p>}
+      {sup.off.length > 0 && <p className="kit-note">{t('about.support.off', lang, { n: sup.off.length })}</p>}
+      {sup.rejected.length > 0 && <p className="kit-note">{t('about.support.rejected', lang, { n: sup.rejected.length })}</p>}
+      {note && <p className="kit-note" role="status">{note}</p>}
     </div>
   );
 }
@@ -55,7 +55,7 @@ export function AboutDialog({ open, onClose, platform, lang }: {
     <Modal open={open} onClose={onClose} title={t('about.title', lang)} lang={lang}>
       <div className="about" data-testid="about-dialog">
         <p className="about__name">{t('about.name', lang)}</p>
-        <p className="about__meta">{t('about.version', lang, { v: displayVersion() })} · {t('about.author', lang)}</p>
+        <p className="kit-note">{t('about.version', lang, { v: displayVersion() })} · {t('about.author', lang)}</p>
         <p>{t('about.what', lang)}</p>
         <GameBuildInfo lang={lang} />
         {sup && <SupportInfo sup={sup} lang={lang} note={note} />}
@@ -65,8 +65,8 @@ export function AboutDialog({ open, onClose, platform, lang }: {
             <Button variant="info" onClick={() => void add()}><Marquee>{t('about.support.add', lang)}</Marquee></Button>
           </div>
         )}
-        <p className="about__note">{t('about.unofficial', lang)}</p>
-        <p className="about__note">{t('about.license', lang)}</p>
+        <p className="kit-note">{t('about.unofficial', lang)}</p>
+        <p className="kit-note">{t('about.license', lang)}</p>
         <h3 className="about__head">{t('about.thanks', lang)}</h3>
         <ul className="about__thanks">
           {THANKS.map((k) => <li key={k}>{t(k, lang)}</li>)}
@@ -75,7 +75,7 @@ export function AboutDialog({ open, onClose, platform, lang }: {
           <Button variant="success" onClick={() => void platform.openDonate().catch(() => {})}><Marquee>{t('about.donate', lang)}</Marquee></Button>
           <Button variant="danger" onClick={onClose}><Marquee>{t('about.close', lang)}</Marquee></Button>
         </div>
-        <p className="about__note about__donate-hint">{t('about.donate.hint', lang)}</p>
+        <p className="kit-note about__donate-hint">{t('about.donate.hint', lang)}</p>
       </div>
     </Modal>
   );

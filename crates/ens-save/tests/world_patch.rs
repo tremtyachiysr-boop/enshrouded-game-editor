@@ -120,11 +120,11 @@ fn old_build_files_still_read() {
     assert_eq!(v.name.as_deref(), Some("Мой мир 2"));
     let out = edit(&w, &[WorldEdit::Rename { name: "Старый".into() }], &cat).unwrap();
     assert_eq!(world_view(&out, &cat, &DefaultCodec::default()).unwrap().name.as_deref(), Some("Старый"));
-    // только метаданные, без блока сущностей: имя есть, сундуков нет, причина названа
+    // только метаданные, без блока сущностей: имя есть, сундуков нет, и это не ошибка (Н2)
     let Some(w) = sample("backup/world0.ksd.backup-6") else { return };
     let v = world_view(&w, &cat, &DefaultCodec::default()).unwrap();
     assert_eq!(v.name.as_deref(), Some("SR4 Word"));
-    assert!(v.chests.is_empty() && v.problem.is_some());
+    assert!(v.chests.is_empty() && v.problem.is_none() && v.unread == 0);
 }
 
 #[test]

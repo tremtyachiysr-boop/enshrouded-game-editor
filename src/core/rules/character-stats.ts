@@ -29,7 +29,8 @@ export type StatsResult = {
   summary: {
     level: number;
     xp: number;
-    xpNeed: number;
+    /** null — в данных игры нет нужных чисел. */
+    xpNeed: number | null;
     flameLevel: number;
     attrBonusFromFlame: number;
     health: number;
@@ -111,8 +112,18 @@ const num = (st: StatsData, k: string): number => {
   return v;
 };
 
-/** Опыт до следующего уровня (код игры 0x140E976E0). L ≤ 5 — таблица, дальше round(1.5 × xpSeedEnemy × kills(L) + xpNeededFromKnowledge). */
-export function xpNeed(level: number, cat: Catalog): number {
+/** Опыт до следующего уровня (код игры 0x140E976E0); null — в данных игры нет нужных чисел (например, после патча). */
+export function xpNeed(level: number, cat: Catalog): number | null {
+  try {
+    const v = xpNeedOf(level, cat);
+    return Number.isFinite(v) ? v : null;
+  } catch {
+    return null;
+  }
+}
+
+/** L ≤ 5 — таблица, дальше round(1.5 × xpSeedEnemy × kills(L) + xpNeededFromKnowledge). */
+function xpNeedOf(level: number, cat: Catalog): number {
   const st = cat.stats;
   const L = Math.max(1, Math.trunc(level));
   const table = st.balancing.experienceNeedPerLevel as number[];

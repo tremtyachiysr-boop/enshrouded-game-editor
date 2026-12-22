@@ -5,8 +5,8 @@ import knowledge from '../../data/knowledge.json';
 import stats from '../../data/stats.json';
 import itemInfo from '../../data/item-info.json';
 import itemFamilies from '../../data/item-families.json';
-import locaRu from '../../data/loca.ru.json';
-import locaEn from '../../data/loca.en.json';
+import type { Lang } from '../../i18n/langs';
+import { locaText } from './game-text';
 import type { FamilyDef, ItemDef, KnowledgeDef, ItemInfoData, SkillNodeDef, StatsData } from './types';
 
 // Слоты куклы (оружие в плотный список снаряжения не входит).
@@ -28,11 +28,10 @@ export type Catalog = {
   familyOf(id: number): number | undefined;
   /** Предмет можно надеть (слот куклы); отделяет список снаряжения от рюкзака, который тоже плотный. */
   isEquippable(id: number): boolean;
-  text(key: number, lang: 'ru' | 'en'): string | undefined;
+  text(key: number, lang: Lang): string | undefined;
 };
 
 export function loadCatalog(): Catalog {
-  const loca = { ru: locaRu as Record<string, string>, en: locaEn as Record<string, string> };
   const itemMap = new Map((items as ItemDef[]).map((i) => [i.id, i]));
   return {
     items: itemMap,
@@ -44,6 +43,6 @@ export function loadCatalog(): Catalog {
     stats: stats as unknown as StatsData,
     itemInfo: itemInfo as unknown as ItemInfoData,
     itemSkillBonus: new Map(Object.entries(itemSkillBonus as unknown as Record<string, [number, number][]>).map(([k, v]) => [Number(k), v])),
-    text: (key, lang) => loca[lang][String(key)],
+    text: (key, lang) => locaText(key, lang),
   };
 }

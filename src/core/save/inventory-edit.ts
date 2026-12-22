@@ -163,6 +163,42 @@ export function duplicateMaxAt<M extends InventoryModel>(model: M, key: string, 
   return copy && stack > 1 ? setCount(next, copy, stack, cat) : next;
 }
 
+/** Действие над несколькими выбранными ячейками (выделение в инвентаре и сундуке). */
+export type ManyOp = 'maxStack' | 'remove' | 'duplicate';
+
+/**
+ * Действие над ячейками keys по порядку — теми же функциями, что у одной ячейки (setCount, removeAt, duplicateMaxAt).
+ * maxStack и remove: ячейки, где менять нечего (пустая, неизвестный предмет, нестакаемый или уже полный), пропускаются.
+ * duplicate — всё или ничего: копии кладутся в свободные ячейки из cells; если места не хватает хоть одной копии,
+ * возвращается та же модель (===), наполовину ничего не дублируется.
+ */
+export function applyMany<M extends InventoryModel>(model: M, keys: readonly string[], op: ManyOp, cells: readonly string[], cat: Catalog): M {
+  let next = model;
+  for (const key of keys) {
+    if (op === 'remove') next = removeAt(next, key);
+    else if (op === 'maxStack') {
+      const e = entryAt(next, key);
+      const max = e ? cat.items.get(e.itemId)?.maxStack ?? 1 : 1;
+      // стак больше максимума из каталога (так бывает в сейве) не уменьшаем — как «Максимальный стак» у сундука
+      if (isEditable(e) && e.count < max) next = setCount(next, key, max, cat);
+    } else {
+      if (!isEditable(entryAt(model, key))) continue;
+      const step = duplicateMaxAt(next, key, cells, cat);
+      if (step === next) return model;
+      next = step;
+    }
+  }
+  return next;
+}
+
+/** Сколько копий нужно для «Дублировать» по keys и сколько свободных ячеек в cells. */
+export function duplicateRoom(model: InventoryModel, keys: readonly string[], cells: readonly string[]): { need: number; free: number } {
+  return {
+    need: keys.filter((k) => isEditable(entryAt(model, k))).length,
+    free: cells.filter((c) => !entryAt(model, c)).length,
+  };
+}
+
 /** «Снять»: предмет экипировки — в первую свободную ячейку из cells (рюкзак — не в собственные ячейки); места нет — без изменений. */
 export function unequipAt<M extends InventoryModel>(model: M, key: string, cells: Iterable<string>, backpack: boolean): M {
   const e = entryAt(model, key);

@@ -36,6 +36,8 @@ export type WorldView = {
   chests: WorldChest[];
   /** Почему сундуки не прочитаны; null — прочитаны. */
   problem: string | null;
+  /** Сколько записей похожи на сундук, но не прочитаны (незнакомый предмет, мод, новый патч): их не показываем и не меняем. */
+  unread?: number;
 };
 
 export type WorldOpened = WorldView & { sha256: string };

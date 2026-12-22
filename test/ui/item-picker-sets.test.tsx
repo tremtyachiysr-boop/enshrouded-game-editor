@@ -68,12 +68,12 @@ describe('окно: группа «Сеты»', () => {
     const onConfirm = vi.fn();
     render(<ItemPickerDialog open cat={cat} lang="ru" onConfirm={onConfirm} onClose={() => {}} />);
     const dlg = screen.getByRole('dialog');
-    fireEvent.click(within(dlg).getByRole('button', { name: t('pgroup.Sets' as never, 'ru') }));
+    fireEvent.change(within(dlg).getByTestId('pick-category'), { target: { value: 'Sets' } });
     expect(within(dlg).queryByTestId('pick-grid')).toBeNull();
     const list = within(dlg).getByTestId('pick-sets');
     const blocks = within(list).getAllByTestId('pick-set');
     expect(blocks.length).toBe(sets.length);
-    fireEvent.change(within(dlg).getByRole('combobox'), { target: { value: 'колдуна' } });
+    fireEvent.change(within(dlg).getAllByRole('combobox')[0]!, { target: { value: 'колдуна' } });
     const one = within(within(dlg).getByTestId('pick-sets')).getAllByTestId('pick-set').find((b) => b.textContent?.includes('Сет колдуна'))!;
     expect(one.textContent).toContain('T4 · Маг');
     const btns = one.querySelectorAll('button.item-slot');
@@ -90,10 +90,10 @@ describe('окно: группа «Сеты»', () => {
   it('англ. заголовок «… set»; фильтр тира сужает список', () => {
     render(<ItemPickerDialog open cat={cat} lang="en" onConfirm={() => {}} onClose={() => {}} />);
     const dlg = screen.getByRole('dialog');
-    fireEvent.click(within(dlg).getByRole('button', { name: 'Sets' }));
+    fireEvent.change(within(dlg).getByTestId('pick-category'), { target: { value: 'Sets' } });
     const all = within(dlg).getAllByTestId('pick-set').length;
     expect(within(dlg).getAllByTestId('pick-set').some((b) => b.textContent?.includes('Warlock set'))).toBe(true);
-    fireEvent.click(within(within(dlg).getByTestId('pick-tier')).getByRole('button', { name: 'T7' }));
+    fireEvent.change(within(dlg).getByTestId('pick-tier'), { target: { value: '7' } });
     const t7 = within(dlg).getAllByTestId('pick-set').length;
     expect(t7).toBeGreaterThan(0);
     expect(t7).toBeLessThan(all);

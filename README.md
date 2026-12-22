@@ -1,9 +1,35 @@
 # Enshrouded Game Editor (Save Editor - Map - Trainer)
 
-An unofficial save editor, world map and trainer for single-player Enshrouded on Windows.
+![Enshrouded Game Editor: character, skill tree and inventory](images/01-character-and-skills.png)
+
+An unofficial save editor, world map and trainer for single-player [Enshrouded](https://store.steampowered.com/app/1203620/Enshrouded/) on Windows. One exe, no installer, no internet. The interface is in the same 15 languages as the game.
 
 <details>
 <summary><h2>Version history</h2></summary>
+
+### 1.5
+
+- The program is in the 15 languages of the game: English, Deutsch, Español, Français, Italiano, Polski, Português (Brasil), Türkçe, Русский, Українська, ไทย, 日本語, 简体中文, 繁體中文, 한국어. Choose the language in the list at the bottom left. Names of items, skills and places come from your game.
+- All tabs and windows have one look: the same buttons, cards, text sizes and spacing.
+- Long names under slots and on buttons are no longer cut off with "…". Point at a name with the mouse, and it moves to show the whole text.
+- Inventory and chests: select several slots. **Ctrl+click** adds or removes a slot, **Shift+click** selects a row of slots. **Max stack**, **Duplicate** and **Delete** then work on all selected slots. Before it deletes several slots, the program asks you.
+- Chests tab: **Ctrl+Z** and **Ctrl+Y** undo and redo your chest changes.
+- Skills: a new **Undo** button. It does the same as Ctrl+Z.
+- Character tab: the inventory has more room. A button at the bottom right of the skill tree switches to the old layout and back, and the program remembers your choice.
+- Map: a new button opens the map on the whole program window. Press it again or press **Esc** to go back. Long region names are on two lines.
+- Item window: 20% bigger. Type, rarity and tier are three lists in one row, and the buttons are always visible.
+- Backups window: one switch for **Character** and **World**. After you restore a backup, the program tells you which file it restored. The first backup of each file is always kept.
+- The map, your Flame Altars and the Backups window use the world you chose for the save. Before, they took the world with the same number as the character. The world list shows worlds from all save folders.
+- A save file with the Windows "Read-only" mark: the program does not write it and shows a window with the reason.
+- If the program cannot check whether the game is running, it does not write the save.
+- If another program holds the save file for a moment, the program waits and tries again.
+- Chests tab: if some chests could not be read, the tab says how many.
+- Dye: the program writes only dyes that exist in the game.
+- If one tab cannot be shown, the other tabs keep working.
+- The program finds Steam in any folder: it takes the Steam folder from Windows.
+- If the first start could not prepare a part of the game data, a window says which part and what it affects. It shows once for each new list.
+- The smallest window size is 1280×720.
+- Supports Steam build 27410447 (Hotfix #9, game version 1326332).
 
 ### 1.4.3
 
@@ -77,74 +103,141 @@ An unofficial save editor, world map and trainer for single-player Enshrouded on
 
 </details>
 
+---
+
+## Quick start
+
+Download from the [latest release](https://github.com/tremtyachiysr-boop/enshrouded-game-editor/releases/latest) or from [Nexus Mods](https://www.nexusmods.com/enshrouded/mods/491):
+
+| File | What it is |
+|---|---|
+| `Enshrouded Game Editor.exe` | The program. One file. Put it in any folder and run it. |
+| `Enshrouded Game Editor 1.5.zip` | The same exe with the README and the licence. |
+| `SHA256.txt` | Check sums of both files. |
+
+You need Windows 10 or 11 (64-bit) and Enshrouded installed on the same computer. The program installs nothing and downloads nothing.
+
+---
+
 ## What it does
 
-- **Save Editor.** Opens your character and world saves. You can change inventory, equipment, skills, stats, recipes, chests and more. Skill sets let you save a skill tree and load it again or share it as a file. Chests can be upgraded and enchanted, as in the game, chests you named in the game show their name, and the Max stack button sets every stack in a chest to the max.
-- **Map.** Shows the world map with your progress, fog of war, your Flame Altars, places of legendary and epic items, bosses and, while the game runs, where your character is. With the trainer on, you can teleport to a point on the map or to a Flame Spire platform.
-- **Trainer.** While the game is running, it can hold values such as health, mana and stamina, change damage, experience and movement, set the time of day, and make workshops finish their whole queue and crops grow to ripe at once. When you switch a feature off or close the game, the original values are put back.
+**Save Editor**
 
-The program works offline. It does not download anything, and it does not install anything.
+- **Character:** level and experience, skill points and the whole skill tree, Shroud Roots and Elixir Wells.
+- **Skill sets:** save a skill tree, load it again or share it as a file.
+- **Inventory and equipment:** add, change, duplicate and delete items; rarity, level, upgrades, gems and dye. Select several slots with Ctrl and Shift.
+- **Recipes:** unlock recipes and change the Flame level of the world.
+- **Chests:** change items, upgrade and enchant chests as in the game. A chest that you named in the game shows its name. **Max stack** sets every stack in a chest to the max.
+- **Backups:** the program copies the save before every write. You restore a copy in the **Backups** window.
 
-## No game materials inside
+**Map**
 
-The program and this repository contain no game materials. On the first start the program finds your Enshrouded installation and reads item data, texts, icons, interface pictures, fonts and the map from it (about 2 minutes, once per game version). It keeps them only on your computer, in `%LOCALAPPDATA%\local.enshrouded.editor\game-assets`. Game files are only read, never changed.
+- The world map with your progress, the fog of war and your Flame Altars.
+- Marker layers: Legendary Items, Epic Items, Bosses, Shroud Roots, Elixir Wells and more.
+- While the game runs, the map shows where your character is.
+- With the trainer on, you teleport to a point on the map or to a Flame Spire platform.
+
+**Trainer** (single-player only)
+
+- Holds health, mana, stamina and other values.
+- Changes damage, experience and movement, and sets the time of day.
+- Workshops finish their whole queue at once, and crops grow to ripe at once.
+- When you switch a function off or close the game, the original values come back.
+
+---
+
+## Getting started
+
+1. **Close Enshrouded.** The Save Editor changes saves only while the game is closed.
+2. **Run the exe.** On the first start the program finds your game and reads item data, texts, icons and the map from it. This takes about 2 minutes, once per game version.
+3. **Choose a save.** Steam saves and local saves are in one list. Next time the program opens the save you used last.
+4. **Make a small change first.** For example, add one item. Use a spare character for bigger changes.
+5. **Press Save.** The program copies the old file to the backups and then writes the new one.
+6. **Start the game** and look at the result.
+
+For the trainer and the live map: start the game, load your world, then choose **Trainer** at the top of the program.
+
+---
 
 <details>
 <summary><h2>Screenshots</h2></summary>
 
-![Character and skill tree](images/01-character-and-skills.png)
-![Skill sets](images/02-skill-sets.png)
-![Chests](images/03-chests.png)
+![Character, skill tree and inventory](images/01-character-and-skills.png)
+![Attributes](images/02-attributes.png)
+![Chests: several slots selected](images/03-chests.png)
 ![World map and progress](images/04-world-map.png)
-![Item editor](images/05-item-editor.png)
-![Trainer](images/08-trainer.png)
-![Live map and teleport](images/10-live-map.png)
-![First start](images/11-first-start.png)
+![Item window](images/05-item-editor.png)
+![Recipes and the Flame level](images/06-recipes.png)
+![Map on the whole window](images/10-map-full-window.png)
+![The 15 languages of the game](images/11-languages.png)
 
 </details>
 
-## Download
+---
 
-Ready-to-run builds:
+## If something goes wrong
 
-- **Nexus Mods:** https://www.nexusmods.com/enshrouded/mods/491
-- **GitHub:** the [Releases](https://github.com/tremtyachiysr-boop/enshrouded-game-editor/releases) page of this repository
+| What you see | What to do |
+|---|---|
+| The first start stops with an error | The window shows the reason. The same text is in `first-run.log` in `%LOCALAPPDATA%\local.enshrouded.editor`. If you use mods that change game files, follow the steps under **Using mods**. |
+| The program does not find the game | Choose the Enshrouded folder inside your Steam library when the program asks for it. |
+| The **Save** button is off | The game is running. Close the game and save again. |
+| A change looks wrong in the game | Close the game, open **Backups** and restore the copy made before that change. |
 
-The program is a single `.exe`. Run it; no installer is needed.
+### Using mods
 
-## Requirements
+Mods that change game files (EML, Kiln, Ember and similar) can stop the first start.
 
-- Windows 10 or 11 (64-bit)
-- Microsoft Edge WebView2 Runtime (already included in current Windows 10/11)
-- Enshrouded installed on the same computer
-
-## Linux (Steam Proton)
-
-Linux is not officially supported, but players run the program with Proton. It needs the Microsoft WebView2 runtime installed into the program's own Proton prefix. When the program asks for the game folder, choose the Enshrouded folder inside your Steam library.
-
-## Using mods
-
-Mods that change game files (EML, Kiln, Ember and similar) can stop the program from reading the game on the first start. If that happens:
-
-1. Restore the original game files: in Steam, Enshrouded → Properties → Installed Files → **Verify integrity of game files**.
+1. In Steam: Enshrouded → Properties → Installed Files → **Verify integrity of game files**.
 2. Start the program once and let it read the game.
 3. Turn your mods back on.
 
-The program keeps what it read, so this is needed only once per game version. If the first start fails, the window shows the reason, and the same text is written to `first-run.log` in `%LOCALAPPDATA%\local.enshrouded.editor`. Please attach this file when you report a problem.
+You do this once per game version. The program keeps what it read.
+
+---
+
+## Compatibility
+
+| | |
+|---|---|
+| **Game** | Enshrouded on Steam, build 27410447 (Hotfix #9, game version 1326332). After a game update all functions stay on. |
+| **System** | Windows 10 or 11, 64-bit, with Microsoft Edge WebView2 Runtime (current Windows has it). |
+| **Languages** | The 15 languages of the game. |
+| **Linux (Steam Proton)** | Not officially supported. Players run the program with Proton: install the Microsoft WebView2 runtime into the program's own Proton prefix. |
+| **Multiplayer** | The trainer and teleport are for single-player only. Do not use them in multiplayer or on someone else's server. |
+
+---
+
+## Report a problem
+
+Open an [issue](https://github.com/tremtyachiysr-boop/enshrouded-game-editor/issues) and write:
+
+- the version of the program (**About** window) and the Steam build of the game;
+- what you did and what you saw;
+- the file `first-run.log`, if the problem is on the first start;
+- the save file, if a character or a world does not open.
+
+---
 
 ## Safety notes
 
 - Edit saves only when the game is closed. The program checks that the file did not change since you opened it.
-- A backup is made before every write. You can restore one from the Backups page.
+- A backup is made before every write.
 - Try new things on a spare character first.
-- The trainer is for single-player only. Do not use it in multiplayer or on someone else's server.
-- Use at your own risk.
+- Use the program at your own risk.
 
-## Game version support files
+## No game materials inside
+
+The program and this repository contain no game materials. The program reads item data, texts, icons, interface pictures, fonts and the map from your installed Enshrouded and keeps them only on your computer, in `%LOCALAPPDATA%\local.enshrouded.editor\game-assets`. Game files are only read, never changed.
+
+<details>
+<summary><h2>For developers</h2></summary>
+
+### Game version support files
 
 After a game patch, support for the new game version can come as a small signed file (`<steam build>.ens-support`) instead of a new exe. The program accepts only files signed with the keys in `crates/ens-support/keys/`. Published support files are in `support/`. How they are made: `support/README.md`.
 
-## Build from source
+### Build from source
 
 You need:
 
@@ -158,7 +251,7 @@ npm run dist
 
 `npm run dist` runs `tauri build` and then checks that no game materials and no private keys ended up inside the exe. The program is at `src-tauri/target/release/enshrouded-save-editor.exe`. It needs no game data to build: everything from the game is read at run time.
 
-### Reference data for tests and development
+#### Reference data for tests and development
 
 The tests and the development mode (`npm run dev`, `npm run tauri dev`) use reference data made from the game files: `src/data/`, `src/assets/`, the trainer stack lists and the ground height map. They are not in this repository. Make them from your own installed game:
 
@@ -168,7 +261,7 @@ npm run patch -- "<path to Enshrouded>"
 
 This runs the `ens` command-line tool (`crates/ens-cli`) and the scripts in `scripts/`. Game files are only read.
 
-## Tests
+### Tests
 
 With the reference data in place:
 
@@ -185,7 +278,7 @@ npx tsx scripts/check-licenses.ts
 cargo deny check licenses
 ```
 
-## Project layout
+### Project layout
 
 - `src/` - React and TypeScript front end
   - `boot/` - first start: reading the game, progress window, cache
@@ -203,6 +296,8 @@ cargo deny check licenses
 - `scripts/` - data builders (shared with the program), build and release checks
 - `support/` - published game version support files
 - `test/` - Vitest tests and small test saves
+
+</details>
 
 ## Licence
 

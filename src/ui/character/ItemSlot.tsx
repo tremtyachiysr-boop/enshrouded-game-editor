@@ -4,14 +4,14 @@ import type { CSSProperties, MouseEvent as ReactMouseEvent, PointerEvent as Reac
 import type { Catalog } from '../../core/data/catalog';
 import type { ItemEntry } from '../../core/save/character-view';
 import { t, type Lang } from '../../i18n';
-import { Tooltip } from '../kit';
+import { Marquee, Tooltip } from '../kit';
 import { ItemTooltip } from '../item/ItemTooltip';
 import { gemOf } from '../../core/rules/item-info';
 import { entryRarity } from '../../core/rules/item-rarity';
 import { hasItem, heldKey, itemIcon, itemName, rarityColor, shownItem, uiImage } from './item-view';
 import './inventory.css';
 
-export function ItemSlot({ entry, cat, lang, size, silhouette, label, cellKey, caption = false, onClick, onPointerDown, onContextMenu, emptyLabel, dragging = false }: {
+export function ItemSlot({ entry, cat, lang, size, silhouette, label, cellKey, caption = false, onClick, onPointerDown, onContextMenu, emptyLabel, dragging = false, selected = false }: {
   entry: ItemEntry | null;
   cat: Catalog;
   lang: Lang;
@@ -24,8 +24,8 @@ export function ItemSlot({ entry, cat, lang, size, silhouette, label, cellKey, c
   cellKey?: string;
   /** Карточка с подписью: название предмета, у пустой — название слота. */
   caption?: boolean;
-  /** Номер клавиши быстрого доступа. */
-  onClick?: () => void;
+  /** Щелчок; событие — чтобы узнать Ctrl и Shift (выделение нескольких ячеек). */
+  onClick?: (e: ReactMouseEvent<HTMLElement>) => void;
   /** Начало перетаскивания (инвентарь): pointer events, см. cell-drag.ts. */
   onPointerDown?: (e: ReactPointerEvent<HTMLElement>) => void;
   /** Правая кнопка: контекстное меню ячейки. */
@@ -34,6 +34,8 @@ export function ItemSlot({ entry, cat, lang, size, silhouette, label, cellKey, c
   emptyLabel?: string;
   /** Ячейка-источник идущего перетаскивания. */
   dragging?: boolean;
+  /** Ячейка выделена (Ctrl, Shift): золотая рамка и галочка. */
+  selected?: boolean;
 }) {
   const filled = hasItem(entry);
   // Чертёж блока показываем как строительный молот с выбранным блоком, жителя — как посох призыва с ним (так в игре)
@@ -64,19 +66,20 @@ export function ItemSlot({ entry, cat, lang, size, silhouette, label, cellKey, c
         {filled && <span className="item-slot__stripe" aria-hidden />}        {filled && entry.count > 1 && <span className="item-slot__count">{entry.count}</span>}
         {filled && entry.level != null && entry.level > 0 && <span className="item-slot__level">{entry.level}</span>}
         {unknown && <span className="item-slot__unknown" aria-hidden>?</span>}
+        {selected && <span className="item-slot__check" aria-hidden />}
         {/* Вставленный самоцвет — значок в углу, как в игре */}
         {filled && gem && gemIconSrc && <img className="item-slot__gem" src={gemIconSrc} alt="" draggable={false} />}
       </span>
-      {caption && <span className="item-slot__caption" aria-hidden>{filled ? name : label}</span>}
+      {caption && <span className="item-slot__caption" aria-hidden><Marquee>{filled ? name : label}</Marquee></span>}
     </>
   );
   const common = {
     className: `item-slot${caption ? ' item-slot--card' : ''}`, style, 'data-filled': filled ? 'true' : 'false',
     'data-unknown': unknown ? 'true' : undefined, 'data-cell': cellKey, 'data-rarity': rarityName,
-    'data-dragging': dragging ? 'true' : undefined, 'data-draggable': onPointerDown && filled ? 'true' : undefined,
+    'data-dragging': dragging ? 'true' : undefined, 'data-selected': selected ? 'true' : undefined, 'data-draggable': onPointerDown && filled ? 'true' : undefined,
   };
   const inner = onClick
-    ? <button type="button" {...common} aria-label={filled ? ariaName : (label ?? emptyLabel)} onClick={onClick} onPointerDown={onPointerDown} onContextMenu={onContextMenu}>{body}</button>
+    ? <button type="button" {...common} aria-pressed={selected || undefined} aria-label={filled ? ariaName : (label ?? emptyLabel)} onClick={onClick} onPointerDown={onPointerDown} onContextMenu={onContextMenu}>{body}</button>
     : <div {...common} role="img" aria-label={filled ? ariaName : label}>{body}</div>;
   // Подсказка «что даёт вещь»: общий компонент ItemTooltip (молот + «Выбран блок», посох + «Призывает»)
   const text = filled ? (

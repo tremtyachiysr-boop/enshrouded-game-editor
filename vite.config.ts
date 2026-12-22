@@ -15,6 +15,7 @@ const GAME_DATA_FILES = new Set([
   'game-version.json', 'items.json', 'item-rules.json', 'skilltree.json', 'knowledge.json', 'skilltree-ui.json',
   'item-skill-bonus.json', 'stats.json', 'stats-ui.json', 'item-info.json', 'item-families.json', 'recipes.json',
   'loca.ru.json', 'loca.en.json', 'map.json', 'fast-travel.json',
+  'loca.de.json', 'loca.es.json', 'loca.fr.json', 'loca.it.json', 'loca.pl.json', 'loca.pt.json', 'loca.tr.json', 'loca.uk.json', 'loca.th.json', 'loca.ja.json', 'loca.zh-cn.json', 'loca.zh-tw.json', 'loca.ko.json',
 ]);
 
 const BUNDLED = resolve(dirname(fileURLToPath(import.meta.url)), 'src', 'ui', 'assets', 'bundled');

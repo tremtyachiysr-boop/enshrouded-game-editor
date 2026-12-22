@@ -1,9 +1,9 @@
 import { useCallback, useEffect, useMemo, useReducer, useRef, useState, type Dispatch } from 'react';
 import { loadCatalog, type Catalog } from '../core/data/catalog';
 import { characterDocument, CHARACTER_PAYLOADS, saveCharacter, type CharacterDocument } from '../core/save/document';
-import { isWorldPath, pickWorld, saveWorld, worldDocument, worldPathFor, WORLD_PAYLOADS, type WorldDocument } from '../core/save/world';
+import { isWorldPath, saveWorld, worldDocument, worldPathFor, WORLD_PAYLOADS, type WorldDocument } from '../core/save/world';
 import { loadLang, saveLang, t, type Lang } from '../i18n';
-import { errorText } from '../i18n/errors';
+import { errorCode, errorText } from '../i18n/errors';
 import type { Platform, SaveSlot } from '../platform/types';
 import { initialState, reducer, canSave, snapshotOf, type Action, type EditorState } from './state/document-store';
 import { CharacterTab } from './character/CharacterTab';
@@ -13,7 +13,7 @@ import { WorldTab, chestSaveLines, type ChestReport } from './world/WorldTab';
 import { tauriWorldApi } from './world/world-api';
 import { worldText } from './world/world-text';
 import { worldFlameDirty, worldKnowledgeDirty } from './shell/save-diff';
-import { ConfirmDialog, Tabs } from './kit';
+import { Button, ConfirmDialog, ErrorBoundary, Modal, Tabs } from './kit';
 import { AboutDialog } from './shell/AboutDialog';
 import { BackupsDialog } from './shell/BackupsDialog';
 import { closeWindowNow, installCloseGuard } from './shell/close-guard';
@@ -23,7 +23,9 @@ import { HomePage, loadHomeAtStart, saveHomeAtStart } from './shell/HomePage';
 import { SaveBlock } from './shell/SaveBlock';
 import { TrainerPage } from './trainer/TrainerPage';
 import { MapPage } from './map/MapPage';
+import { saveWorldChoice, worldForCharacter } from './world-choice';
 import { SaveDialog } from './shell/SaveDialog';
+import { SkippedNotice } from './shell/SkippedNotice';
 import { StatusBar, type StatusMessage, type TrainerState } from './shell/StatusBar';
 import './fonts.css';
 import './theme.css';
@@ -31,24 +33,11 @@ import './shell/shell.css';
 import './shell/home.css';
 
 const msgOf = (e: unknown) => (e instanceof Error ? e.message : String(e));
-/** Мир, выбранный игроком для персонажа («Открыть файл» → файл мира): путь персонажа → путь мира. */
-const WORLD_CHOICE_KEY = 'ens.worldFor';
-const loadWorldChoice = (character: string): string | null => {
-  try { return (JSON.parse(localStorage.getItem(WORLD_CHOICE_KEY) ?? '{}') as Record<string, string>)[character] ?? null; } catch { return null; }
-};
-const saveWorldChoice = (character: string, world: string) => {
-  try {
-    const all = JSON.parse(localStorage.getItem(WORLD_CHOICE_KEY) ?? '{}') as Record<string, string>;
-    localStorage.setItem(WORLD_CHOICE_KEY, JSON.stringify({ ...all, [character]: world }));
-  } catch { /* не страшно */ }
-};
-
 /** Мир персонажа (`pickWorld`: выбранный игроком, с тем же номером или единственный в папке): нет файла
  * или не читается — null (рецепты пишутся только в персонажа). */
 async function readWorld(platform: Platform, characterPath: string): Promise<WorldDocument | null> {
   if (!worldPathFor(characterPath)) return null;
-  const worlds = platform.listWorlds ? await platform.listWorlds(characterPath).catch(() => null) : null;
-  const path = pickWorld(characterPath, worlds, loadWorldChoice(characterPath));
+  const path = await worldForCharacter(platform, characterPath);
   if (!path) return null;
   return readWorldAt(platform, path);
 }
@@ -76,6 +65,8 @@ export function App({ platform }: { platform: Platform }) {
   const cat = useMemo(() => loadCatalog(), []);
   const [state, dispatch] = useReducer((s: EditorState, a: Action) => reducer(s, a, cat), initialState);
   const switchLang = (l: Lang) => { setLang(l); saveLang(l); };
+  // язык документа — тот же, что у интерфейса (экранный диктор читает правильным голосом)
+  useEffect(() => { document.documentElement.lang = lang; }, [lang]);
 
   // Игра запущена и сейв не открыт — экран «Закройте Enshrouded»; сейв открыт — только блокируем «Сохранить»
   return (
@@ -94,6 +85,8 @@ function Shell({ platform, cat, lang, onLang, state, dispatch }: {
 }) {
   const [error, setError] = useState<string | null>(null);
   const [status, setStatus] = useState<StatusMessage | null>(null);
+  // Отказ записи, который строкой в статусе не заметить (файл «только для чтения»): окно с кнопкой «ОК».
+  const [notice, setNotice] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [saveOpen, setSaveOpen] = useState(false);
   const [backupsOpen, setBackupsOpen] = useState(false);
@@ -102,6 +95,10 @@ function Shell({ platform, cat, lang, onLang, state, dispatch }: {
   const [closeAsk, setCloseAsk] = useState(false);
   // Активная вкладка живёт здесь, чтобы переключение не сбрасывало состояние
   const [tab, setTab] = useState<'character' | 'stats' | 'recipes' | 'world'>('character');
+  const tabRef = useRef(tab);
+  tabRef.current = tab;
+  /** Отмена и возврат правок сундуков (вкладка «Сундуки» ставит сюда свою функцию). */
+  const worldUndo = useRef<((redo: boolean) => void) | null>(null);
   // Режим под шапкой: редактор сейва или трейнер (шапка с переключателем статична)
   // Игра запущена — сразу «Трейнер», редактор сейвов неактивен; не запущена — наоборот (решения пользователя 29.11).
   // При запуске — приветствие «Что умеет» (пока не отмечено «Больше не показывать»); режим выбирается в шапке.
@@ -231,6 +228,8 @@ function Shell({ platform, cat, lang, onLang, state, dispatch }: {
       const k = e.code === 'KeyZ' || e.key.toLowerCase() === 'z' ? 'z' : e.code === 'KeyY' || e.key.toLowerCase() === 'y' ? 'y' : null;
       if (!k) return;
       e.preventDefault();
+      // на «Сундуках» отменяются правки сундуков (у них своя история), правки персонажа там не видны
+      if (tabRef.current === 'world') { worldUndo.current?.(k === 'y' || e.shiftKey); return; }
       dispatch({ type: k === 'y' || e.shiftKey ? 'redo' : 'undo' });
     };
     document.addEventListener('keydown', onKey);
@@ -302,7 +301,9 @@ function Shell({ platform, cat, lang, onLang, state, dispatch }: {
           ? t('status.savedWorld', lang, { path: backup, world: worldBackup })
           : t('status.saved', lang, { path: backup }) });
     } catch (e) {
-      setStatus({ kind: 'error', text: errorText(e, lang, 'save') });
+      const text = errorText(e, lang, 'save');
+      setStatus({ kind: 'error', text });
+      if (errorCode(e) === 'read-only') setNotice(text);
     } finally {
       busyRef.current = false;
       setBusy(false);
@@ -316,6 +317,8 @@ function Shell({ platform, cat, lang, onLang, state, dispatch }: {
   }
   const cs = saveCheck(state, chestEdits);
   const doc = state.doc;
+  // Вкладка упала при отрисовке (например, после патча в данных игры нет нужного числа): сообщение вместо белого окна
+  const tabFailed = <p className="app-banner" role="alert" data-testid="tab-failed">{t('app.tabFailed', lang)}</p>;
   return (
     <div className="app">
       <Header
@@ -343,13 +346,15 @@ function Shell({ platform, cat, lang, onLang, state, dispatch }: {
         {/* трейнер не размонтируется при смене режима: иначе связь с игрой рвётся и включённое снимается */}
         {trainerSeen && (
           <div className="app-mode-page" hidden={mode !== 'trainer'}>
-            <TrainerPage platform={platform} cat={cat} lang={lang} onState={setTrainerState} />
+            <ErrorBoundary fallback={tabFailed}><TrainerPage platform={platform} cat={cat} lang={lang} onState={setTrainerState} /></ErrorBoundary>
           </div>
         )}
         {mapSeen && (
           <div className="app-mode-page" hidden={mode !== 'map'}>
-            <MapPage platform={platform} state={state} lang={lang} active={mode === 'map'}
-              top={<SaveBlock platform={platform} state={state} lang={lang} busy={busy} noSaves={error === 'no-saves'} onPick={requestOpen} />} />
+            <ErrorBoundary fallback={tabFailed}>
+              <MapPage platform={platform} state={state} lang={lang} active={mode === 'map'} worlds={worlds}
+                top={<SaveBlock platform={platform} state={state} lang={lang} busy={busy} noSaves={error === 'no-saves'} onPick={requestOpen} />} />
+            </ErrorBoundary>
           </div>
         )}
         {/* редактор не размонтируется при переключении режима: дерево сохраняет масштаб и сдвиг */}
@@ -375,18 +380,22 @@ function Shell({ platform, cat, lang, onLang, state, dispatch }: {
           )}
           {doc && !doc.unreadCharacter && (
             <div className="app-tab-page" hidden={tab !== 'character'}>
-              <CharacterTab state={state} dispatch={dispatch} cat={cat} lang={lang} loadouts={platform.loadouts}
-                top={<SaveBlock platform={platform} state={state} lang={lang} busy={busy} noSaves={error === 'no-saves'} onPick={requestOpen} />} />
+              <ErrorBoundary key={doc.path} fallback={tabFailed}>
+                <CharacterTab state={state} dispatch={dispatch} cat={cat} lang={lang} loadouts={platform.loadouts}
+                  top={<SaveBlock platform={platform} state={state} lang={lang} busy={busy} noSaves={error === 'no-saves'} onPick={requestOpen} />} />
+              </ErrorBoundary>
             </div>
           )}
-          {doc && tab === 'stats' && <StatsTab state={state} cat={cat} lang={lang} />}
-          {doc && tab === 'recipes' && <RecipesTab state={state} dispatch={dispatch} cat={cat} lang={lang} worldPath={doc.world?.path ?? (state.slot ? worldPathFor(state.slot.path) : null)} />}
+          {doc && tab === 'stats' && <ErrorBoundary key={doc.path} fallback={tabFailed}><StatsTab state={state} cat={cat} lang={lang} /></ErrorBoundary>}
+          {doc && tab === 'recipes' && <ErrorBoundary key={doc.path} fallback={tabFailed}><RecipesTab state={state} dispatch={dispatch} cat={cat} lang={lang} worldPath={doc.world?.path ?? (state.slot ? worldPathFor(state.slot.path) : null)} /></ErrorBoundary>}
           {doc && worldSeen && (
             <div className="app-tab-page" hidden={tab !== 'world'}>
+              <ErrorBoundary key={doc.path} fallback={tabFailed}>
               <WorldTab worldPath={doc.world?.path ?? null} worlds={worlds} onPickWorld={(p) => void attachWorld(p)} cat={cat} lang={lang} busy={busy}
                 reloadKey={`${worldEpoch}:${doc.world?.path ?? ''}:${doc.world?.sha256 ?? ''}`} onEdits={setChestEdits}
                 blocked={!cs.ok && cs.reason && cs.reason !== 'save.reason.noChanges' ? t(cs.reason, lang) : null}
-                level={doc.character.level} api={platform.world} />
+                level={doc.character.level} api={platform.world} source={state.slot?.source} undoRef={worldUndo} />
+              </ErrorBoundary>
             </div>
           )}
         </div>
@@ -394,11 +403,19 @@ function Shell({ platform, cat, lang, onLang, state, dispatch }: {
       <StatusBar lang={lang} onLang={onLang} message={status} onDismiss={() => setStatus(null)}
         onAbout={() => setAboutOpen(true)} trainer={trainerState} />
       <AboutDialog open={aboutOpen} onClose={() => setAboutOpen(false)} platform={platform} lang={lang} />
+      <SkippedNotice lang={lang} />
+      <Modal open={notice !== null} onClose={() => setNotice(null)} title={t('save.notWritten', lang)} lang={lang}>
+        <p data-testid="save-notice">{notice}</p>
+        <div className="kit-button-group kit-button-group--row slot-actions">
+          <Button variant="primary" autoFocus onClick={() => setNotice(null)}>{t('kit.ok', lang)}</Button>
+        </div>
+      </Modal>
 
       <SaveDialog open={saveOpen} state={state} cat={cat} lang={lang} extra={chestDirty(chestEdits) ? chestSaveLines(chestEdits!, lang) : []} onConfirm={() => void doSave()} onCancel={() => setSaveOpen(false)} />
       {state.slot && (
         <BackupsDialog
           open={backupsOpen} platform={platform} slot={state.slot} lang={lang} gameRunning={state.gameRunning} dirty={anyDirty}
+          worldPath={doc?.world?.path ?? null} worlds={worlds}
           onClose={() => setBackupsOpen(false)}
           onRestored={() => { setBackupsOpen(false); if (state.slot) void openSlot(state.slot); }}
         />

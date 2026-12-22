@@ -1,20 +1,21 @@
 // Режим «Карта»: карта мира со всеми объектами, фильтры слева, прогресс из сейва (только чтение).
 // «Живая»: пока режим открыт, раз в несколько секунд проверяем дату сейва; игра пересохранилась —
 // перечитываем знания и туман войны, новые открытия на миг подсвечиваются.
-import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { isStateless, mapData, mapStates, fogShare, type MapSave, type PointState } from '../../core/rules/map';
 import { characterProgress, PROGRESS_PAYLOADS, worldProgress, WORLD_KNOWLEDGE_PAYLOADS } from '../../core/save/map-save';
-import { worldPathFor } from '../../core/save/world';
 import { t, type Lang, type MessageKey } from '../../i18n';
 import type { Platform } from '../../platform/types';
 import { liveStatusText } from './live-text';
 import { useAltars } from './use-altars';
+import { worldMissing } from '../world-choice';
 import { landingNear, type Landing } from './fast-travel';
 import { useLive } from './use-live';
 import type { EditorState } from '../state/document-store';
-import { Button, ContextMenu, Panel, Toggle } from '../kit';
+import { Button, ContextMenu, Panel, SectionTitle, Toggle } from '../kit';
 import { AltarIcon, MapCanvas, MarkIcon } from './MapCanvas';
 import { groupName } from './map-names';
+import { useTreeFullEsc } from '../character/TreeFullButton';
 import './map.css';
 
 const POLL_MS = 4000;
@@ -50,11 +51,16 @@ export function tpText(code: string | null, lang: Lang): string | null {
 }
 const TP_KEYS = { 'map.tp.tp-version': 1, 'map.tp.tp-off-map': 1, 'map.tp.tp-dead': 1, 'map.tp.tp-retry': 1, 'map.tp.tp-unavailable': 1, 'map.tp.tp-not-armed': 1 };
 
-export function MapPage({ platform, state, lang, active, top }: {
+export function MapPage({ platform, state, lang, active, top, worlds = [] }: {
   platform: Platform; state: EditorState; lang: Lang; active: boolean; top: ReactNode;
+  /** Миры в папке открытого сейва: чтобы сказать, почему мир не показан (нет миров или не выбран). */
+  worlds?: string[];
 }) {
   const doc = state.doc;
   const slotPath = state.slot?.path ?? null;
+  // Мир — выбранный для сейва (как на «Сундуках»), не мир с тем же номером (issue #3)
+  const worldPath = doc?.world?.path ?? null;
+  const noWorld = doc ? worldMissing(!!doc.world, worlds) : null;
   const [live, setLive] = useState<Live | null>(null);
   const [prefs, setPrefs] = useState<Prefs>(loadPrefs);
   const [focusGroup, setFocusGroup] = useState<string | null>(null);
@@ -88,7 +94,7 @@ export function MapPage({ platform, state, lang, active, top }: {
     tpSeen.current = tpSeq;
   }, [tpSeq]); // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => { if (!canTp) setTpMenu(null); }, [canTp]);
-  const altars = useAltars(platform, slotPath, online);
+  const altars = useAltars(platform, slotPath, worldPath, online);
   // щелчок рядом со шпилем или своим алтарём — точка приземления, как при быстром перемещении в игре
   const openTpMenu = (wx: number, wz: number, x: number, y: number) => {
     if (!tp?.canTeleport) return;
@@ -103,6 +109,13 @@ export function MapPage({ platform, state, lang, active, top }: {
   useEffect(() => {
     try { localStorage.setItem(STORE_KEY, JSON.stringify(prefs)); } catch { /* не страшно */ }
   }, [prefs]);
+
+  // Карта на всё окно программы, как дерево навыков (решение пользователя 21.12): выход — та же кнопка или Esc.
+  // Панель фильтра в этом режиме скрыта и выезжает слева по кнопке.
+  const [full, setFull] = useState(false);
+  const [sideOpen, setSideOpen] = useState(false);
+  const closeFull = useCallback(() => { setFull(false); setSideOpen(false); }, []);
+  useTreeFullEsc(full, closeFull);
 
   // открытый в редакторе сейв — исходное состояние карты
   useEffect(() => {
@@ -124,7 +137,7 @@ export function MapPage({ platform, state, lang, active, top }: {
         const prev = liveRef.current;
         if (!slot || off || !prev || prev.modified === null || slot.modified <= prev.modified) return;
         const ch = characterProgress(await platform.openSave(slotPath, { payloads: PROGRESS_PAYLOADS }));
-        const wp = worldPathFor(slotPath);
+        const wp = worldPath;
         let world: MapSave['world'] = prev.save.world;
         if (wp) { try { world = worldProgress(await platform.openSave(wp, { payloads: WORLD_KNOWLEDGE_PAYLOADS })); } catch { /* мир не прочитан — прежний */ } }
         if (!off) setLive({ save: { player: ch.knowledge, world, fog: ch.fog }, modified: slot.modified, at: Date.now() });
@@ -132,7 +145,7 @@ export function MapPage({ platform, state, lang, active, top }: {
     };
     const id = setInterval(() => void tick(), POLL_MS);
     return () => { off = true; clearInterval(id); };
-  }, [active, slotPath, platform]);
+  }, [active, slotPath, worldPath, platform]);
 
   const { states, stats } = useMemo(() => mapStates(live?.save ?? null), [live]);
 
@@ -173,39 +186,40 @@ export function MapPage({ platform, state, lang, active, top }: {
   const fogPct = live?.save.fog ? Math.round(fogShare(live.save.fog) * 1000) / 10 : null;
 
   return (
-    <div className="map-page" data-testid="map-page">
+    <div className={`map-page${full ? ` map-page--full${sideOpen ? ' map-page--side' : ''}` : ''}`} data-testid="map-page">
       <div className="map-side">
         {top}
         <Panel>
           <div className="map-online">
             <Toggle checked={online} onChange={switchOnline} label={t('map.online', lang)} />
           </div>
-          <p className="map-note map-online__desc">{t('map.online.desc', lang)}</p>
-          {noGame && !online && <p className="map-note map-note--warn" role="status">{t('map.live.noGame', lang)}</p>}
+          <p className="kit-note map-online__desc">{t('map.online.desc', lang)}</p>
+          {noGame && !online && <p className="kit-note kit-note--warn" role="status">{t('map.live.noGame', lang)}</p>}
           {game.failed !== null && (
-            <p className="map-live map-live--bad" role="status" data-testid="map-live-status">{t('map.live.failed', lang)}</p>
+            <p className="kit-status kit-status--bad" role="status" data-testid="map-live-status">{t('map.live.failed', lang)}</p>
           )}
           {game.status && game.status.game !== 'off' && (
-            <p className={`map-live map-live--${game.status.game === 'ready' ? 'ok' : game.status.game === 'error' ? 'bad' : 'wait'}`}
+            <p className={`kit-status kit-status--${game.status.game === 'ready' ? 'ok' : game.status.game === 'error' ? 'bad' : 'wait'}`}
               role="status" data-testid="map-live-status">{liveStatusText(game.status, lang)}</p>
           )}
-          {online && platform.live.simulated && <p className="map-note map-note--warn">{t('map.live.simulated', lang)}</p>}
+          {online && platform.live.simulated && <p className="kit-note kit-note--warn">{t('map.live.simulated', lang)}</p>}
           {altars && (
-            <p className="map-note">{altars.length ? t('map.altars.count', lang, { n: altars.length }) : t('map.altars.none', lang)}</p>
+            <p className="kit-note">{altars.length ? t('map.altars.count', lang, { n: altars.length }) : t('map.altars.none', lang)}</p>
           )}
-          {!altars && online && !slotPath && <p className="map-note">{t('map.altars.openSave', lang)}</p>}
-          {game.status?.foreignPatches && <p className="map-note map-note--warn">{t('map.live.foreign', lang)}</p>}
-          {canTp && <p className="map-note" data-testid="map-teleport-hint">{t('map.teleport.hint', lang)}</p>}
-          {canTp && tpError && <p className="map-live map-live--bad" role="status" data-testid="map-teleport-error">{tpError}</p>}
+          {!altars && online && !slotPath && <p className="kit-note">{t('map.altars.openSave', lang)}</p>}
+          {noWorld && <p className="kit-note kit-note--warn" role="status" data-testid="map-no-world">{t(noWorld === 'none' ? 'map.world.none' : 'map.world.choose', lang)}</p>}
+          {game.status?.foreignPatches && <p className="kit-note kit-note--warn">{t('map.live.foreign', lang)}</p>}
+          {canTp && <p className="kit-note" data-testid="map-teleport-hint">{t('map.teleport.hint', lang)}</p>}
+          {canTp && tpError && <p className="kit-status kit-status--bad" role="status" data-testid="map-teleport-error">{tpError}</p>}
         </Panel>
         <Panel title={t('map.filters', lang)}>
-          {!live && <p className="map-note map-note--warn">{t('map.noSave', lang)}</p>}
+          {!live && <p className="kit-note kit-note--warn">{t('map.noSave', lang)}</p>}
           {live && (
             <>
-              {!live.save.fog && <p className="map-note">{t('map.noFog', lang)}</p>}
-              <dl className="map-summary">
-                <div><dt>{t('map.foundTotal', lang)}</dt><dd>{totals.found}<small>/{totals.all}</small></dd></div>
-                <div><dt>{t('map.doneTotal', lang)}</dt><dd>{totals.done}<small>/{totals.completable}</small></dd></div>
+              {!live.save.fog && <p className="kit-note">{t('map.noFog', lang)}</p>}
+              <dl className="kit-stats map-summary">
+                <div className="kit-stat"><dt className="kit-stat__label">{t('map.foundTotal', lang)}</dt><dd className="kit-stat__value">{totals.found}<small>/{totals.all}</small></dd></div>
+                <div className="kit-stat"><dt className="kit-stat__label">{t('map.doneTotal', lang)}</dt><dd className="kit-stat__value">{totals.done}<small>/{totals.completable}</small></dd></div>
               </dl>
             </>
           )}
@@ -213,14 +227,14 @@ export function MapPage({ platform, state, lang, active, top }: {
             <Button variant="success" onClick={() => setAll(true)}>{t('map.all', lang)}</Button>
             <Button variant="danger" onClick={() => setAll(false)}>{t('map.none', lang)}</Button>
           </div>
-          <ul className="map-groups" onMouseLeave={() => setFocusGroup(null)}>
+          <ul className="kit-list kit-sep" onMouseLeave={() => setFocusGroup(null)}>
             <li>
-              <button type="button" role="checkbox" className={`map-group${offSet.has(ALTARS_GROUP) ? '' : ' is-on'}`}
+              <button type="button" role="checkbox" className={`kit-list-item map-group${offSet.has(ALTARS_GROUP) ? '' : ' is-on'}`}
                 aria-checked={!offSet.has(ALTARS_GROUP)} onClick={() => toggleGroup(ALTARS_GROUP)} data-testid="map-group-altars">
-                <span className="map-group__check" aria-hidden="true" />
-                <span className="map-group__icon map-group__icon--altar"><AltarIcon /></span>
-                <span className="map-group__name">{t('map.altars.group', lang)}</span>
-                <span className="map-group__count">{altars ? altars.length : '—'}</span>
+                <span className="kit-check" aria-hidden="true" />
+                <span className="kit-list-item__icon map-group__icon map-group__icon--altar"><AltarIcon /></span>
+                <span className="kit-list-item__name map-group__name">{t('map.altars.group', lang)}</span>
+                <span className="kit-list-item__count">{altars ? altars.length : '—'}</span>
               </button>
             </li>
             {mapData.groups.map((g) => {
@@ -232,23 +246,23 @@ export function MapPage({ platform, state, lang, active, top }: {
               return (
                 <li key={g.id}>
                   <button
-                    type="button" role="checkbox" className={`map-group${on ? ' is-on' : ''}`} aria-checked={on}
+                    type="button" role="checkbox" className={`kit-list-item map-group${on ? ' is-on' : ''}`} aria-checked={on}
                     onClick={() => toggleGroup(g.id)} onMouseEnter={() => setFocusGroup(on ? g.id : null)}
                     title={live && !g.stateless ? t('map.count.found', lang) : undefined}
                   >
-                    <span className="map-group__check" aria-hidden="true" />
-                    <span className="map-group__icon">
+                    <span className="kit-check" aria-hidden="true" />
+                    <span className="kit-list-item__icon map-group__icon">
                       {g.icon ? <MarkIcon g={g} /> : <span className="map-group__text">Aa</span>}
                     </span>
-                    <span className="map-group__name">{groupName(g, lang)}</span>
-                    <span className={`map-group__count${full ? ' is-full' : ''}`}>{count}</span>
+                    <span className="kit-list-item__name map-group__name">{groupName(g, lang)}</span>
+                    <span className={`kit-list-item__count${full ? ' is-full' : ''}`}>{count}</span>
                   </button>
                 </li>
               );
             })}
           </ul>
-          <div className="map-display">
-            <h4>{t('map.display', lang)}</h4>
+          <div className="map-display kit-sep">
+            <SectionTitle>{t('map.display', lang)}</SectionTitle>
             <Toggle checked={prefs.regions} onChange={(v) => setPrefs((p) => ({ ...p, regions: v }))} label={t('map.regions', lang)} />
             <Toggle checked={prefs.borders} onChange={(v) => setPrefs((p) => ({ ...p, borders: v }))} label={t('map.borders', lang)} />
             <Toggle checked={prefs.hideDone} disabled={!live} onChange={(v) => setPrefs((p) => ({ ...p, hideDone: v }))} label={t('map.hideDone', lang)} />
@@ -262,6 +276,7 @@ export function MapPage({ platform, state, lang, active, top }: {
           lang={lang} states={states} off={offSet} prefs={prefs} focusGroup={focusGroup} fresh={fresh}
           fog={live?.save.fog ?? null} hasSave={!!live} player={game.player} altars={offSet.has(ALTARS_GROUP) ? null : altars}
           onFog={(v) => setPrefs((p) => ({ ...p, fog: v }))}
+          full={full} onFull={() => { setFull((v) => !v); setSideOpen(false); }} sideOpen={sideOpen} onSide={() => setSideOpen((v) => !v)}
           onPointMenu={canTp ? openTpMenu : undefined}
         />
         {tpMenu && canTp && (

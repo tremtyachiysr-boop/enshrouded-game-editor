@@ -520,17 +520,19 @@ fn prune_assets(text: &str, written: &BTreeMap<String, String>) -> Result<String
     serde_json::to_string(&doc).map_err(|e| e.to_string())
 }
 
-/// Выбрать готовый кэш версии игры, из которого работает программа.
+/// Выбрать готовый кэш версии игры, из которого работает программа. Возвращает необязательные части,
+/// которые при подготовке этого кэша не получились (`skipped` манифеста): окно программы говорит о них человеку.
 #[tauri::command]
-pub fn game_data_use(app: AppHandle, build: u64) -> Result<(), String> {
+pub fn game_data_use(app: AppHandle, build: u64) -> Result<Vec<String>, String> {
     let dir = build_dir(&cache_root(&app)?, build);
     let ok = cache_usable(&dir);
     if !ok {
         return Err("cache-missing".into());
     }
     load_trainer_data(&dir);
+    let skipped = skipped_of(&dir);
     *ACTIVE.lock().unwrap_or_else(|p| p.into_inner()) = Some(dir);
-    Ok(())
+    Ok(skipped)
 }
 
 /// Высоты земли и стопки для трейнера из кэша. Не прочитались — эти функции трейнера просто недоступны.

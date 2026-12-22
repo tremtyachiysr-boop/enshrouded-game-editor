@@ -14,11 +14,13 @@ pub fn parse(bytes: &[u8]) -> Result<String, JsError> {
     ens_save::to_json(&model).map_err(js_error)
 }
 
-/// Исходные байты файла и модель (строка JSON) -> байты нового файла.
+/// Исходные байты файла и модель (строка JSON) -> байты нового файла. `items` — справочник предметов
+/// программы (`src/data/items.json`): по нему проверяются краски, как в программе.
 #[wasm_bindgen]
-pub fn build(bytes: &[u8], json: &str) -> Result<Vec<u8>, JsError> {
+pub fn build(bytes: &[u8], json: &str, items: &str) -> Result<Vec<u8>, JsError> {
     let model = ens_save::from_json(json).map_err(js_error)?;
-    ens_save::build_with(bytes, &model, &PureZstd).map_err(js_error)
+    let cat = ens_save::world::Catalog::from_items_json(items).map_err(js_error)?;
+    ens_save::build_with_rules(bytes, &model, &PureZstd, cat.rules()).map_err(js_error)
 }
 
 /// Тело блока `name` без заголовка блока (распакованное); `undefined` — блока нет.

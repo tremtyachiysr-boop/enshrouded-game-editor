@@ -23,6 +23,12 @@ afterEach(cleanup);
 const bytes = new Uint8Array(readFileSync('test/fixtures/preview-character.ksd'));
 const nameOf = async () => bodyOf((await openBytes(bytes)).model!, 'character_data', 'characterData')!.name;
 
+/** Выбрать язык в выпадающем списке строки состояния по его названию. */
+function pickLang(name: string) {
+  fireEvent.click(screen.getByTestId('lang-button'));
+  fireEvent.click(screen.getByRole('option', { name: new RegExp(name) }));
+}
+
 describe('App', () => {
   it('показывает имя персонажа из фикстуры', async () => {
     const name = (await nameOf());
@@ -36,7 +42,7 @@ describe('App', () => {
     render(<App platform={platform} />);
     const ruTitle = await screen.findByTestId('mode-editor');
     const before = ruTitle.textContent;
-    fireEvent.click(screen.getByRole('button', { name: 'EN' }));
+    pickLang('English');
     await waitFor(() => expect(screen.getByTestId('mode-editor').textContent).not.toBe(before));
     expect(localStorage.getItem('lang')).toBe('en');
   });
@@ -82,12 +88,13 @@ describe('App', () => {
     store.delete('lang');
     const platform = previewPlatform({ fixture: bytes });
     const first = render(<App platform={platform} />);
-    await waitFor(() => expect(screen.getByRole('button', { name: 'EN' }).getAttribute('aria-pressed')).toBe('true'));
-    fireEvent.click(screen.getByRole('button', { name: 'RU' }));
-    expect(localStorage.getItem('lang')).toBe('ru');
+    await waitFor(() => expect(screen.getByTestId('lang-button').textContent).toBe('EN'));
+    pickLang('Deutsch');
+    expect(localStorage.getItem('lang')).toBe('de');
+    expect(screen.queryByTestId('lang-list')).toBeNull();
     first.unmount();
     render(<App platform={platform} />);
-    await waitFor(() => expect(screen.getByRole('button', { name: 'RU' }).getAttribute('aria-pressed')).toBe('true'));
+    await waitFor(() => expect(screen.getByTestId('lang-button').textContent).toBe('DE'));
   });
 
   it('«О программе»: открывается по версии в строке состояния, Ko-fi — через платформу', async () => {

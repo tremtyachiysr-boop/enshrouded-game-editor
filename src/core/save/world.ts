@@ -52,17 +52,19 @@ const sameFolder = (a: string, b: string) => a.replace(/[^\\/]*$/, '').toLowerCa
 
 /**
  * Мир для персонажа. Номер мира в игре не связан с номером персонажа: персонаж 0 может играть в мире 1
- * (issue #3, 12.12). Порядок: мир, выбранный игроком для этого персонажа (`chosen`, если он ещё есть в папке);
- * мир с тем же номером; единственный мир в папке. Несколько миров и ни один не подходит — null.
- * `worlds` — файлы миров в папке персонажа; null — список недоступен (тогда только мир с тем же номером).
+ * (issue #3, 12.12). Порядок: мир, выбранный игроком для этого персонажа (`chosen`, если он ещё есть в списке —
+ * в том числе из другой папки сейвов: игра пускает персонажа Steam в локальный мир, 22.12); мир с тем же номером
+ * в папке персонажа; единственный мир в папке персонажа. Иначе — null (мир выбирает игрок).
+ * `worlds` — файлы миров (своя папка и другие папки сейвов); null — список недоступен (тогда только мир с тем же номером).
  */
 export function pickWorld(characterPath: string, worlds: string[] | null, chosen: string | null = null): string | null {
   const same = worldPathFor(characterPath);
   if (!worlds) return same;
   const has = (p: string | null) => !!p && worlds.some((w) => w.toLowerCase() === p.toLowerCase());
-  if (chosen && sameFolder(chosen, characterPath) && has(chosen)) return chosen;
+  if (chosen && has(chosen)) return chosen;
   if (has(same)) return worlds.find((w) => w.toLowerCase() === same!.toLowerCase())!;
-  return worlds.length === 1 ? worlds[0] : null;
+  const own = worlds.filter((w) => sameFolder(w, characterPath));
+  return own.length === 1 ? own[0] : null;
 }
 
 /**

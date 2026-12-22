@@ -147,9 +147,42 @@ pub(crate) fn worlds_beside(character: &Path) -> Vec<String> {
     v.into_iter().map(|x| x.1).collect()
 }
 
+/// Папки сейвов игры: Steam (`userdata/*/1203620/remote`) и локальная `Saved Games/.../default`.
+fn game_save_dirs() -> Vec<std::path::PathBuf> {
+    let mut v = Vec::new();
+    for root in crate::steam::steam_roots() {
+        let Ok(rd) = fs::read_dir(root.join("userdata")) else { continue };
+        for u in rd.flatten() {
+            v.push(u.path().join("1203620").join("remote"));
+        }
+    }
+    if let Some(home) = dirs::home_dir() {
+        v.push(home.join("Saved Games").join("keen games").join("Enshrouded").join("default"));
+    }
+    v
+}
+
+/// Миры для персонажа: сначала из его папки, затем из других папок сейвов игры. Игра пускает
+/// персонажа Steam в локальный мир (проверено пользователем 22.12), поэтому мир не обязан лежать рядом.
+pub(crate) fn worlds_for(character: &Path, dirs: &[std::path::PathBuf]) -> Vec<String> {
+    let mut out = worlds_beside(character);
+    let own = character.parent().map(|d| d.to_string_lossy().to_lowercase());
+    for d in dirs {
+        if own.as_deref() == Some(d.to_string_lossy().to_lowercase().as_str()) {
+            continue;
+        }
+        for w in worlds_beside(&d.join("character0.ksd")) {
+            if !out.iter().any(|o| o.eq_ignore_ascii_case(&w)) {
+                out.push(w);
+            }
+        }
+    }
+    out
+}
+
 #[tauri::command(async)]
 pub fn list_worlds(character: String) -> Vec<String> {
-    worlds_beside(Path::new(&character))
+    worlds_for(Path::new(&character), &game_save_dirs())
 }
 
 /// Открыть сейв: Rust сам читает файл; в интерфейс уходят отпечаток, модель и распакованные
@@ -175,6 +208,12 @@ pub fn save_summary(path: String) -> Result<io::Summary, String> {
     io::summary(Path::new(&path))
 }
 
+/// Проверки по данным игры для записи (краски — из справочника предметов кэша, как у интерфейса).
+/// Справочник не загружен — `NO_RULES`: новая краска не пишется, остальное пишется как обычно.
+fn game_rules() -> &'static ens_save::rules::Rules {
+    crate::world_commands::catalog().map(|c| c.rules()).unwrap_or(&ens_save::rules::NO_RULES)
+}
+
 /// Записать модель в открытый файл. Все проверки и сама запись — в `ens_save::io::write_model`.
 #[tauri::command(async)]
 pub fn save_write(path: String, expect_sha256: String, model: SaveModel) -> Result<WriteResult, String> {
@@ -183,11 +222,9 @@ pub fn save_write(path: String, expect_sha256: String, model: SaveModel) -> Resu
 }
 
 fn save_write_inner(path: &str, expect_sha256: &str, model: &SaveModel) -> Result<WriteResult, String> {
-    if game::is_running() {
-        return Err(GAME_RUNNING_MSG.into());
-    }
+    game::ensure_closed(false)?;
     let root = io::backup_root()?;
-    let done = io::write_model(Path::new(path), expect_sha256, model, &root, &io::stamp_now())?;
+    let done = io::write_model_with(Path::new(path), expect_sha256, model, game_rules(), &root, &io::stamp_now())?;
     Ok(WriteResult { backup: done.backup, sha256: done.sha256, model: done.model })
 }
 
@@ -202,7 +239,7 @@ pub struct WriteArg {
 
 impl WriteArg {
     fn as_write(&self) -> io::ModelWrite<'_> {
-        io::ModelWrite { path: Path::new(&self.path), expect_sha: &self.expect_sha256, model: &self.model }
+        io::ModelWrite { path: Path::new(&self.path), expect_sha: &self.expect_sha256, model: &self.model, rules: game_rules() }
     }
 }
 
@@ -215,9 +252,7 @@ pub fn save_write_pair(character: WriteArg, world: WriteArg) -> Result<PairResul
 }
 
 fn save_write_pair_inner(character: &WriteArg, world: &WriteArg) -> Result<PairResult, String> {
-    if game::world_busy() {
-        return Err(GAME_RUNNING_MSG.into());
-    }
+    game::ensure_closed(true)?;
     let root = io::backup_root()?;
     let (c, w) = io::write_model_pair(character.as_write(), world.as_write(), &root, &io::stamp_now())?;
     Ok(PairResult {
@@ -254,9 +289,7 @@ fn save_write_slot_inner(character: &WriteArg, world: &WorldWriteArg) -> Result<
     if !is_world_file(Path::new(&world.path)) {
         return Err("not-world".into());
     }
-    if game::world_busy() {
-        return Err(GAME_RUNNING_MSG.into());
-    }
+    game::ensure_closed(true)?;
     let root = io::backup_root()?;
     let codec = ens_save::DefaultCodec::default();
     let (c, w) = io::write_pair_with(
@@ -265,7 +298,7 @@ fn save_write_slot_inner(character: &WriteArg, world: &WorldWriteArg) -> Result<
         &world.expect_sha256,
         |orig| {
             let built = match &world.model {
-                Some(m) => io::build_checked(orig, m)?,
+                Some(m) => io::build_checked_with(orig, m, game_rules())?,
                 None => orig.to_vec(),
             };
             let built = if world.edits.is_empty() {
@@ -274,9 +307,7 @@ fn save_write_slot_inner(character: &WriteArg, world: &WorldWriteArg) -> Result<
                 ens_save::world::apply_edits(&built, &world.edits, catalog()?, &codec).map_err(edit_err)?
             };
             // игру могли запустить, пока собирали файлы
-            if game::world_busy() {
-                return Err(GAME_RUNNING_MSG.into());
-            }
+            game::ensure_closed(true)?;
             Ok(built)
         },
         &root,
@@ -303,9 +334,7 @@ pub fn list_backups(path: String) -> Result<Vec<io::BackupEntry>, String> {
 pub fn restore_backup(backup: String, target: String) -> Result<(), String> {
     // мир держит и выделенный сервер
     let world = Path::new(&target).file_name().and_then(|n| n.to_str()).is_some_and(|n| n.to_ascii_lowercase().starts_with("world"));
-    if (world && game::world_busy()) || (!world && game::is_running()) {
-        return Err(GAME_RUNNING_MSG.into());
-    }
+    game::ensure_closed(world)?;
     let root = io::backup_root()?;
     io::restore_backup_in(Path::new(&backup), Path::new(&target), &io::backup_roots(), &root, &io::stamp_now())
 }
@@ -387,6 +416,22 @@ mod tests {
         let got: Vec<String> = worlds_beside(&d.join("character0.ksd")).iter().map(|p| Path::new(p).file_name().unwrap().to_string_lossy().into_owned()).collect();
         assert_eq!(got, ["world1.ksd", "world10.ksd"]);
         let _ = fs::remove_dir_all(&d);
+    }
+
+    /// Миры из других папок сейвов — после своих, без повторов (персонаж Steam в локальном мире).
+    #[test]
+    fn worlds_for_adds_other_save_folders() {
+        let t = tempfile::tempdir().unwrap();
+        let (steam, local) = (t.path().join("remote"), t.path().join("default"));
+        for (d, names) in [(&steam, &["character0.ksd", "world0.ksd"][..]), (&local, &["character0.ksd", "world0.ksd", "world1.ksd"][..])] {
+            fs::create_dir_all(d).unwrap();
+            for n in names {
+                fs::write(d.join(n), b"x").unwrap();
+            }
+        }
+        let got = worlds_for(&steam.join("character0.ksd"), &[steam.clone(), local.clone()]);
+        let want: Vec<String> = [steam.join("world0.ksd"), local.join("world0.ksd"), local.join("world1.ksd")].iter().map(|p| p.to_string_lossy().into_owned()).collect();
+        assert_eq!(got, want);
     }
 
     use super::*;

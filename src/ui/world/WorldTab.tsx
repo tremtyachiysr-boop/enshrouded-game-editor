@@ -4,7 +4,7 @@
 // Своей кнопки записи нет (решение 03.12): правки сундуков и имени мира пишет общая «Сохранить» вместе с персонажем
 // одной записью (команда save_write_slot: сверка отпечатков, бэкап обоих файлов, все или ни одной). Вкладка
 // сообщает свои правки наверх (onEdits); после записи (reloadKey) мир перечитывается и правки сбрасываются.
-import { useEffect, useMemo, useRef, useState, type CSSProperties } from 'react';
+import { useEffect, useMemo, useRef, useState, type CSSProperties, type MutableRefObject } from 'react';
 import type { Catalog } from '../../core/data/catalog';
 import type { ItemEntry } from '../../core/save/character-view';
 import { entryAt } from '../../core/save/inventory-cells';
@@ -16,6 +16,9 @@ import { ItemPickerDialog } from '../item/ItemPickerDialog';
 import { ItemHover } from '../item/ItemTooltip';
 import { cellEditable, type CellEdit } from '../character/cell-edit';
 import { useCellDrag } from '../character/cell-drag';
+import { useCellSelection } from '../character/cell-select';
+import { SelectionBar } from '../character/SelectionBar';
+import { duplicateRoom } from '../../core/save/inventory-edit';
 import { cellMenuItems } from '../character/cell-menu';
 import { hasItem, itemIcon, itemName, rarityColor, shownItem } from '../character/item-view';
 import { SlotGrid } from '../character/SlotGrid';
@@ -26,6 +29,7 @@ import { tauriWorldApi, type WorldApi, type WorldChest, type WorldEdit, type Wor
 import { itemKey, nameProblem, searchWorld, totalOf } from './world-edits';
 import { fill, worldText } from './world-text';
 import { WorldPicker } from './WorldPicker';
+import type { SaveSlot } from '../../platform/types';
 import './world.css';
 
 type Load = { kind: 'loading' } | { kind: 'error'; msg: string } | { kind: 'ok'; data: WorldOpened };
@@ -53,9 +57,14 @@ export function chestSaveLines(r: ChestReport, lang: Lang): string[] {
   ];
 }
 type Dialog = { kind: 'edit' | 'add' | 'multi'; key: string } | null;
+/** Шаг отмены сундуков: правки ячеек и улучшения до действия. */
+type Step = { drafts: Drafts; ups: Upgrades };
+const HISTORY_LIMIT = 200;
 
 
-export function WorldTab({ worldPath, worlds = [], onPickWorld, cat, lang, busy, reloadKey, onEdits, blocked = null, level, api = tauriWorldApi }: {
+export function WorldTab({ worldPath, worlds = [], onPickWorld, cat, lang, busy, reloadKey, onEdits, blocked = null, level, api = tauriWorldApi, source, undoRef }: {
+  /** Откуда сейв (Steam, локальный, файл): миры лежат в той же папке — та же метка, что у выбора сейва. */
+  source?: SaveSlot['source'];
   /** Файл мира персонажа; null — мир не выбран или в папке нет миров. */
   worldPath: string | null;
   /** Файлы миров в папке сейва — для выбора мира (как выбор сейва). */
@@ -75,6 +84,8 @@ export function WorldTab({ worldPath, worlds = [], onPickWorld, cat, lang, busy,
   /** Уровень новых предметов (уровень персонажа слота, как при добавлении в инвентарь). */
   level?: number;
   api?: WorldApi;
+  /** Ctrl+Z / Ctrl+Y на этой вкладке: отмена и возврат правок сундуков (redo = true — возврат). */
+  undoRef?: MutableRefObject<((redo: boolean) => void) | null>;
 }) {
   const tx = worldText(lang);
   const [load, setLoad] = useState<Load>({ kind: 'loading' });
@@ -87,13 +98,16 @@ export function WorldTab({ worldPath, worlds = [], onPickWorld, cat, lang, busy,
   const [menu, setMenu] = useState<{ key: string; x: number; y: number } | null>(null);
   const [clip, setClip] = useState<ItemEntry | null>(null);
   const [setLeft, setSetLeft] = useState<string[] | null>(null);
+  // отмена сундуков: каждое действие (одна ячейка, выделенные, весь сундук, улучшение) — один шаг
+  const [past, setPast] = useState<Step[]>([]);
+  const [future, setFuture] = useState<Step[]>([]);
 
   useEffect(() => {
     if (!worldPath) return;
     let off = false;
     setLoad({ kind: 'loading' });
     api.chests(worldPath).then(
-      (data) => { if (!off) { setLoad({ kind: 'ok', data }); setDrafts({}); setUps({}); setName(null); } },
+      (data) => { if (!off) { setLoad({ kind: 'ok', data }); setDrafts({}); setUps({}); setName(null); setPast([]); setFuture([]); } },
       (e) => { if (!off) setLoad({ kind: 'error', msg: errorText(e, lang, 'world') }); },
     );
     return () => { off = true; };
@@ -114,14 +128,33 @@ export function WorldTab({ worldPath, worlds = [], onPickWorld, cat, lang, busy,
   const capacity = now?.capacity ?? 0;
   const entries = useMemo(() => (chest ? drafts[chest.at] ?? chestEntries(chest, cat) : []), [chest, drafts, cat]);
   const editable = !!chest && !chest.readOnly && !busy;
+  /** Новые правки и улучшения; прежние — шагом отмены. */
+  const change = (d: Drafts, u: Upgrades) => {
+    setPast((p) => [...p, { drafts, ups }].slice(-HISTORY_LIMIT));
+    setFuture([]);
+    setDrafts(d);
+    setUps(u);
+  };
+  const setChest = (next: ItemEntry[]) => { if (chest) change({ ...drafts, [chest.at]: next }, ups); };
   const act = (a: ChestAction): boolean => {
     // идёт запись: правка из уже открытого окна пропала бы после перечитывания мира
     if (!chest || busy) return false;
     const next = applyChestAction(entries, capacity, a, cat, level);
     if (next === entries) return false;
-    setDrafts((d) => ({ ...d, [chest.at]: next }));
+    setChest(next);
     return true;
   };
+  const jump = (redo: boolean) => {
+    const from = redo ? future : past;
+    if (busy || !from.length) return;
+    const to = from[from.length - 1];
+    const cur = { drafts, ups };
+    if (redo) { setFuture(from.slice(0, -1)); setPast((p) => [...p, cur]); } else { setPast(from.slice(0, -1)); setFuture((f) => [...f, cur]); }
+    setDrafts(to.drafts);
+    setUps(to.ups);
+  };
+  if (undoRef) undoRef.current = jump;
+  useEffect(() => () => { if (undoRef) undoRef.current = null; }, [undoRef]);
   const accepts = (a: ChestAction) => !!chest && applyChestAction(entries, capacity, a, cat, level) !== entries;
   const loaded = load.kind === 'ok' ? load.data : null;
   const badName = loaded && name !== null && name !== loaded.name ? nameProblem(name) : null;
@@ -145,6 +178,12 @@ export function WorldTab({ worldPath, worlds = [], onPickWorld, cat, lang, busy,
     });
   }, [worldPath, loaded, edits, badName, name]);
   useEffect(() => () => onEditsRef.current(null), []);
+  // выделение нескольких ячеек сундука (Ctrl, Shift); другой сундук или перечитанный мир — выделение снимается
+  const cellKeys = useMemo(() => chestKeys(capacity), [capacity]);
+  const select = useCellSelection(cellKeys, (k) => {
+    const e = entryAt(chestModel(entries), k);
+    return hasItem(e) && cellEditable(e);
+  }, `${worldPath}:${reloadKey}:${chest?.at ?? ''}`);
   const drag = useCellDrag(
     (from, to) => { act({ type: 'itemMove', from, to }); },
     (key) => editable && hasItem(entryAt(chestModel(entries), key)),
@@ -152,24 +191,24 @@ export function WorldTab({ worldPath, worlds = [], onPickWorld, cat, lang, busy,
   );
 
   const picker = (label: string) => onPickWorld && worlds.length > 0 && (
-    <label className="world-field">
-      <span className="world-field__label">{tx.pick}</span>
-      <WorldPicker worlds={worlds} current={worldPath} label={label} lang={lang} api={api} onPick={onPickWorld}
+    <label className="kit-field">
+      <span className="kit-label">{tx.pick}</span>
+      <WorldPicker worlds={worlds} current={worldPath} label={label} lang={lang} api={api} onPick={onPickWorld} source={source}
         disabled={busy || Object.keys(drafts).length > 0 || Object.keys(ups).length > 0 || name !== null} />
     </label>
   );
   if (!worldPath) {
     return (
-      <div className="world-tab">
+      <div className="kit-page">
         {worlds.length > 0 ? (
-          <div className="world-body"><aside className="world-pane world-left"><Panel>{picker('—')}<p className="world-note world-note--warn">{tx.chooseWorld}</p></Panel></aside></div>
+          <div className="kit-page__body"><aside className="world-pane world-left"><Panel>{picker('—')}<p className="kit-note kit-note--warn">{tx.chooseWorld}</p></Panel></aside></div>
         )
-          : <p className="world-note world-note--warn">{fill(tx.noWorld, { path: '—' })}</p>}
+          : <p className="kit-note kit-note--warn">{fill(tx.noWorld, { path: '—' })}</p>}
       </div>
     );
   }
-  if (load.kind === 'loading') return <div className="world-tab"><p className="world-note">{tx.loading}</p></div>;
-  if (load.kind === 'error') return <div className="world-tab"><p className="world-note world-note--warn" role="alert">{load.msg}</p></div>;
+  if (load.kind === 'loading') return <div className="kit-page"><p className="kit-note">{tx.loading}</p></div>;
+  if (load.kind === 'error') return <div className="kit-page"><p className="kit-note kit-note--warn" role="alert">{load.msg}</p></div>;
   const d = load.data;
 
   const newName = name ?? d.name ?? '';
@@ -207,22 +246,23 @@ export function WorldTab({ worldPath, worlds = [], onPickWorld, cat, lang, busy,
   const open = dialog?.kind === 'edit' ? entryOf(dialog.key) : null;
 
   return (
-    <div className="world-tab">
-      <div className="world-body">
+    <div className="kit-page">
+      <div className="kit-page__body">
         <aside className="world-pane world-left">
           <Panel>
             {picker(d.name ?? '—')}
-            <label className="world-field">
-              <span className="world-field__label">{tx.rename}</span>
-              <input className="world-input" type="text" value={newName} aria-label={tx.rename} disabled={d.name === null || busy}
+            <label className="kit-field">
+              <span className="kit-label">{tx.rename}</span>
+              <input className="kit-input" type="text" value={newName} aria-label={tx.rename} disabled={d.name === null || busy}
                 onChange={(e) => setName(e.target.value)} />
             </label>
-            {badName && <p className="world-note world-note--warn" role="alert">{tx.name_[badName]}</p>}
-            {d.problem && <p className="world-note world-note--warn" role="alert">{errorText(d.problem, lang, 'world')}</p>}
-            <label className="world-field">
-              <span className="world-field__label">{tx.search}</span>
+            {badName && <p className="kit-note kit-note--warn" role="alert">{tx.name_[badName]}</p>}
+            {d.problem && <p className="kit-note kit-note--warn" role="alert">{errorText(d.problem, lang, 'world')}</p>}
+            {!d.problem && !!d.unread && <p className="kit-note kit-note--warn" role="status" data-testid="world-unread">{fill(tx.unread, { n: d.unread })}</p>}
+            <label className="kit-field">
+              <span className="kit-label">{tx.search}</span>
               <span className="world-search">
-                <input className="world-input" type="search" value={query} aria-label={tx.search}
+                <input className="kit-input" type="search" value={query} aria-label={tx.search}
                   onChange={(e) => setQuery(e.target.value)} />
                 {/* подсказка — бегущей строкой (длинная не обрезается), видна, пока поле пустое */}
                 {!query && <Marquee className="world-search__hint">{t('inv.pick.search', lang)}</Marquee>}
@@ -230,19 +270,19 @@ export function WorldTab({ worldPath, worlds = [], onPickWorld, cat, lang, busy,
             </label>
             {edits.length > 0 && (
               <div className="world-actions">
-                <p className="world-note">{fill(tx.pending, { n: edits.length })}</p>
-                {blocked && <p className="world-note world-note--warn" role="status">{fill(tx.blocked, { why: blocked })}</p>}
-                <Button disabled={busy} onClick={() => { setDrafts({}); setUps({}); setName(null); }}>{tx.reset}</Button>
+                <p className="kit-note">{fill(tx.pending, { n: edits.length })}</p>
+                {blocked && <p className="kit-note kit-note--warn" role="status">{fill(tx.blocked, { why: blocked })}</p>}
+                <Button disabled={busy} onClick={() => { change({}, {}); setName(null); }}>{tx.reset}</Button>
               </div>
             )}
-            <nav className="world-chests" aria-label={tx.title}>
-              {!chests.length && <p className="world-note">{tx.noChests}</p>}
+            <nav className="kit-list kit-sep" aria-label={tx.title}>
+              {!chests.length && <p className="kit-note">{tx.noChests}</p>}
               {chests.map((c, i) => (
-                <button key={c.at} type="button" className={`world-chest${i === selected && !query ? ' is-active' : ''}${changedAt.has(c.at) ? ' is-changed' : ''}`}
+                <button key={c.at} type="button" className={`kit-list-item world-chest${i === selected && !query ? ' is-active' : ''}${changedAt.has(c.at) ? ' is-changed' : ''}`}
                   aria-pressed={i === selected && !query} onClick={() => { setSelected(i); setQuery(''); }}>
-                  <span className="world-chest__icon" aria-hidden>{itemIcon(chestNow(c, ups).prefab) && <img src={itemIcon(chestNow(c, ups).prefab)!} alt="" />}</span>
-                  <span className="world-chest__name">{chestLabel(i)}<small>{nameOf(chestNow(c, ups).prefab)}</small></span>
-                  <span className="world-chest__count">{fill(tx.slots, { n: usedOf(c), cap: chestNow(c, ups).capacity })}</span>
+                  <span className="kit-list-item__icon" aria-hidden>{itemIcon(chestNow(c, ups).prefab) && <img src={itemIcon(chestNow(c, ups).prefab)!} alt="" />}</span>
+                  <span className="kit-list-item__name world-chest__name">{chestLabel(i)}<Marquee className="world-chest__kind">{nameOf(chestNow(c, ups).prefab)}</Marquee></span>
+                  <span className="kit-list-item__count">{fill(tx.slots, { n: usedOf(c), cap: chestNow(c, ups).capacity })}</span>
                 </button>
               ))}
             </nav>
@@ -252,7 +292,7 @@ export function WorldTab({ worldPath, worlds = [], onPickWorld, cat, lang, busy,
           <Panel>
             {query.trim() ? (
               <>
-                <p className="world-note world-note--gold">
+                <p className="kit-note kit-note--gold world-note--gold">
                   {hits.length ? fill(tx.found, { n: hits.length, c: new Set(hits.map((h) => h.index)).size, t: totalOf(hits) }) : tx.nothing}
                 </p>
                 <ul className="world-list">
@@ -270,34 +310,46 @@ export function WorldTab({ worldPath, worlds = [], onPickWorld, cat, lang, busy,
               </>
             ) : chest ? (
               <div className="world-chest-grid">
-                {chest.readOnly && <p className="world-note world-note--warn" role="status" title={chestReadOnlyText(chest.readOnly, lang)}>{tx.readOnlyChest}</p>}
-                <SlotGrid
+                {chest.readOnly && <p className="kit-note kit-note--warn" role="status" title={chestReadOnlyText(chest.readOnly, lang)}>{tx.readOnlyChest}</p>}
+                <SlotGrid bigTitle
                   title={`${chestLabel(selected)} — ${nameOf(now!.prefab)}`} keys={chestKeys(capacity)} entryOf={entryOf}
                   cat={cat} lang={lang} edit={edit} testId="chest"
+                  select={edit ? select : undefined}
+                  bar={edit && (
+                    <SelectionBar
+                      count={select.keys.length} lang={lang}
+                      canMaxStack={accepts({ type: 'itemMany', op: 'maxStack', keys: select.keys })}
+                      room={duplicateRoom(model, select.keys, cellKeys)}
+                      onMaxStack={() => act({ type: 'itemMany', op: 'maxStack', keys: select.keys })}
+                      onDuplicate={() => act({ type: 'itemMany', op: 'duplicate', keys: select.keys })}
+                      onRemove={() => { act({ type: 'itemMany', op: 'remove', keys: select.keys }); select.clear(); }}
+                      onClear={select.clear}
+                    />
+                  )}
                   after={next && (
                     <div className="inv__cell">
                       <button type="button" className="world-upgrade" aria-label={tx.upgrade} title={fill(tx.upgradeHint, { cap: next.capacity })}
-                        onClick={() => setUps((u) => upgradeIn(u, chest))}>+</button>
+                        onClick={() => change(drafts, upgradeIn(ups, chest))}>+</button>
                     </div>
                   )}
                 />
                 {/* «Зачаровать» — под сеткой, по центру полосы-разделителя, крупная (решение пользователя 03.12) */}
                 {editable && canEnchant(chest, ups) && (
                   <div className="world-enchant">
-                    <Button title={tx.enchantHint} onClick={() => setUps((u) => enchantIn(u, chest))}>{tx.enchant}</Button>
+                    <Button size="large" title={tx.enchantHint} onClick={() => change(drafts, enchantIn(ups, chest))}>{tx.enchant}</Button>
                   </div>
                 )}
                 {/* «Максимальный стак» для всего сундука — как «Зачаровать»: по центру полосы, золотая */}
                 {editable && (
                   <div className="world-enchant">
-                    <Button variant="primary" title={tx.maxStackHint} disabled={maxAllStacks(entries, cat) === entries}
-                      onClick={() => { const next = maxAllStacks(entries, cat); if (next !== entries) setDrafts((d) => ({ ...d, [chest.at]: next })); }}>
+                    <Button size="large" variant="primary" title={tx.maxStackHint} disabled={maxAllStacks(entries, cat) === entries}
+                      onClick={() => { const next = maxAllStacks(entries, cat); if (next !== entries) setChest(next); }}>
                       {tx.maxStack}
                     </Button>
                   </div>
                 )}
               </div>
-            ) : <p className="world-note">{tx.noChests}</p>}
+            ) : <p className="kit-note">{tx.noChests}</p>}
           </Panel>
         </section>
       </div>
@@ -362,7 +414,7 @@ function ItemCell({ item, cat, lang, name }: { item: WorldItem; cat: Catalog; la
           {icon ? <img src={icon} alt="" draggable={false} /> : <span aria-hidden>{(name[0] ?? '?').toUpperCase()}</span>}
         </span>
       </ItemHover>
-      <span className="world-item__name">{name}</span>
+      <Marquee className="world-item__name">{name}</Marquee>
     </span>
   );
 }

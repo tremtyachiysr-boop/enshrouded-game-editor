@@ -62,6 +62,7 @@
       { "id": "bodyHeat", "name": "keen::ecs::BodyHeat", "hash": "0x2F5BF675", "size": 40, "current": 0, "max": 1,
         "slots": ["BodyHeat", "BodyHeat_Max", "BodyHeat_Max_Adder", "BodyHeat_Max_Base", "BodyHeat_RechargeRampup", "BodyHeat_RechargeTimeout", "BodyHeat_Recharge", "BodyHeat_Min"] }
     ],
+    "_bowDrawNote": "22.12.2026, п. 14 плана 1.5: «Время натяжения лука» пишет тем же числом и слот 3 RangedCombat_Spell_ChargeDurationMod (подготовка заклинания посохом и жезлом). Слот из выгрузки игры (AttributeContainerResource, соседний со слотом 2 лука, без формулы); в игре НЕ проверен — hold.bowDraw отмечен проверенным только за лук.",
     "_slotHoldsNote": "Функции «держать слот» (часть 2 трейнера): слоты из выгрузки (AttributeContainerResource), живые значения своего игрока сверены пробой 29.11.2026. Писать слоты с Max/Base/Adder/Multiplier в имени нельзя (проверка при разборе).",
     "slotHolds": [
       { "id": "focus", "name": "keen::ecs::SpecialAbility", "hash": "0x9AEC7FC4", "size": 16, "type": "i32", "write": [0],
@@ -83,7 +84,7 @@
       { "id": "damageSpell", "name": "keen::ecs::MagicDamageMod", "hash": "0xA41CC23D", "size": 40, "type": "f32", "write": [0],
         "target": { "kind": "input", "min": 0.1, "max": 50 }, "range": [0, 1000],
         "slots": ["MagicDamageMod", "MagicDamageMod_Physical_Cut", "MagicDamageMod_Physical_Blunt", "MagicDamageMod_Physical_Pierce", "MagicDamageMod_Magical_Ice", "MagicDamageMod_Magical_Fog", "MagicDamageMod_Magical_Fire", "MagicDamageMod_Magical_Lightning"] },
-      { "id": "bowDraw", "name": "keen::ecs::RangedCombat", "hash": "0x6F9F61B8", "size": 28, "type": "f32", "write": [2],
+      { "id": "bowDraw", "name": "keen::ecs::RangedCombat", "hash": "0x6F9F61B8", "size": 28, "type": "f32", "write": [2, 3],
         "target": { "kind": "input", "min": 0.1, "max": 1 }, "range": [0, 100],
         "slots": ["RangedCombat", "RangedCombat_Arrow_FireDurationMod", "RangedCombat_Arrow_ChargeDurationMod", "RangedCombat_Spell_ChargeDurationMod", "RangedCombat_Spell_FireDurationMod"] },
       { "id": "addXp", "name": "keen::ecs::Experience", "hash": "0xA446F23F", "size": 20, "type": "u32", "write": [0],

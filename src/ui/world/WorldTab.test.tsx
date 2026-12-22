@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 // Вкладка «Сундуки»: сундук как инвентарь (сетка ячеек, окно предмета, меню, выбор), поиск по миру, правки -> наверх (общая «Сохранить»).
-import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { loadCatalog } from '../../core/data/catalog';
 import type { KnownItem } from '../../core/save/model.gen';
@@ -9,6 +9,7 @@ import { applyChestAction, chestEntries, editsOf } from './chest-edit';
 import type { WorldApi, WorldChest, WorldItem, WorldOpened } from './world-api';
 import { nameProblem, searchWorld } from './world-edits';
 import { WorldTab, chestSaveLines, type ChestReport } from './WorldTab';
+import { worldSource } from './WorldPicker';
 
 afterEach(cleanup);
 
@@ -99,6 +100,23 @@ describe('WorldTab', () => {
     expect(chestSaveLines(last!, 'ru')).toEqual(['Имя мира: «SR» → «Тест»']);
     fireEvent.change(screen.getByLabelText('Новое имя мира'), { target: { value: ' плохое' } });
     expect(last!.badName).toBe(true);
+  });
+
+  it('значок мира — по его папке: локальный мир у персонажа Steam помечен как локальный', () => {
+    expect(worldSource('C:\\Users\\u\\Saved Games\\keen games\\Enshrouded\\default\\world1.ksd', 'steam')).toBe('local');
+    expect(worldSource('C:\\Steam\\userdata\\42\\1203620\\remote\\world0.ksd', 'local')).toBe('steam');
+    expect(worldSource('D:\\копия\\world0.ksd', 'manual')).toBe('manual');
+  });
+
+  it('С2: часть сундуков не прочитана — заметка с числом; нет таких — заметки нет', async () => {
+    const withUnread: WorldApi = { chests: vi.fn(async () => ({ ...opened, unread: 2 })), writeSlot: vi.fn() };
+    show(withUnread);
+    await waitFor(() => screen.getByText('Сундук 1'));
+    expect(screen.getByTestId('world-unread').textContent).toBe('Часть сундуков не прочитана: 2. Программа их не показывает и не меняет.');
+    cleanup();
+    show(api());
+    await waitFor(() => screen.getByText('Сундук 1'));
+    expect(screen.queryByTestId('world-unread')).toBeNull();
   });
 
   it('меню правой кнопки: удалить предмет -> правка сундука целиком', async () => {
@@ -288,5 +306,61 @@ describe('WorldTab', () => {
     expect(screen.getByText('Поиск по названию (рус., англ.)')).toBeTruthy();
     fireEvent.change(field, { target: { value: stack.debugName } });
     expect(screen.getByText('Найдено в сундуках: 2, всего 15 шт.')).toBeTruthy();
+  });
+});
+
+describe('сундук: выделение нескольких ячеек и отмена', () => {
+  let last: ChestReport | null = null;
+  const undo = { current: null as ((redo: boolean) => void) | null };
+  const show = (extra: Partial<Parameters<typeof WorldTab>[0]> = {}) =>
+    render(<WorldTab worldPath="w/world0.ksd" cat={cat} lang="ru" busy={false} reloadKey="k" onEdits={(r) => { last = r; }} api={api()} undoRef={undo} {...extra} />);
+  const cell = (n: number) => document.querySelector(`[data-testid="chest"] [data-cell="main:${n}"]`) as HTMLElement;
+  const bar = () => screen.queryByTestId('selbar');
+  const after = () => (last?.edits.find((e) => e.kind === 'chest') as { after: KnownItem[] } | undefined)?.after;
+
+  it('Shift — ряд по предметам сундука; «Удалить» с «ОК»; один шаг отмены и возврат', async () => {
+    show();
+    await waitFor(() => screen.getByText('Сундук 1'));
+    fireEvent.click(cell(0), { ctrlKey: true });
+    fireEvent.click(cell(5), { shiftKey: true });
+    // пустые ячейки 1, 2, 4, 5 и пустая запись 9 не выбираются
+    expect(within(bar()!).getByText('Выбрано: 2')).toBeTruthy();
+    expect(cell(3).dataset.selected).toBe('true');
+    fireEvent.click(within(bar()!).getByText('Удалить'));
+    fireEvent.click(within(screen.getByRole('dialog')).getByText('ОК'));
+    expect(cell(0).dataset.filled).toBe('false');
+    expect(cell(3).dataset.filled).toBe('false');
+    expect(after()).toEqual([rec(9, stack.id, 0)]);
+    act(() => undo.current!(false));
+    expect(cell(0).dataset.filled).toBe('true');
+    expect(cell(3).dataset.filled).toBe('true');
+    expect(last!.edits).toEqual([]);
+    act(() => undo.current!(true));
+    expect(cell(0).dataset.filled).toBe('false');
+  });
+
+  it('«Макс. стак» и «Дублировать» по выбранным — одной правкой сундука', async () => {
+    show();
+    await waitFor(() => screen.getByText('Сундук 1'));
+    fireEvent.click(cell(0), { ctrlKey: true });
+    fireEvent.click(cell(3), { ctrlKey: true });
+    fireEvent.click(within(bar()!).getByText('Макс. стак'));
+    expect(after()).toEqual([rec(0, stack.id, stack.maxStack), rec(3, leveled.id, 1, 2), rec(9, stack.id, 0)]);
+    fireEvent.click(within(bar()!).getByText('Дублировать'));
+    // копии — в первые свободные ячейки (1 и 2)
+    expect(cell(1).dataset.filled).toBe('true');
+    expect(cell(2).dataset.filled).toBe('true');
+    act(() => undo.current!(false));
+    expect(cell(1).dataset.filled).toBe('false');
+    expect(after()).toEqual([rec(0, stack.id, stack.maxStack), rec(3, leveled.id, 1, 2), rec(9, stack.id, 0)]);
+  });
+
+  it('сундук «только просмотр» — выделения нет', async () => {
+    show();
+    await waitFor(() => screen.getByText('Сундук 2'));
+    fireEvent.click(screen.getByText('Сундук 2'));
+    fireEvent.click(document.querySelector('[data-testid="chest"] [data-cell="main:1"]') as HTMLElement, { ctrlKey: true });
+    expect(bar()).toBeNull();
+    expect((document.querySelector('[data-testid="chest"] [data-cell="main:1"]') as HTMLElement).dataset.selected).toBeUndefined();
   });
 });

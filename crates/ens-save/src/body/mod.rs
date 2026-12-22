@@ -83,9 +83,9 @@ pub(crate) fn encode(body: &Body) -> Parsed<Vec<u8>> {
 }
 
 /// Проверки формата для изменённого тела; `orig` — тело того же блока из исходного файла.
-pub(crate) fn validate(body: &Body, orig: &Body) -> Parsed<()> {
+pub(crate) fn validate(body: &Body, orig: &Body, rules: &crate::rules::Rules) -> Parsed<()> {
     match (body, orig) {
-        (Body::Character(b), Body::Character(o)) => character::validate(b, o),
+        (Body::Character(b), Body::Character(o)) => character::validate(b, o, rules),
         (Body::Knowledge(b), Body::Knowledge(o)) => knowledge::validate(b, o),
         (Body::CharacterData(b), Body::CharacterData(o)) => chardata::validate(b, o),
         (Body::Voiceover(b), Body::Voiceover(o)) => voice::validate(b, o),

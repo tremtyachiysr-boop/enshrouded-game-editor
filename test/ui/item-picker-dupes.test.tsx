@@ -91,14 +91,16 @@ describe('окно: бейдж, список вариантов, фильтры'
     render(<ItemPickerDialog open cat={cat} lang="ru" onConfirm={onConfirm} onClose={() => {}} />);
     const dlg = screen.getByRole('dialog');
     const c = cellOf(AXE_BASE);
-    fireEvent.change(within(dlg).getByRole('combobox'), { target: { value: c.ru } });
+    fireEvent.change(within(dlg).getAllByRole('combobox')[0]!, { target: { value: c.ru } });
     const grid = within(dlg).getByTestId('pick-grid');
     const badge = within(grid).getByTestId('pick-badge');
     expect(badge.textContent).toBe(String(c.variants.length));
     fireEvent.click(grid.querySelector('button.item-slot')!);
     const list = within(dlg).getByTestId('pick-variants');
     expect(within(list).getAllByRole('button')).toHaveLength(c.variants.length);
-    fireEvent.click(within(list).getAllByRole('button').find((b) => b.textContent?.includes(`#${AXE_CRAFT_T1}`))!);
+    fireEvent.click(list.querySelector(`button[data-item="${AXE_CRAFT_T1}"]`)!);
+    // номера предмета и внутреннего имени в окне нет (решение: без id)
+    expect(list.textContent).not.toContain('#');
     fireEvent.click(within(dlg).getByRole('button', { name: t('inv.pick.add', 'ru') }));
     expect(onConfirm).toHaveBeenCalledWith(AXE_CRAFT_T1, 1);
   });
@@ -108,30 +110,31 @@ describe('окно: бейдж, список вариантов, фильтры'
     const dlg = screen.getByRole('dialog');
     const grid = within(dlg).getByTestId('pick-grid');
     const all = grid.querySelectorAll('.item-pick__cell').length;
-    fireEvent.click(within(within(dlg).getByTestId('pick-rarity')).getByRole('button', { name: t('rarity.Legendary', 'ru') }));
+    fireEvent.change(within(dlg).getByTestId('pick-rarity'), { target: { value: 'Legendary' } });
     const leg = grid.querySelectorAll('.item-pick__cell').length;
     expect(leg).toBeGreaterThan(0);
     expect(leg).toBeLessThanOrEqual(all);
-    fireEvent.click(within(within(dlg).getByTestId('pick-tier')).getByRole('button', { name: 'T7' }));
+    fireEvent.change(within(dlg).getByTestId('pick-tier'), { target: { value: '7' } });
     const both = grid.querySelectorAll('.item-pick__cell').length;
     expect(both).toBeGreaterThan(0);
     expect(both).toBeLessThan(all);
-    if (HAS_PAIR) fireEvent.change(within(dlg).getByRole('combobox'), { target: { value: cellOf(SAME_X).ru } });
+    if (HAS_PAIR) fireEvent.change(within(dlg).getAllByRole('combobox')[0]!, { target: { value: cellOf(SAME_X).ru } });
   });
 
   it.runIf(HAS_PAIR)('при ≤10 строк подсказки показывают варианты отдельными строками; id склеенного дубля находит его', () => {
     render(<ItemPickerDialog open cat={cat} lang="ru" onConfirm={() => {}} onClose={() => {}} />);
     const dlg = screen.getByRole('dialog');
-    fireEvent.change(within(dlg).getByRole('combobox'), { target: { value: String(SAME_LOOT) } });
+    fireEvent.change(within(dlg).getAllByRole('combobox')[0]!, { target: { value: String(SAME_LOOT) } });
     const opts = within(dlg).getAllByRole('option');
     expect(opts).toHaveLength(1);
-    expect(opts[0]!.textContent).toContain(`#${SAME_LOOT}`);
+    expect(opts[0]!.getAttribute('data-item')).toBe(String(SAME_LOOT));
+    expect(opts[0]!.textContent).not.toContain('#');
   });
   it('список вариантов всплывает у ячейки: Esc закрывает только его, выбор варианта — тоже закрывает', () => {
     render(<ItemPickerDialog open cat={cat} lang="ru" onConfirm={() => {}} onClose={() => {}} />);
     const dlg = screen.getByRole('dialog');
     const c = cellOf(AXE_BASE);
-    fireEvent.change(within(dlg).getByRole('combobox'), { target: { value: c.ru } });
+    fireEvent.change(within(dlg).getAllByRole('combobox')[0]!, { target: { value: c.ru } });
     const slot = () => within(dlg).getByTestId('pick-grid').querySelector('button.item-slot')!;
     fireEvent.click(slot());
     expect(within(dlg).getByTestId('pick-variants')).toBeTruthy();
@@ -142,7 +145,7 @@ describe('окно: бейдж, список вариантов, фильтры'
     fireEvent.click(within(within(dlg).getByTestId('pick-variants')).getAllByRole('button')[0]!);
     expect(within(dlg).queryByTestId('pick-variants')).toBeNull();
     fireEvent.click(slot());
-    fireEvent.mouseDown(within(dlg).getByRole('combobox'));
+    fireEvent.mouseDown(within(dlg).getAllByRole('combobox')[0]!);
     expect(within(dlg).queryByTestId('pick-variants')).toBeNull();
   });
 });

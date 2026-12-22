@@ -15,7 +15,7 @@ import { MAX_PLAYER_LEVEL, treeBaseline, type CharacterDocument } from '../../co
 import { bodyOf } from '../../core/save/model-access';
 import type { ItemEntry, SkillEntry } from '../../core/save/character-view';
 import { entryAt, layoutOf } from '../../core/save/inventory-cells';
-import { addAt, addMany, duplicateAt, duplicateMaxAt, moveItem, refill, removeAt, repair, sameInventory, setCount, setFields, unequipAt, type ItemPatch } from '../../core/save/inventory-edit';
+import { addAt, addMany, applyMany, duplicateAt, duplicateMaxAt, moveItem, refill, removeAt, repair, sameInventory, setCount, setFields, unequipAt, type ItemPatch, type ManyOp } from '../../core/save/inventory-edit';
 import { BACKPACK_SLOT, EQUIP_KEYS, dollSlotOf, equipmentChangeAllowed, fitBackpack } from '../../core/save/equipment';
 import { newEntry } from '../../core/save/new-entry';
 import type { KnowledgeBlock } from '../../core/save/knowledge-view';
@@ -92,6 +92,8 @@ export type Action =
   | { type: 'itemAddMany'; itemIds: number[]; rarity?: number; full?: boolean; start?: string }
   /** «Вставить» из буфера меню ячейки: копия записи в пустую ячейку (как addAt; занятая — без изменений). */
   | { type: 'itemPaste'; key: string; entry: ItemEntry }
+  /** Выделено несколько ячеек инвентаря и рюкзака: «Максимальный стак», «Удалить» или «Дублировать» — одним шагом отмены. */
+  | { type: 'itemMany'; op: ManyOp; keys: string[] }
   | { type: 'undo' }
   | { type: 'redo' }
   /** Запись прошла: документ `from` сохранён. result — записанные модели и новые отпечатки (становятся исходными для следующей записи). */
@@ -195,7 +197,7 @@ function jump(state: EditorState, from: 'history' | 'future'): EditorState {
   };
 }
 
-const EDIT_ACTIONS = new Set(['skill+', 'skill-', 'source', 'grant', 'sourcesAll', 'level', 'resetToLegal', 'refundAll', 'loadoutApply', 'itemEdit', 'itemRemove', 'itemAdd', 'itemMove', 'itemRepair', 'itemRefill', 'itemDuplicate', 'itemDuplicateMax', 'itemUnequip', 'itemReplace', 'itemAddMany', 'itemPaste', 'recipesUnlock', 'recipesForget', 'flameLevel']);
+const EDIT_ACTIONS = new Set(['skill+', 'skill-', 'source', 'grant', 'sourcesAll', 'level', 'resetToLegal', 'refundAll', 'loadoutApply', 'itemEdit', 'itemRemove', 'itemAdd', 'itemMove', 'itemRepair', 'itemRefill', 'itemDuplicate', 'itemDuplicateMax', 'itemUnequip', 'itemReplace', 'itemAddMany', 'itemPaste', 'itemMany', 'recipesUnlock', 'recipesForget', 'flameLevel']);
 
 /** Флаг id — в точности как в базовом знании: та же запись (значение) или её отсутствие. */
 function restoreEntry(k: KnowledgeBlock, id: number, base: KnowledgeBlock | undefined): KnowledgeBlock {
@@ -386,6 +388,13 @@ export function reducer(state: EditorState, action: Action, cat: Catalog): Edito
       const e = action.entry;
       const copy = { ...e, gem: e.gem && new Uint8Array(e.gem) };
       return withInventory(state, doc, addAt(pick(doc), action.key, copy, cat, cellsOf(doc, cat)), cat);
+    }
+    case 'itemMany': {
+      // только инвентарь и рюкзак: быстрый доступ и экипировка в выделение не входят
+      const inv = pick(doc);
+      const bag = layoutOf(inv, cat).bag;
+      const inBag = new Set(bag);
+      return withInventory(state, doc, applyMany(inv, action.keys.filter((k) => inBag.has(k)), action.op, bag, cat), cat);
     }
     case 'itemMove': {
       const next = moveItem(pick(doc), action.from, action.to, cat, cellsOf(doc, cat));

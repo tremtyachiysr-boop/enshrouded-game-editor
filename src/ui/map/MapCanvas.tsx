@@ -1,3 +1,4 @@
+import { pairText } from '../../core/data/game-text';
 // Холст карты: фон + границы + туман + метки в одном слое с transform (плавно и дёшево при перемещении).
 // Метки и подписи — в отдельном слое (только сдвиг, позиции × масштаб): не растягиваются и остаются чёткими.
 // Масштаб не меньше «заполнить окно»: за край карты не уводится, пустоты вокруг нет.
@@ -10,6 +11,7 @@ import type { LivePlayer } from '../../platform/types';
 import { unwrapDegrees } from './heading';
 import { MAP_PX, TILE_PX, bordersUrl, iconUrl, subscribeTiles, tileUrl, tilesVersion, worldUrl } from './map-assets';
 import { groupName, pointName } from './map-names';
+import { hiddenLabels, nameLines, type LabelBox } from './region-name';
 
 type Prefs = { regions: boolean; borders: boolean; hideDone: boolean; onlyFound: boolean; onlyMissing?: boolean; fog?: boolean };
 type View = { k: number; tx: number; ty: number };
@@ -33,7 +35,11 @@ export function AltarIcon() {
   return <svg viewBox="-12 -12 24 24" aria-hidden="true"><path d="M0 -9 C2 -4 7 -2 6 3 C5.5 7 2.5 9 0 9 C-2.5 9 -5.5 7 -6 3 C-6.5 -0.5 -4 -2.5 -3 -4 C-2.5 -2 -1.5 -1 -0.5 -1 C0.5 -3.5 -1 -6 0 -9 Z" /></svg>;
 }
 
-export function MapCanvas({ lang, states, off, prefs, focusGroup, fresh, fog, hasSave, player, altars, onPointMenu, onFog }: {
+export function MapCanvas({ lang, states, off, prefs, focusGroup, fresh, fog, hasSave, player, altars, onPointMenu, onFog, full = false, onFull, onSide, sideOpen = false }: {
+  /** Карта развёрнута на всё окно программы; кнопка-переключатель (нет onFull — кнопки нет). */
+  full?: boolean; onFull?: () => void;
+  /** В развёрнутой карте: показать/скрыть панель фильтра. */
+  onSide?: () => void; sideOpen?: boolean;
   lang: Lang; states: PointState[]; off: Set<string>; prefs: Prefs; focusGroup: string | null;
   fresh: Set<number>; fog: Uint8Array | null; hasSave: boolean;
   /** Игрок в запущенной игре («Онлайн»); null — метки нет. */
@@ -218,6 +224,27 @@ export function MapCanvas({ lang, states, off, prefs, focusGroup, fresh, fog, ha
     return true;
   }, [off, states, prefs.hideDone, prefs.onlyFound, prefs.onlyMissing]);
 
+  // Какие подписи скрыть: размеры измеряем на экране, места считаем по масштабу (при сдвиге карты они не меняются)
+  const marks = useRef<HTMLDivElement>(null);
+  const [hiddenKeys, setHiddenKeys] = useState<Set<string>>(() => new Set());
+  const labelK = view?.k;
+  useLayoutEffect(() => {
+    const root = marks.current;
+    if (!root || labelK === undefined) return;
+    const measure = (key: string) => { const e = root.querySelector<HTMLElement>(`[data-label="${key}"]`); return e ? { w: e.offsetWidth, h: e.offsetHeight } : null; };
+    const boxes: LabelBox[] = [];
+    for (const { key, a } of regionLabels(lang)) {
+      const s = prefs.regions ? measure(key) : null;
+      if (s) boxes.push({ key, x: a.x * W2P * labelK, y: (mapData.size - a.z) * W2P * labelK, ...s });
+    }
+    for (const a of altars ?? []) { // подпись алтаря под значком: ниже центра на 23…35 px
+      const key = `a:${a.x}:${a.z}`, s = measure(key);
+      if (s) boxes.push({ key, x: a.x * W2P * labelK, y: (mapData.size - a.z) * W2P * labelK + 29, w: s.w, h: s.h });
+    }
+    const next = hiddenLabels(boxes);
+    setHiddenKeys((old) => (old.size === next.size && [...next].every((k) => old.has(k)) ? old : next));
+  }, [labelK, lang, prefs.regions, altars, size]);
+
   return (
     <div
       ref={box} className={`map-view${drag.current?.moved ? ' is-dragging' : ''}`}
@@ -237,30 +264,48 @@ export function MapCanvas({ lang, states, off, prefs, focusGroup, fresh, fog, ha
       )}
       {/* метки и подписи — отдельный слой без масштабирования (только сдвиг): чёткие на любом масштабе */}
       {view && (
-        <div className={`map-marks${moving ? ' is-moving' : ''}`} style={{ transform: `translate(${view.tx}px, ${view.ty}px)`, ['--k' as string]: view.k }}>
-          {prefs.regions && regionLabels(view.k, lang).map(({ r, a, j, dx, dy }) => (
-            <div key={`${r.id}-${j}`} className="map-region" style={{ ...at(a.x, a.z), transform: `translate(calc(-50% + ${dx}px), calc(-50% + ${dy}px))` }}>
+        <div ref={marks} className={`map-marks${moving ? ' is-moving' : ''}`} style={{ transform: `translate(${view.tx}px, ${view.ty}px)`, ['--k' as string]: view.k }}>
+          {prefs.regions && regionLabels(lang).map(({ key, r, a }) => (
+            <div key={key} data-label={key} className={`map-region${hiddenKeys.has(key) ? ' is-hidden' : ''}`} style={at(a.x, a.z)}>
               <span className="map-region__cap">{t('map.region', lang)}</span>
-              <span className="map-region__name">{lang === 'en' ? r.en : r.ru}</span>
+              <span className="map-region__name">{nameLines(pairText(r, lang), lang, r.en).map((ln, i) => <span key={i} className="map-region__line">{ln}</span>)}</span>
             </div>
           ))}
           <Pins lang={lang} states={states} visible={visible} focusGroup={focusGroup} fresh={fresh} onHover={setHover} />
           {altars?.map((a) => (
             <div key={`${a.x}:${a.z}`} className="map-altar" style={at(a.x, a.z)} data-testid="map-altar">
               <AltarIcon />
-              <span>{t('map.altars.name', lang)}</span>
+              <span data-label={`a:${a.x}:${a.z}`} className={hiddenKeys.has(`a:${a.x}:${a.z}`) ? 'is-hidden' : undefined}>{t('map.altars.name', lang)}</span>
             </div>
           ))}
           {player && <PlayerMarker player={player} lang={lang} />}
         </div>
       )}
       {view && hover !== null && visible(hover) && <PinTip i={hover} view={view} lang={lang} state={states[hover]!} hasSave={hasSave} />}
+      {full && onSide && (
+        <button type="button" className={`kit-icon-button map-side-tab${sideOpen ? ' is-on' : ''}`} aria-pressed={sideOpen} onClick={onSide} data-testid="map-side-tab"
+          title={t(sideOpen ? 'map.filter.hide' : 'map.filter.show', lang)} aria-label={t(sideOpen ? 'map.filter.hide' : 'map.filter.show', lang)}
+          onPointerDown={(e) => e.stopPropagation()} onDoubleClick={(e) => e.stopPropagation()}>
+          <svg viewBox="0 0 16 16" width="16" height="16" aria-hidden="true"><path d="M2 4h12M2 8h12M2 12h12" /></svg>
+        </button>
+      )}
       <div className="map-tools" onPointerDown={(e) => e.stopPropagation()} onDoubleClick={(e) => e.stopPropagation()} onContextMenu={(e) => e.stopPropagation()}>
-        <button type="button" onClick={() => center(1.6)} title={t('map.zoomIn', lang)} aria-label={t('map.zoomIn', lang)}>+</button>
-        <button type="button" onClick={() => center(1 / 1.6)} title={t('map.zoomOut', lang)} aria-label={t('map.zoomOut', lang)}>−</button>
-        <button type="button" onClick={fit} title={t('map.fit', lang)} aria-label={t('map.fit', lang)}>⤢</button>
+        <button type="button" className="kit-icon-button" onClick={() => center(1.6)} title={t('map.zoomIn', lang)} aria-label={t('map.zoomIn', lang)}>+</button>
+        <button type="button" className="kit-icon-button" onClick={() => center(1 / 1.6)} title={t('map.zoomOut', lang)} aria-label={t('map.zoomOut', lang)}>−</button>
+        {/* вся карта: рамка с точкой в центре */}
+        <button type="button" className="kit-icon-button" onClick={fit} title={t('map.fit', lang)} aria-label={t('map.fit', lang)} data-testid="map-fit">
+          <svg viewBox="0 0 16 16" width="16" height="16" aria-hidden="true"><rect x="1.5" y="1.5" width="13" height="13" /><circle cx="8" cy="8" r="1.6" fill="currentColor" stroke="none" /></svg>
+        </button>
+        {onFull && (
+          <button type="button" className="kit-icon-button" aria-pressed={full} onClick={onFull} data-testid="map-full"
+            title={t(full ? 'map.full.close' : 'map.full.open', lang)} aria-label={t(full ? 'map.full.close' : 'map.full.open', lang)}>
+            <svg viewBox="0 0 16 16" width="16" height="16" aria-hidden="true">
+              <path d={full ? 'M6 1v5H1M10 1v5h5M6 15v-5H1M10 15v-5h5' : 'M1 6V1h5M15 6V1h-5M1 10v5h5M15 10v5h-5'} />
+            </svg>
+          </button>
+        )}
         {fog && (
-          <button type="button" className={showFog ? 'is-on' : ''} aria-pressed={showFog} onClick={() => onFog?.(!showFog)} title={t('map.fog', lang)} aria-label={t('map.fog', lang)}>☁</button>
+          <button type="button" className={`kit-icon-button${showFog ? ' is-on' : ''}`} aria-pressed={showFog} onClick={() => onFog?.(!showFog)} title={t('map.fog', lang)} aria-label={t('map.fog', lang)}>☁</button>
         )}
       </div>
     </div>
@@ -393,25 +438,7 @@ function Tiles({ view, w, h }: { view: View; w: number; h: number }) {
   return <>{out}</>;
 }
 
-/** Подписи регионов на текущем масштабе: близкие (в экранных пикселях) раздвигаются по горизонтали,
- *  а если не хватает места — по вертикали. Ширина оценивается по длине текста (заглавные 14px, разрядка). */
-function regionLabels(k: number, lang: Lang) {
-  const items = mapData.regions.flatMap((r) => r.at.map((a, j) => {
-    const name = lang === 'en' ? r.en : r.ru;
-    return { r, a, j, x: a.x * W2P * k, y: (mapData.size - a.z) * W2P * k, w: name.length * 11.5 + 16, h: 34, dx: 0, dy: 0 };
-  }));
-  for (let it = 0; it < 30; it++) {
-    let moved = false;
-    for (let i = 0; i < items.length; i++) for (let j = i + 1; j < items.length; j++) {
-      const A = items[i]!, B = items[j]!;
-      const ox = (A.w + B.w) / 2 + 8 - Math.abs(A.x + A.dx - B.x - B.dx);
-      const oy = (A.h + B.h) / 2 - Math.abs(A.y + A.dy - B.y - B.dy);
-      if (ox <= 0 || oy <= 0) continue;
-      moved = true;
-      if (ox <= oy * 3) { const d = ox / 2 + 1, s = A.x + A.dx <= B.x + B.dx ? 1 : -1; A.dx -= d * s; B.dx += d * s; }
-      else { const d = oy / 2 + 1, s = A.y + A.dy <= B.y + B.dy ? 1 : -1; A.dy -= d * s; B.dy += d * s; }
-    }
-    if (!moved) break;
-  }
-  return items;
+/** Подписи регионов (по одной на место). Порядок — важность: при наложении скрывается та, что дальше в списке. */
+function regionLabels(_lang: Lang) {
+  return mapData.regions.flatMap((r) => r.at.map((a, j) => ({ key: `r:${r.id}-${j}`, r, a })));
 }

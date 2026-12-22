@@ -112,6 +112,19 @@ describe('прогресс', () => {
     expect(screen.getByTestId('level').textContent).toBe('1');
   });
 
+  it('«Отмена действия»: неактивна без правок, после правки возвращает прежний уровень', () => {
+    render(<Harness init={start} />);
+    const undo = () => screen.getByRole('button', { name: t('progress.undo', 'ru') }) as HTMLButtonElement;
+    expect(undo().disabled).toBe(true);
+    cleanup();
+    const before = start.doc!.character.level;
+    const lvl = before === 7 ? 8 : 7;
+    const { container } = render(<Harness init={reducer(start, { type: 'level', level: lvl }, cat)} />);
+    expect(undo().disabled).toBe(false);
+    fireEvent.click(undo());
+    expect(undo().disabled).toBe(true);
+    expect(container.textContent).toBeTruthy();
+  });
   it('показывает «Доступно» и «Потрачено» (без «Заработано»), перерасхода нет', () => {
     render(<Harness init={start} />);
     const b = screen.getByTestId('budget');

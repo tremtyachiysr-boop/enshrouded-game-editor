@@ -1,13 +1,14 @@
+import { pairText } from '../../core/data/game-text';
 // Вкладка «Рецепты»: слева сводка, «Открыть все рецепты» и станции; справа — список рецептов станции:
 // иконка результата и ингредиенты с количеством (подсказка предмета — как у инвентаря), состояние, «Открыть».
 // Открытие — обычная правка документа (отмена Ctrl+Z); в файлы попадает при «Сохранить» (персонаж и мир).
-import { useMemo, useState, type CSSProperties, type Dispatch } from 'react';
+import { useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type Dispatch } from 'react';
 import type { Catalog } from '../../core/data/catalog';
 import type { RecipeDef, RecipeInput } from '../../core/data/types';
 import { flameLevelOf, maxFlameLevel } from '../../core/rules/character-stats';
 import { recipeData, recipeStates, stationOf, forgetRecipes, unlockRecipes, type RecipeState } from '../../core/rules/recipes';
 import { t, type Lang } from '../../i18n';
-import { Button, ConfirmDialog, Panel, Tabs } from '../kit';
+import { Button, ConfirmDialog, Marquee, Panel, Tabs } from '../kit';
 import { LevelMedal } from '../character/LevelMedal';
 import type { Action, EditorState } from '../state/document-store';
 import { ItemHover } from '../item/ItemTooltip';
@@ -20,7 +21,7 @@ const ALL = -1;
 /** Значок «Все станции» — открытая книга (8kLoreText_OpenBook_Item). */
 const ALL_ICON = 4043331491;
 
-const stationName = (id: number, lang: Lang) => { const s = stationOf(id); return s ? s[lang] : String(id); };
+const stationName = (id: number, lang: Lang) => { const s = stationOf(id); return s ? pairText(s, lang) : String(id); };
 
 export function RecipesTab({ state, dispatch, cat, lang, worldPath }: {
   state: EditorState; dispatch: Dispatch<Action>; cat: Catalog; lang: Lang; worldPath: string | null;
@@ -51,6 +52,22 @@ export function RecipesTab({ state, dispatch, cat, lang, worldPath }: {
     return m;
   }, [cat, lang]);
 
+  // Вкладки-фильтры: если в естественном виде не помещаются в строку (длинные надписи на некоторых языках) — поля меньше
+  const toolbar = useRef<HTMLDivElement>(null);
+  useLayoutEffect(() => {
+    const bar = toolbar.current;
+    const tabs = bar?.querySelector<HTMLElement>('.kit-tabs');
+    if (!bar || !tabs) return;
+    const fit = () => {
+      bar.classList.remove('is-tight');
+      if (tabs.getBoundingClientRect().width > bar.clientWidth + 0.5) bar.classList.add('is-tight');
+    };
+    fit();
+    if (typeof ResizeObserver === 'undefined') return;
+    const ro = new ResizeObserver(fit);
+    ro.observe(bar);
+    return () => ro.disconnect();
+  }, [lang]);
   if (!doc) return null;
   const st = (r: RecipeDef) => states.get(r.id) ?? 'closed';
   const isClosed = (r: RecipeDef) => st(r) === 'closed';
@@ -71,42 +88,42 @@ export function RecipesTab({ state, dispatch, cat, lang, worldPath }: {
   const preview = ask ? unlockRecipes(ask, doc.knowledge, world && !world.readOnly ? world.knowledge : null) : null;
 
   return (
-    <div className="recipes-tab">
-      <div className="recipes-body">
+    <div className="kit-page">
+      <div className="kit-page__body">
         <aside className="recipes-pane recipes-left">
           <Panel>
             {world && (
-              <div className="recipes-box recipes-world">
-                <span className="recipes-box__label">{t('recipes.info.world', lang)}</span>
-                <span className="recipes-world__name" title={world.name}>{world.name}</span>
+              <div className="kit-box recipes-world">
+                <span className="kit-label">{t('recipes.info.world', lang)}</span>
+                <Marquee className="recipes-world__name">{world.name}</Marquee>
               </div>
             )}
-            <dl className="recipes-summary">
-              <div className="recipes-summary__open"><dt>{t('recipes.summary.open', lang)}</dt><dd>{total.open}</dd></div>
-              <div className="recipes-summary__closed"><dt>{t('recipes.summary.closed', lang)}</dt><dd>{total.closed}</dd></div>
-              <div className="recipes-summary__flame"><dt>{t('recipes.summary.flame', lang)}</dt><dd>{total.flame}</dd></div>
+            <dl className="kit-stats recipes-summary">
+              <div className="kit-stat kit-stat--ok"><dt className="kit-stat__label">{t('recipes.summary.open', lang)}</dt><dd className="kit-stat__value">{total.open}</dd></div>
+              <div className="kit-stat kit-stat--dim"><dt className="kit-stat__label">{t('recipes.summary.closed', lang)}</dt><dd className="kit-stat__value">{total.closed}</dd></div>
+              <div className="kit-stat kit-stat--warn"><dt className="kit-stat__label">{t('recipes.summary.flame', lang)}</dt><dd className="kit-stat__value">{total.flame}</dd></div>
             </dl>
             {/* Медальон как у уровня персонажа: − и + меняют уровень Пламени (ступени улучшения у алтаря). */}
-            <section className="recipes-box recipes-flame">
-              <span className="recipes-box__label">{t('stats.flame.title', lang)}</span>
+            <section className="kit-box recipes-flame">
+              <span className="kit-label">{t('stats.flame.title', lang)}</span>
               <LevelMedal flame
                 label={t('stats.flame.title', lang)} lang={lang} testId="recipes-flame"
                 value={flame} min={1} max={maxFlameLevel(cat)} disabled={readOnly}
                 onChange={(l) => dispatch({ type: 'flameLevel', level: l })}
               />
             </section>
-            {world?.readOnly && <p className="recipes-note recipes-note--warn" role="alert">{t('recipes.world.readOnly', lang, { msg: world.readOnly })}</p>}
-            {!world && <p className="recipes-note recipes-note--warn" role="alert">{t('recipes.world.none', lang, { path: worldPath ?? '—' })}</p>}
+            {world?.readOnly && <p className="kit-note kit-note--warn" role="alert">{t('recipes.world.readOnly', lang, { msg: world.readOnly })}</p>}
+            {!world && <p className="kit-note kit-note--warn" role="alert">{t('recipes.world.none', lang, { path: worldPath ?? '—' })}</p>}
             <div className="kit-button-group kit-button-group--center">
               <Button variant="primary" disabled={readOnly || !closedAll.length} onClick={() => setAsk(closedAll)}>{t('recipes.unlockAll', lang)}</Button>
               <Button variant="danger" disabled={readOnly || !forgetPreview.playerRemoved && !forgetPreview.worldRemoved} onClick={() => setAskForget(true)}>{t('recipes.forgetAll', lang)}</Button>
             </div>
-            <p className="recipes-note">{t('recipes.writesBoth', lang)}</p>
-            <nav className="recipes-stations" aria-label={t('tab.recipes', lang)}>
+            <p className="kit-note">{t('recipes.writesBoth', lang)}</p>
+            <nav className="kit-list kit-sep" aria-label={t('tab.recipes', lang)}>
               <StationButton id={ALL} active={station === ALL} label={t('recipes.all', lang)} item={ALL_ICON} list={recipeData.recipes} st={st}
                 onPick={() => { setStation(ALL); setLimit(PAGE); }} />
               {recipeData.stations.map((s) => (
-                <StationButton key={s.id} id={s.id} active={station === s.id} label={s[lang]} item={s.item}
+                <StationButton key={s.id} id={s.id} active={station === s.id} label={pairText(s, lang)} item={s.item}
                   list={recipeData.recipes.filter((r) => r.station === s.id)} st={st}
                   onPick={() => { setStation(s.id); setLimit(PAGE); }} />
               ))}
@@ -115,8 +132,8 @@ export function RecipesTab({ state, dispatch, cat, lang, worldPath }: {
         </aside>
         <section className="recipes-pane recipes-right">
           <Panel>
-            <div className="recipes-toolbar">
-              <input className="recipes-search" type="search" value={query} placeholder={t('recipes.search', lang)}
+            <div className="recipes-toolbar" ref={toolbar}>
+              <input className="kit-input recipes-search" type="search" value={query} placeholder={t('recipes.search', lang)}
                 aria-label={t('recipes.search', lang)} onChange={(e) => { setQuery(e.target.value); setLimit(PAGE); }} />
               <Tabs
                 tabs={(['all', 'open', 'flame', 'closed'] as const).map((id) => ({ id, label: t(`recipes.filter.${id}`, lang) }))}
@@ -183,10 +200,10 @@ function StationButton({ active, label, item, list, st, onPick }: {
   const open = list.filter((r) => st(r) !== 'closed').length;
   const icon = item ? itemIcon(item) : null;
   return (
-    <button type="button" className={`recipes-station${active ? ' is-active' : ''}`} aria-pressed={active} onClick={onPick}>
-      <span className="recipes-station__icon" aria-hidden>{icon && <img src={icon} alt="" />}</span>
-      <span className="recipes-station__name">{label}</span>
-      <span className={`recipes-station__count${open === list.length ? ' is-full' : ''}`}>{open}/{list.length}</span>
+    <button type="button" className={`kit-list-item${active ? ' is-active' : ''}`} aria-pressed={active} onClick={onPick}>
+      <span className="kit-list-item__icon" aria-hidden>{icon && <img src={icon} alt="" />}</span>
+      <Marquee className="kit-list-item__name">{label}</Marquee>
+      <span className={`kit-list-item__count${open === list.length ? ' is-full' : ''}`}>{open}/{list.length}</span>
     </button>
   );
 }
@@ -243,21 +260,10 @@ function RecipeRow({ r, state, cat, lang, showStation, canUnlock, onUnlock }: {
       </span>
       <span className="recipe-row__state">
         {state === 'closed' && canUnlock ? <Button size="small" variant="success" onClick={onUnlock}>{t('recipes.unlock', lang)}</Button>
-          : <StateDiamond variant={state === 'flame' ? 'danger' : state === 'closed' ? 'secondary' : 'info'}
-              title={state === 'past' ? t('recipes.state.past', lang) : undefined}>{stateLabel(r, state, lang)}</StateDiamond>}
+          : <span className={`kit-state${state === 'flame' ? ' kit-state--warn' : state === 'closed' ? ' kit-state--dim' : ''}`} data-testid="recipe-state"
+              title={state === 'past' ? t('recipes.state.past', lang) : undefined}>{stateLabel(r, state, lang)}</span>}
       </span>
     </li>
-  );
-}
-
-/** Метка состояния — той же формы, размера и высоты, что кнопка «Открыть» (без нажатия). */
-function StateDiamond({ variant, title, children }: { variant: 'danger' | 'secondary' | 'info'; title?: string; children: string }) {
-  return (
-    <span className={`kit-button kit-button--small kit-button--static kit-button--${variant}`} title={title} data-testid="recipe-state">
-      <span className="kit-button__glow" aria-hidden="true" />
-      <span className="kit-button__ornament" aria-hidden="true" />
-      <span className="kit-button__label">{children}</span>
-    </span>
   );
 }
 

@@ -14,7 +14,7 @@ use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 
 /// Версия нашего извлечения: меняется вместе с логикой сборщиков или составом кэша → кэш пересобирается.
-pub const EXTRACTOR: u32 = 5; // 2: + картинки интерфейса, иконки, шрифт Harmonique; 3: + карта, высоты и стопки трейнера; 4: + признак краски брони (paint); 5: + на карте места легендарных и эпических предметов, боссы
+pub const EXTRACTOR: u32 = 6; // 2: + картинки интерфейса, иконки, шрифт Harmonique; 3: + карта, высоты и стопки трейнера; 4: + признак краски брони (paint); 5: + на карте места легендарных и эпических предметов, боссы; 6: + названия на всех 15 языках игры (loca.<код>.json)
 
 /// Самая старая версия извлечения, чей кэш годится как запасной и как источник готовых картинок (`reuse`):
 /// у 3 и 4 тот же состав файлов; у 3 нет признака краски (краска просто не предлагается), у 3 и 4 нет новых слоёв карты
@@ -41,6 +41,19 @@ pub const DATA_FILES: &[&str] = &[
     "recipes.json",
     "loca.ru.json",
     "loca.en.json",
+    "loca.de.json",
+    "loca.es.json",
+    "loca.fr.json",
+    "loca.it.json",
+    "loca.pl.json",
+    "loca.pt.json",
+    "loca.tr.json",
+    "loca.uk.json",
+    "loca.th.json",
+    "loca.ja.json",
+    "loca.zh-cn.json",
+    "loca.zh-tw.json",
+    "loca.ko.json",
     "assets.json",
     "map.json",
     "fast-travel.json",
@@ -129,6 +142,11 @@ pub struct Manifest {
 /// Папка кэша версии игры.
 pub fn build_dir(root: &Path, build: u64) -> PathBuf {
     root.join(build.to_string())
+}
+
+/// Необязательные части кэша, которые не получились (из манифеста); манифеста нет — пусто.
+pub fn skipped_of(dir: &Path) -> Vec<String> {
+    read_manifest(dir).map(|m| m.skipped).unwrap_or_default()
 }
 
 pub fn read_manifest(dir: &Path) -> Option<Manifest> {
@@ -368,11 +386,28 @@ pub fn read_settings(file: &Path) -> Settings {
     std::fs::read(file).ok().and_then(|b| serde_json::from_slice(&b).ok()).unwrap_or_default()
 }
 
+/// Настройки пишутся во временный файл рядом и подменяют прежний одной заменой: обрыв посреди
+/// записи не оставляет недописанный `settings.json` (его чтение молча дало бы настройки по умолчанию).
 pub fn write_settings(file: &Path, s: &Settings) -> Result<(), String> {
     if let Some(dir) = file.parent() {
         std::fs::create_dir_all(dir).map_err(|e| e.to_string())?;
     }
-    std::fs::write(file, serde_json::to_vec_pretty(s).map_err(|e| e.to_string())?).map_err(|e| e.to_string())
+    let bytes = serde_json::to_vec_pretty(s).map_err(|e| e.to_string())?;
+    let mut tmp = file.as_os_str().to_owned();
+    tmp.push(".tmp");
+    let tmp = std::path::PathBuf::from(tmp);
+    let res = (|| {
+        use std::io::Write;
+        let mut f = std::fs::File::create(&tmp)?;
+        f.write_all(&bytes)?;
+        f.sync_all()?;
+        drop(f);
+        std::fs::rename(&tmp, file)
+    })();
+    if res.is_err() {
+        let _ = std::fs::remove_file(&tmp);
+    }
+    res.map_err(|e| e.to_string())
 }
 
 /// Имя файла данных из запроса окна: только из списка.
@@ -554,6 +589,9 @@ mod tests {
         m2.skipped = vec!["map".into(), "trainer-ground".into()];
         std::fs::write(&path, serde_json::to_vec(&m2).unwrap()).unwrap();
         assert_eq!(read_manifest(&build_dir(&root, 100)).unwrap().skipped, m2.skipped);
+        // это же отдаёт `game_data_use` окну программы
+        assert_eq!(skipped_of(&build_dir(&root, 100)), m2.skipped);
+        assert!(skipped_of(&build_dir(&root, 999)).is_empty());
         assert!(cache_ready(&root, &g));
     }
 
@@ -580,6 +618,11 @@ mod tests {
         let s = Settings { game_dir: Some("D:\\Games\\Enshrouded".into()) };
         write_settings(&f, &s).unwrap();
         assert_eq!(read_settings(&f), s);
+        // Н5: замена через временный файл — повторная запись поверх, временного файла не остаётся
+        let s2 = Settings { game_dir: Some("E:\\Игры\\Enshrouded".into()) };
+        write_settings(&f, &s2).unwrap();
+        assert_eq!(read_settings(&f), s2);
+        assert!(!t.path().join("settings.json.tmp").exists());
     }
 
     #[test]

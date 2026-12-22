@@ -5,7 +5,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { MapPage, loadPrefs } from '../../src/ui/map/MapPage';
 import { unwrapDegrees } from '../../src/ui/map/heading';
 import { previewLive } from '../../src/platform/preview';
-import { initialState } from '../../src/ui/state/document-store';
+import { initialState, type EditorState } from '../../src/ui/state/document-store';
 import { openBytes } from '../../src/core/save/core';
 import type { LiveHandlers, LivePlatform, LiveStatus, Platform } from '../../src/platform/types';
 
@@ -61,6 +61,22 @@ const statusText = () => screen.queryByTestId('map-live-status')?.textContent ??
 const click = async () => { fireEvent.click(toggle()); await settle(); };
 
 describe('«Онлайн» на карте', () => {
+  it('карта на всё окно: кнопка разворачивает, фильтр выезжает по кнопке, Esc сворачивает; «Вся карта» — отдельная кнопка', async () => {
+    const f = fakeLive();
+    render(page(f.live));
+    const pg = screen.getByTestId('map-page');
+    expect(screen.getByTestId('map-fit')).toBeTruthy();
+    expect(pg.className).not.toContain('map-page--full');
+    expect(screen.queryByTestId('map-side-tab')).toBeNull();
+    fireEvent.click(screen.getByTestId('map-full'));
+    expect(pg.className).toContain('map-page--full');
+    expect(pg.className).not.toContain('map-page--side');
+    fireEvent.click(screen.getByTestId('map-side-tab'));
+    expect(pg.className).toContain('map-page--side');
+    fireEvent.keyDown(document, { key: 'Escape' });
+    expect(pg.className).not.toContain('map-page--full');
+  });
+
   it('сначала выключено и игру не читает — даже если в прошлый раз было включено', async () => {
     store.set('map.view', JSON.stringify({ off: [], online: true }));
     const f = fakeLive();
@@ -231,7 +247,7 @@ describe('«Онлайн» на карте', () => {
 describe('свои алтари Пламени в «Онлайн»', () => {
   const world = new Uint8Array(readFileSync('test/fixtures/preview-world.ksd'));
   const altars = () => screen.queryAllByTestId('map-altar');
-  function worldPage(live: LivePlatform, files: Record<string, Uint8Array>, read: string[] = []) {
+  function worldPage(live: LivePlatform, files: Record<string, Uint8Array>, read: string[] = [], worldPath: string | null = 'dir/world0.ksd') {
     const platform = {
       live, listSaves: async () => [], 
       openSave: async (path: string, opts?: { payloads?: string[]; model?: boolean }) => {
@@ -241,8 +257,13 @@ describe('свои алтари Пламени в «Онлайн»', () => {
         return openBytes(b, opts);
       },
     } as unknown as Platform;
-    const state = { ...initialState, slot: { path: 'dir/character0.ksd', source: 'local' as const, slot: 0, name: 'Тест', level: 9, modified: 1 } };
-    return <MapPage platform={platform} state={state} lang="ru" active={false} top={null} />;
+    return <MapPage platform={platform} state={stateWith(worldPath)} lang="ru" active={false} top={null} />;
+  }
+  // Открытый сейв: мир — тот, что выбран для него (как на «Сундуках»), не мир с тем же номером (issue #3)
+  function stateWith(worldPath: string | null) {
+    const knowledge = { version: 100, entries: [] };
+    const doc = { knowledge, fog: null, world: worldPath ? { path: worldPath, knowledge } : null } as unknown as EditorState['doc'];
+    return { ...initialState, doc, slot: { path: 'dir/character0.ksd', source: 'local' as const, slot: 0, name: 'Тест', level: 9, modified: 1 } };
   }
   const appear = () => waitFor(() => expect(altars().length).toBeGreaterThan(0));
 
@@ -327,6 +348,41 @@ describe('свои алтари Пламени в «Онлайн»', () => {
       await act(async () => { await vi.advanceTimersByTimeAsync(10_100); });
     } finally { vi.useRealTimers(); }
     await appear();
+  });
+});
+
+describe('карта: мир сейва (issue #3)', () => {
+  const world = new Uint8Array(readFileSync('test/fixtures/preview-world.ksd'));
+  const knowledge = { version: 100, entries: [] };
+  const page = (worldPath: string | null, worlds: string[], read: string[]) => {
+    const platform = {
+      live: fakeLive().live, listSaves: async () => [],
+      openSave: async (path: string, opts?: { payloads?: string[]; model?: boolean }) => { read.push(path); return openBytes(world, opts); },
+    } as unknown as Platform;
+    const doc = { knowledge, fog: null, world: worldPath ? { path: worldPath, knowledge } : null } as unknown as EditorState['doc'];
+    const state = { ...initialState, doc, slot: { path: 'dir/character0.ksd', source: 'local' as const, slot: 0, name: 'Тест', level: 9, modified: 1 } };
+    return <MapPage platform={platform} state={state} lang="ru" active={false} top={null} worlds={worlds} />;
+  };
+
+  it('персонаж 0 играет в мире 1 — алтари из мира 1, мир 0 не читается', async () => {
+    const read: string[] = [];
+    render(page('dir/world1.ksd', ['dir/world0.ksd', 'dir/world1.ksd'], read));
+    await waitFor(() => expect(screen.queryAllByTestId('map-altar').length).toBeGreaterThan(0));
+    expect(read).toEqual(['dir/world1.ksd']);
+    expect(screen.queryByTestId('map-no-world')).toBeNull();
+  });
+
+  it('мир не выбран — ничего не читается, сказано выбрать мир на «Сундуках»; нет миров — так и сказано', async () => {
+    const read: string[] = [];
+    render(page(null, ['dir/world3.ksd', 'dir/world4.ksd'], read));
+    await settle();
+    expect(read).toEqual([]);
+    expect(screen.getByTestId('map-no-world').textContent).toContain('Мир не выбран: выберите его на вкладке «Сундуки».');
+    cleanup();
+    render(page(null, [], read));
+    await settle();
+    expect(read).toEqual([]);
+    expect(screen.getByTestId('map-no-world').textContent).toContain('В папке сейва нет миров');
   });
 });
 

@@ -447,6 +447,29 @@ pub(crate) mod tests {
         assert_eq!((r, n), (Err(Refuse::BadHeader), 0));
     }
 
+    /// П. 14 плана 1.5 (22.12): на текущей сборке «Время натяжения лука» тем же числом пишет и подготовку
+    /// заклинания (слот 3 `RangedCombat_Spell_ChargeDurationMod`); «как было» возвращает оба. В игре слот 3 не проверен.
+    #[test]
+    fn bow_draw_also_speeds_spell_charge_on_current_build() {
+        let cur = crate::live::profile::all().into_iter().max_by_key(|p| p.steam_build).unwrap();
+        let h = hold(&cur.ecs, "bowDraw");
+        assert_eq!(h.write, vec![2, 3]);
+        assert_eq!((h.slots[2].as_str(), h.slots[3].as_str()), ("RangedCombat_Arrow_ChargeDurationMod", "RangedCombat_Spell_ChargeDurationMod"));
+        let own = [0.0, 1.0, 1.0, 0.8, 1.0];
+        let mut host = Host::new("bowDraw", &own, &own);
+        assert_eq!((host.h.ty.hash, host.h.ty.size), (h.ty.hash, h.ty.size));
+        host.h = h;
+        let mut st = SlotState::default();
+        let (r, n) = host.step(&mut st, Some(0.3));
+        assert!(matches!(r, Ok(SlotOutcome::Wrote { n: 2, .. })), "{r:?}");
+        assert_eq!(n, 2, "лук и заклинание — по одной записи");
+        assert!(close(&host.vals(true), &[0.0, 1.0, 0.3, 0.3, 1.0]), "{:?}", host.vals(true));
+        assert!(close(&host.vals(false), &own), "чужой игрок не тронут");
+        assert_eq!(host.step(&mut st, Some(0.3)).1, 0, "держим — без лишних записей");
+        host.undo(&st).unwrap();
+        assert!(close(&host.vals(true), &own), "как было: {:?}", host.vals(true));
+    }
+
     #[test]
     fn profile_never_writes_limit_or_formula_slots() {
         let lay = layout();

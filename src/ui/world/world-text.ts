@@ -1,5 +1,6 @@
 // Тексты вкладки «Сундуки» (ru/en). Свой словарь: общие файлы i18n правят параллельные сессии.
 import type { Lang } from '../../i18n';
+import { overlay } from '../../i18n/locales';
 
 const RU = {
   tab: 'Сундуки',
@@ -32,6 +33,7 @@ const RU = {
   pick: 'Мир',
   pickTitle: 'Выбор мира',
   chooseWorld: 'Выберите мир: в папке сейва несколько миров.',
+  unread: 'Часть сундуков не прочитана: {n}. Программа их не показывает и не меняет.',
   loading: 'Чтение мира…',
   name_: {
     empty: 'Имя пустое',
@@ -81,6 +83,7 @@ const EN: Widen<Dict> = {
   pick: 'World',
   pickTitle: 'Choose a world',
   chooseWorld: 'Choose a world: there are several worlds in the save folder.',
+  unread: 'Some chests could not be read: {n}. The program does not show or change them.',
   loading: 'Reading the world…',
   name_: {
     empty: 'The name is empty',
@@ -97,7 +100,15 @@ const EN: Widen<Dict> = {
 };
 
 export type WorldText = Widen<Dict>;
-export const worldText = (lang: Lang): WorldText => (lang === 'en' ? EN : RU);
+const made = new Map<Lang, WorldText>();
+export function worldText(lang: Lang): WorldText {
+  if (lang === 'ru') return RU;
+  if (lang === 'en') return EN;
+  let d = made.get(lang);
+  if (!d) made.set(lang, (d = overlay(EN, lang, 'w')));
+  return d;
+}
+export const worldBase = { ru: RU, en: EN };
 
 /** Подстановка {ключ} в строку. */
 export const fill = (s: string, vars: Record<string, string | number>) => s.replace(/\{(\w+)\}/g, (m, k: string) => (k in vars ? String(vars[k]) : m));

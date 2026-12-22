@@ -5,7 +5,7 @@ import type { Catalog } from '../../core/data/catalog';
 import { entryFromItem, itemFromEntry, type ItemEntry } from '../../core/save/character-view';
 import { entryAt, keyOf, type InventoryModel } from '../../core/save/inventory-cells';
 import {
-  addAt, addMany, duplicateAt, duplicateMaxAt, moveItem, refill, removeAt, repair, sameEntry, setCount, setFields,
+  addAt, addMany, applyMany, duplicateAt, duplicateMaxAt, moveItem, refill, removeAt, repair, sameEntry, setCount, setFields,
 } from '../../core/save/inventory-edit';
 import { newEntry } from '../../core/save/new-entry';
 import type { Action } from '../state/document-store';
@@ -13,7 +13,7 @@ import type { WorldChest, WorldEdit } from './world-api';
 
 /** Действия ячеек, которые есть у сундука (без экипировки и «Снять»/«Заменить»). */
 export type ChestAction = Extract<Action, {
-  type: 'itemEdit' | 'itemRemove' | 'itemRepair' | 'itemRefill' | 'itemDuplicate' | 'itemDuplicateMax' | 'itemAdd' | 'itemMove' | 'itemAddMany' | 'itemPaste';
+  type: 'itemEdit' | 'itemRemove' | 'itemRepair' | 'itemRefill' | 'itemDuplicate' | 'itemDuplicateMax' | 'itemAdd' | 'itemMove' | 'itemAddMany' | 'itemPaste' | 'itemMany';
 }>;
 
 /** Ключи ячеек сундука по порядку. */
@@ -46,6 +46,7 @@ export function applyChestAction(entries: ItemEntry[], capacity: number, a: Ches
       case 'itemDuplicate': return duplicateAt(inv, a.key, keys);
       case 'itemDuplicateMax': return duplicateMaxAt(inv, a.key, keys, cat);
       case 'itemMove': return moveItem(inv, a.from, a.to, cat, cells);
+      case 'itemMany': return applyMany(inv, a.keys.filter((k) => cells.has(k)), a.op, keys, cat);
       case 'itemPaste': return addAt(inv, a.key, { ...a.entry, gem: a.entry.gem && new Uint8Array(a.entry.gem) }, cat, cells);
       case 'itemAdd':
         if (!cat.items.has(a.itemId)) return inv;

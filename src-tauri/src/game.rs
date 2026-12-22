@@ -8,25 +8,48 @@ use crate::steam::steam_roots;
 const APP_ID: &str = "1203620";
 
 /// Запущен ли процесс с одним из имён: снимок списка процессов (только имена; процессы не открываются).
-fn any_running(names: &[&str]) -> bool {
+/// Снимок не получен — ошибка (`game-check-failed|…`): записи это не разрешает.
+fn running_checked(names: &[&str]) -> Result<bool, String> {
     #[cfg(windows)]
     {
-        names.iter().any(|n| ens_live::live::process::find_pids(n).map(|p| !p.is_empty()).unwrap_or(false))
+        for n in names {
+            let pids = ens_live::live::process::find_pids(n).map_err(|e| format!("game-check-failed|{n}: {e:?}"))?;
+            if !pids.is_empty() {
+                return Ok(true);
+            }
+        }
+        Ok(false)
     }
     #[cfg(not(windows))]
     {
         let _ = names;
-        false
+        Ok(false)
     }
 }
 
-pub fn is_running() -> bool {
-    any_running(&["enshrouded.exe"])
+/// Для чтения и подсказок: сбой проверки считается «не запущена» (файл при этом не меняется).
+fn any_running(names: &[&str]) -> bool {
+    running_checked(names).unwrap_or(false)
 }
 
-/// Игра или выделенный сервер (он держит мир и перезапишет его): перед записью файла мира.
-pub fn world_busy() -> bool {
-    any_running(&["enshrouded.exe", "enshrouded_server.exe"])
+pub fn is_running() -> bool {
+    any_running(&GAME)
+}
+
+const GAME: [&str; 1] = ["enshrouded.exe"];
+const GAME_OR_SERVER: [&str; 2] = ["enshrouded.exe", "enshrouded_server.exe"];
+
+/// Перед записью: игра закрыта (`world` — и выделенный сервер: он держит мир и перезапишет его). Запущена — `game-running`;
+/// проверить не вышло — `game-check-failed|…`: без проверки сейв не пишется.
+pub fn ensure_closed(world: bool) -> Result<(), String> {
+    closed_or_err(running_checked(if world { &GAME_OR_SERVER } else { &GAME }))
+}
+
+fn closed_or_err(state: Result<bool, String>) -> Result<(), String> {
+    match state? {
+        true => Err("game-running".into()),
+        false => Ok(()),
+    }
 }
 
 #[tauri::command(async)]
@@ -120,5 +143,20 @@ mod tests {
         let acf = "\"AppState\"\n{\n\t\"appid\"\t\t\"1203620\"\n\t\"buildid\"\t\t\"26430625\"\n}";
         assert_eq!(vdf_value(acf, "buildid"), Some("26430625"));
         assert_eq!(vdf_value(acf, "missing"), None);
+    }
+}
+
+#[cfg(test)]
+mod closed_tests {
+    use super::*;
+
+    /// С10: сбой проверки «запущена ли игра» запись не разрешает.
+    #[test]
+    fn failed_check_refuses_write() {
+        assert_eq!(closed_or_err(Ok(false)), Ok(()));
+        assert_eq!(closed_or_err(Ok(true)).unwrap_err(), "game-running");
+        assert!(closed_or_err(Err("game-check-failed|x".into())).unwrap_err().starts_with("game-check-failed|"));
+        // на этой машине снимок процессов получается
+        assert!(running_checked(&GAME).is_ok());
     }
 }

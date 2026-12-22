@@ -36,7 +36,7 @@ export function HomePage({ lang, hide, onHide }: { lang: Lang; hide: boolean; on
               <ul className="home__list">
                 {b.items.map((k) => <li key={k}>{t(k, lang)}</li>)}
               </ul>
-              <p className="home__note">{t(b.note, lang)}</p>
+              <p className="kit-note kit-sep home__note">{t(b.note, lang)}</p>
             </div>
           </Panel>
         ))}

@@ -21,10 +21,13 @@ import { InventoryGrid } from './InventoryGrid';
 import { PointSourcesPanel } from './PointSourcesPanel';
 import { ProgressPanel } from './ProgressPanel';
 import { LoadoutsMenu } from './LoadoutsMenu';
-import { TreeFullButton, useTreeFullEsc } from './TreeFullButton';
+import { TreeFullButton, TreeSplitButton, loadTreeSplit, saveTreeSplit, useTreeFullEsc, type TreeSplit } from './TreeFullButton';
 import { cellEditable, type CellEdit } from './cell-edit';
 import { cellMenuItems } from './cell-menu';
 import { useCellDrag } from './cell-drag';
+import { useCellSelection } from './cell-select';
+import { SelectionBar } from './SelectionBar';
+import { duplicateRoom } from '../../core/save/inventory-edit';
 import { WORN_SLOTS, VANITY_SLOTS, hasItem } from './item-view';
 
 /** Подпись ячейки экипировки для заголовка окна выбора: «Голова», «Внешний вид: Голова». */
@@ -49,6 +52,8 @@ export function CharacterTab({ state, dispatch, cat, lang, top, loadouts }: {
   const [menu, setMenu] = useState<{ key: string; x: number; y: number } | null>(null);
   const [clip, setClip] = useState<ItemEntry | null>(null);
   const [treeFull, setTreeFull] = useState(false);
+  const [treeSplit, setTreeSplit] = useState<TreeSplit>(loadTreeSplit);
+  const toggleSplit = () => setTreeSplit((v) => { const next = v === 'low' ? 'tall' : 'low'; saveTreeSplit(next); return next; });
   const closeTreeFull = useCallback(() => setTreeFull(false), []);
   useTreeFullEsc(treeFull, closeTreeFull);
   const doc = state.doc;
@@ -59,6 +64,12 @@ export function CharacterTab({ state, dispatch, cat, lang, top, loadouts }: {
     (from, to) => dispatch({ type: 'itemMove', from, to }),
     (key) => !!character && hasItem(entryAt(character, key)) && cellEditable(entryAt(character, key)),
     (from, to) => !!doc && cellsOf(doc, cat).has(to) && accepts({ type: 'itemMove', from, to }),
+  );
+  // выделение нескольких ячеек — только инвентарь и рюкзак (не быстрый доступ, не экипировка)
+  const bagKeys = useMemo(() => (character ? layoutOf(character, cat).bag : []), [character, cat]);
+  const select = useCellSelection(
+    bagKeys, (k) => !!character && hasItem(entryAt(character, k)) && cellEditable(entryAt(character, k)),
+    `${state.slot?.path ?? ''}:${doc?.sha256 ?? ''}`,
   );
   const pickSlot = dialog && (dialog.kind === 'add' || dialog.kind === 'replace') ? dollSlotOf(dialog.key) : undefined;
   // фильтр окна выбора для ячейки экипировки: стабилен, пока не сменились ячейка и надетое
@@ -93,7 +104,7 @@ export function CharacterTab({ state, dispatch, cat, lang, top, loadouts }: {
     onRemove: () => dispatch({ type: 'itemRemove', key }),
   });
   return (
-    <div className={treeFull ? 'char-tab char-tab--tree-full' : 'char-tab'}>
+    <div className={`char-tab char-tab--split-${treeSplit}${treeFull ? ' char-tab--tree-full' : ''}`}>
       <aside className="char-tab__col char-tab__left">
         {top}
         <EquipmentColumn character={character} cat={cat} lang={lang} edit={equipEdit} />
@@ -103,10 +114,23 @@ export function CharacterTab({ state, dispatch, cat, lang, top, loadouts }: {
           <SkillTree state={state} dispatch={dispatch} cat={cat} lang={lang} />
           {loadouts && <LoadoutsMenu state={state} dispatch={dispatch} cat={cat} lang={lang} api={loadouts} />}
           <TreeFullButton full={treeFull} onToggle={() => setTreeFull((v) => !v)} lang={lang} />
+          <TreeSplitButton split={treeSplit} onToggle={toggleSplit} lang={lang} />
         </div>
         <div className="char-tab__bag">
           <ActionBar character={character} cat={cat} lang={lang} edit={edit} />
-          <div className="char-tab__inventory"><InventoryGrid character={character} cat={cat} lang={lang} edit={edit} /></div>
+          <div className="char-tab__inventory">
+            <InventoryGrid character={character} cat={cat} lang={lang} edit={edit} select={edit ? select : undefined} bar={edit && (
+              <SelectionBar
+                count={select.keys.length} lang={lang}
+                canMaxStack={accepts({ type: 'itemMany', op: 'maxStack', keys: select.keys })}
+                room={duplicateRoom(character, select.keys, bagKeys)}
+                onMaxStack={() => dispatch({ type: 'itemMany', op: 'maxStack', keys: select.keys })}
+                onDuplicate={() => dispatch({ type: 'itemMany', op: 'duplicate', keys: select.keys })}
+                onRemove={() => { dispatch({ type: 'itemMany', op: 'remove', keys: select.keys }); select.clear(); }}
+                onClear={select.clear}
+              />
+            )} />
+          </div>
         </div>
       </div>
       <aside className="char-tab__col char-tab__right">

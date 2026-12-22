@@ -10,6 +10,7 @@
 //!
 //! При любой ошибке исходный файл не тронут, временный файл удалён.
 use crate::{container, parse_with, Body, Bytes, DefaultCodec, SaveModel};
+use crate::rules::{Rules, NO_RULES};
 use std::collections::BTreeMap;
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -46,6 +47,35 @@ pub fn os_err(fallback: &str, what: &str, e: &std::io::Error) -> String {
         },
     };
     format!("{code}|{what}: {e}")
+}
+
+/// Сколько раз пробовать действие с файлом, который держит другая программа (антивирус, облако,
+/// индексатор: ошибки ОС 32 и 33), и пауза между попытками.
+const BUSY_TRIES: u32 = 5;
+const BUSY_PAUSE: std::time::Duration = std::time::Duration::from_millis(200);
+
+/// Выполнить `f`; файл занят другой программой — повторить до [`BUSY_TRIES`] раз с паузой
+/// [`BUSY_PAUSE`]. Другие ошибки — сразу.
+fn busy_retry<T>(mut f: impl FnMut() -> std::io::Result<T>) -> std::io::Result<T> {
+    let mut left = BUSY_TRIES;
+    loop {
+        match f() {
+            Err(e) if matches!(e.raw_os_error(), Some(32 | 33)) && left > 1 => {
+                left -= 1;
+                std::thread::sleep(BUSY_PAUSE);
+            }
+            r => return r,
+        }
+    }
+}
+
+/// Файл «только для чтения» не заменить. Сказать об этом до бэкапа и временного файла, чтобы
+/// каждая попытка не оставляла лишний бэкап.
+fn check_not_read_only(target: &Path) -> Result<(), String> {
+    match fs::metadata(target) {
+        Ok(m) if m.permissions().readonly() => Err(format!("read-only|{}", target.display())),
+        _ => Ok(()),
+    }
 }
 
 /// Ошибка шага бэкапа: нет места — `disk-full`, нет доступа — `backup-no-access`, иначе
@@ -154,7 +184,7 @@ pub fn stamp_to_ms(path: &Path) -> Option<u64> {
 fn make_backup(target: &Path, root: &Path, stamp: &str, expect: Option<&[u8]>) -> Result<PathBuf, String> {
     let dir = backup_dir(root, target)?;
     fs::create_dir_all(&dir).map_err(|e| backup_err("create backup folder", &e))?;
-    let bytes = fs::read(target).map_err(|e| os_err("read-failed", "read save", &e))?;
+    let bytes = busy_retry(|| fs::read(target)).map_err(|e| os_err("read-failed", "read save", &e))?;
     if expect.is_some_and(|want| bytes != want) {
         return Err(CHANGED_MSG.into());
     }
@@ -212,11 +242,12 @@ fn backups_by_age(dir: &Path) -> Vec<PathBuf> {
     v
 }
 
-/// Оставить последние [`KEEP_BACKUPS`] бэкапов. Ошибки не сообщаются: лишний старый бэкап не беда.
+/// Оставить самый первый бэкап (файл до правок программой) и последние [`KEEP_BACKUPS`].
+/// Ошибки не сообщаются: лишний старый бэкап не беда.
 fn rotate(dir: &Path) {
     let names = backups_by_age(dir);
-    if names.len() > KEEP_BACKUPS {
-        for old in &names[..names.len() - KEEP_BACKUPS] {
+    if names.len() > KEEP_BACKUPS + 1 {
+        for old in &names[1..names.len() - KEEP_BACKUPS] {
             let _ = fs::remove_file(old);
         }
     }
@@ -231,7 +262,7 @@ fn tmp_path(target: &Path) -> PathBuf {
 fn write_tmp_verified(tmp: &Path, bytes: &[u8]) -> Result<(), String> {
     {
         use std::io::Write;
-        let mut f = fs::File::create(tmp).map_err(|e| os_err("write-failed", "create temp", &e))?;
+        let mut f = busy_retry(|| fs::File::create(tmp)).map_err(|e| os_err("write-failed", "create temp", &e))?;
         f.write_all(bytes).map_err(|e| os_err("write-failed", "write temp", &e))?;
         f.sync_all().map_err(|e| os_err("write-failed", "sync temp", &e))?;
     }
@@ -244,7 +275,7 @@ fn write_tmp_verified(tmp: &Path, bytes: &[u8]) -> Result<(), String> {
 
 fn write_tmp_and_swap(target: &Path, tmp: &Path, bytes: &[u8]) -> Result<(), String> {
     write_tmp_verified(tmp, bytes)?;
-    fs::rename(tmp, target).map_err(|e| os_err("write-failed", "replace save", &e))
+    busy_retry(|| fs::rename(tmp, target)).map_err(|e| os_err("write-failed", "replace save", &e))
 }
 
 /// Одна замена файла: куда, что записать и (если известно) что там обязано лежать сейчас.
@@ -275,6 +306,9 @@ fn replace_one(job: Job, root: &Path, stamp: &str) -> Result<String, String> {
     if !is_ksd(job.target) {
         return Err(NOT_KSD_MSG.into());
     }
+    if job.original.is_some() {
+        check_not_read_only(job.target)?;
+    }
     let backup = job.backup(root, stamp)?;
     let tmp = tmp_path(job.target);
     let res = write_tmp_and_swap(job.target, &tmp, job.bytes);
@@ -302,6 +336,9 @@ fn check_pair_paths(a: &Path, b: &Path) -> Result<(), String> {
 
 fn replace_pair(a: Job, b: Job, root: &Path, stamp: &str) -> Result<(String, String), String> {
     check_pair_paths(a.target, b.target)?;
+    for j in [&a, &b].into_iter().filter(|j| j.original.is_some()) {
+        check_not_read_only(j.target)?;
+    }
     let ba = a.backup(root, stamp)?;
     let bb = b.backup(root, stamp)?;
     let (ta, tb) = (tmp_path(a.target), tmp_path(b.target));
@@ -313,11 +350,11 @@ fn replace_pair(a: Job, b: Job, root: &Path, stamp: &str) -> Result<(String, Str
         cleanup();
         return Err(e);
     }
-    if let Err(e) = fs::rename(&ta, a.target) {
+    if let Err(e) = busy_retry(|| fs::rename(&ta, a.target)) {
         cleanup();
         return Err(os_err("write-failed", "replace save", &e));
     }
-    if let Err(e) = fs::rename(&tb, b.target) {
+    if let Err(e) = busy_retry(|| fs::rename(&tb, b.target)) {
         cleanup();
         // Первый файл уже новый — возвращаем его из бэкапа, чтобы персонаж и мир не разошлись.
         let undo = match &ba {
@@ -386,7 +423,7 @@ pub struct Summary {
 }
 
 fn read_file(path: &Path) -> Result<Vec<u8>, String> {
-    fs::read(path).map_err(|e| os_err("read-failed", &path.display().to_string(), &e))
+    busy_retry(|| fs::read(path)).map_err(|e| os_err("read-failed", &path.display().to_string(), &e))
 }
 
 /// Разобрать байты файла: то же, что [`open`], без чтения с диска.
@@ -466,6 +503,8 @@ pub struct ModelWrite<'a> {
     pub path: &'a Path,
     pub expect_sha: &'a str,
     pub model: &'a SaveModel,
+    /// Проверки по данным игры (краски); [`NO_RULES`] — новые краски не пишутся.
+    pub rules: &'a Rules,
 }
 
 /// Прочитать файл и убедиться, что он тот же, что открывали (отпечаток SHA-256 при открытии).
@@ -517,22 +556,41 @@ pub fn verify_build(original: &[u8], model: &SaveModel, built: &[u8]) -> Result<
     Ok(())
 }
 
-/// `build` и [`verify_build`]: байты файла, которые можно писать на диск.
+/// `build` и [`verify_build`]: байты файла, которые можно писать на диск. Без данных игры
+/// ([`NO_RULES`]: новые краски не пишутся) — см. [`build_checked_with`].
 pub fn build_checked(original: &[u8], model: &SaveModel) -> Result<Vec<u8>, String> {
-    let built = crate::build_with(original, model, &DefaultCodec::default()).map_err(|e| format!("build-failed|{e}"))?;
+    build_checked_with(original, model, &NO_RULES)
+}
+
+/// Как [`build_checked`], с проверками по данным игры `rules` (краски). Отказ по краске — код
+/// `bad-paint|…` (интерфейс показывает свой текст), прочие отказы сборки — `build-failed|…`.
+pub fn build_checked_with(original: &[u8], model: &SaveModel, rules: &Rules) -> Result<Vec<u8>, String> {
+    let built = crate::build_with_rules(original, model, &DefaultCodec::default(), rules).map_err(|e| match e {
+        crate::error::SaveError::Block { block, reason } if reason.starts_with(BAD_PAINT_PREFIX) => {
+            format!("{BAD_PAINT_PREFIX}блок {block}: {}", &reason[BAD_PAINT_PREFIX.len()..])
+        }
+        e => format!("build-failed|{e}"),
+    })?;
     verify_build(original, model, &built)?;
     Ok(built)
 }
 
+const BAD_PAINT_PREFIX: &str = "bad-paint|";
+
 /// Записать модель в файл, открытый с отпечатком `expect_sha` (порядок — в описании модуля).
 /// Модель равна тому, что на диске, — файл не трогается, бэкап не делается, `backup` пуст.
 pub fn write_model(path: &Path, expect_sha: &str, model: &SaveModel, root: &Path, stamp: &str) -> Result<Written, String> {
+    write_model_with(path, expect_sha, model, &NO_RULES, root, stamp)
+}
+
+/// Как [`write_model`], с проверками по данным игры `rules` (краски).
+pub fn write_model_with(path: &Path, expect_sha: &str, model: &SaveModel, rules: &Rules, root: &Path, stamp: &str) -> Result<Written, String> {
     let _write = write_guard();
     if !is_ksd(path) {
         return Err(NOT_KSD_MSG.into());
     }
     let original = read_checked(path, expect_sha)?;
-    let built = build_checked(&original, model)?;
+    let built = build_checked_with(&original, model, rules)?;
     // Ответ готовится до записи: после замены файла отказов больше нет.
     // Без правок собранные байты равны исходным.
     let mut done = written(String::new(), &built)?;
@@ -574,8 +632,8 @@ pub fn write_model_pair(a: ModelWrite, b: ModelWrite, root: &Path, stamp: &str) 
     check_pair_paths(a.path, b.path)?;
     let orig_a = read_checked(a.path, a.expect_sha)?;
     let orig_b = read_checked(b.path, b.expect_sha)?;
-    let built_a = build_checked(&orig_a, a.model)?;
-    let built_b = build_checked(&orig_b, b.model)?;
+    let built_a = build_checked_with(&orig_a, a.model, a.rules)?;
+    let built_b = build_checked_with(&orig_b, b.model, b.rules)?;
     let job_a = Job { target: a.path, bytes: &built_a, original: Some(&orig_a) };
     let job_b = Job { target: b.path, bytes: &built_b, original: Some(&orig_b) };
     // Ответы готовятся до записи: после замены файлов отказов больше нет.
@@ -606,7 +664,7 @@ pub fn write_pair_with(
     check_pair_paths(a.path, b_path)?;
     let orig_a = read_checked(a.path, a.expect_sha)?;
     let orig_b = read_checked(b_path, b_expect)?;
-    let built_a = build_checked(&orig_a, a.model)?;
+    let built_a = build_checked_with(&orig_a, a.model, a.rules)?;
     let built_b = patch(&orig_b)?;
     let job_a = Job { target: a.path, bytes: &built_a, original: Some(&orig_a) };
     let job_b = Job { target: b_path, bytes: &built_b, original: Some(&orig_b) };
@@ -735,12 +793,92 @@ pub fn restore_backup_in(backup: &Path, target: &Path, roots: &[PathBuf], root: 
     if let Err(e) = container::read(&bytes) {
         return Err(format!("backup-corrupt|{e}"));
     }
+    check_not_read_only(target)?;
     write_atomic(target, &bytes, root, stamp).map(|_| ())
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// С5: файл, занятый другой программой (ошибки 32/33), пробуется ещё раз; другие ошибки — сразу.
+    #[test]
+    fn busy_file_is_retried() {
+        use std::io::Error;
+        let mut calls = 0;
+        let r = busy_retry(|| {
+            calls += 1;
+            if calls < 3 { Err(Error::from_raw_os_error(32)) } else { Ok(calls) }
+        });
+        assert_eq!(r.unwrap(), 3);
+        let mut calls = 0;
+        let r: std::io::Result<()> = busy_retry(|| {
+            calls += 1;
+            Err(Error::from_raw_os_error(33))
+        });
+        assert_eq!((r.unwrap_err().raw_os_error(), calls), (Some(33), BUSY_TRIES));
+        let mut calls = 0;
+        let r: std::io::Result<()> = busy_retry(|| {
+            calls += 1;
+            Err(Error::from_raw_os_error(5))
+        });
+        assert_eq!((r.unwrap_err().raw_os_error(), calls), (Some(5), 1));
+    }
+
+    /// С5 на настоящем файле: сейв держит другая программа без общего доступа и отпускает через
+    /// 400 мс — запись проходит со второй-третьей попытки.
+    #[cfg(windows)]
+    #[test]
+    fn write_waits_for_a_briefly_locked_file() {
+        use std::os::windows::fs::OpenOptionsExt;
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path().join("bk");
+        let target = dir.path().join("character0.ksd");
+        fs::write(&target, b"original").unwrap();
+        let lock = fs::OpenOptions::new().read(true).share_mode(0).open(&target).unwrap();
+        assert_eq!(fs::read(&target).unwrap_err().raw_os_error(), Some(32), "файл должен быть занят");
+        let holder = std::thread::spawn(move || {
+            std::thread::sleep(std::time::Duration::from_millis(400));
+            drop(lock);
+        });
+        let res = write_atomic(&target, b"new-bytes", &root, "S");
+        holder.join().unwrap();
+        res.unwrap();
+        assert_eq!(fs::read(&target).unwrap(), b"new-bytes");
+        assert!(!tmp_path(&target).exists());
+    }
+
+    /// С4: сейв «только для чтения» — отказ `read-only` до бэкапа: ни бэкапа, ни временного файла,
+    /// файлы не меняются (одна запись и пара).
+    #[cfg(windows)]
+    #[test]
+    fn read_only_save_is_refused_before_backup() {
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path().join("bk");
+        let (c, w) = (dir.path().join("character0.ksd"), dir.path().join("world0.ksd"));
+        fs::write(&c, b"c-old").unwrap();
+        fs::write(&w, b"w-old").unwrap();
+        let set_ro = |p: &Path, on: bool| {
+            let mut perm = fs::metadata(p).unwrap().permissions();
+            #[allow(clippy::permissions_set_readonly_false)]
+            perm.set_readonly(on);
+            fs::set_permissions(p, perm).unwrap();
+        };
+        set_ro(&w, true);
+        let one = replace_one(Job { target: &w, bytes: b"w-new", original: Some(b"w-old") }, &root, "S");
+        let pair = replace_pair(
+            Job { target: &c, bytes: b"c-new", original: Some(b"c-old") },
+            Job { target: &w, bytes: b"w-new", original: Some(b"w-old") },
+            &root,
+            "S",
+        );
+        set_ro(&w, false);
+        assert!(one.unwrap_err().starts_with("read-only|"));
+        assert!(pair.unwrap_err().starts_with("read-only|"));
+        assert_eq!((fs::read(&c).unwrap(), fs::read(&w).unwrap()), (b"c-old".to_vec(), b"w-old".to_vec()));
+        assert!(!root.exists(), "бэкапов быть не должно");
+        assert!(!tmp_path(&c).exists() && !tmp_path(&w).exists());
+    }
     #[test]
     fn backup_is_an_exact_copy_even_of_a_read_only_file() {
         let tmp = tempfile::tempdir().unwrap();
@@ -854,7 +992,7 @@ mod tests {
     }
 
     #[test]
-    fn rotation_keeps_last_50() {
+    fn rotation_keeps_first_and_last_50() {
         let dir = tempfile::tempdir().unwrap();
         let root = dir.path().join("bk");
         let target = dir.path().join("character0.ksd");
@@ -868,9 +1006,11 @@ mod tests {
             .map(|e| e.unwrap().file_name().to_string_lossy().into_owned())
             .collect();
         names.sort();
-        assert_eq!(names.len(), KEEP_BACKUPS);
-        assert_eq!(names[0], "2026-01-01_00-00-10.ksd"); // самые старые 10 удалены
-        assert_eq!(names[49], "2026-01-01_00-00-59.ksd");
+        assert_eq!(names.len(), KEEP_BACKUPS + 1);
+        assert_eq!(names[0], "2026-01-01_00-00-00.ksd"); // самый первый бэкап остаётся
+        assert_eq!(fs::read(bdir.join(&names[0])).unwrap(), b"v0");
+        assert_eq!(names[1], "2026-01-01_00-00-10.ksd"); // следующие 9 удалены
+        assert_eq!(names[50], "2026-01-01_00-00-59.ksd");
     }
 
     #[test]
@@ -1075,9 +1215,10 @@ mod tests {
         fs::write(bdir.join("2026-01-01_00-00-49_10.ksd"), b"tenth").unwrap();
         rotate(&bdir);
         let list = list_backups(&root, &target).unwrap();
-        assert_eq!(list.len(), KEEP_BACKUPS);
+        assert_eq!(list.len(), KEEP_BACKUPS + 1);
         assert!(list[0].path.ends_with("0000-manual.ksd"), "{}", list[0].path);
-        assert!(!bdir.join("2026-01-01_00-00-00.ksd").exists(), "самые старые удалены");
+        assert!(bdir.join("2026-01-01_00-00-00.ksd").exists(), "самый первый бэкап остаётся");
+        assert!(!bdir.join("2026-01-01_00-00-01.ksd").exists(), "следующие по старости удалены");
         assert!(!bdir.join("2026-01-01_00-00-02.ksd").exists());
         assert!(bdir.join("2026-01-01_00-00-03.ksd").exists());
         let pos = |name: &str| list.iter().position(|b| b.path.ends_with(name)).unwrap();

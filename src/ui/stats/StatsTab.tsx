@@ -91,7 +91,7 @@ function Group({ title, children }: { title: string; children: ReactNode }) {
 function Summary({ s, cat, lang }: { s: StatsResult['summary']; cat: Catalog; lang: Lang }) {
   const L = (id: UiId) => statLabel(cat, id, lang);
   const sec = (n: number) => t('stats.sec', lang, { n: fmtNum(n, lang) });
-  const fill = s.xpNeed > 0 ? Math.min(1, s.xp / s.xpNeed) : 0;
+  const fill = s.xpNeed ? Math.min(1, s.xp / s.xpNeed) : 0;
   return (
     <>
       <section className="stats-group">
@@ -106,7 +106,7 @@ function Summary({ s, cat, lang }: { s: StatsResult['summary']; cat: Catalog; la
             <div className="char-budget__bar" style={{ '--fill': fill } as CSSProperties} aria-hidden="true"><span /></div>
             <p className="stats-xp__text" data-testid="stats-xp">
               <span>{t('stats.xp', lang)}</span>
-              <b>{s.xp} / {s.xpNeed}</b>
+              <b>{s.xpNeed === null ? s.xp : `${s.xp} / ${s.xpNeed}`}</b>
             </p>
           </div>
         </div>

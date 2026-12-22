@@ -1,7 +1,8 @@
 // Понятные тексты ошибок (ru/en). Ядро и команды Tauri отдают не фразы, а стабильные коды вида
 // `код` или `код|подробности`; здесь код переводится на язык интерфейса. Подробности и неизвестные
 // ошибки в интерфейс не попадают — только в консоль для отладки.
-import type { Lang } from '.';
+import type { Lang } from './langs';
+import { extraText } from './locales';
 
 /** Где случилась ошибка: от этого зависит общий текст для неизвестной ошибки. */
 export type ErrorContext = 'open' | 'save' | 'world' | 'worldSave' | 'backups' | 'restore' | 'map' | 'folder' | 'loadout';
@@ -43,6 +44,9 @@ const RU: Record<string, string> = {
   'level-range': 'Уровень вне допустимых пределов. Сейв не изменён.',
   'skill-tree-invalid': 'Дерево навыков не сходится: сначала исправьте очки навыков. Сейв не изменён.',
   'items-locked': 'Предметы, которых программа не знает, менять нельзя. Сейв не изменён.',
+  'bad-paint': 'Такой краски нет среди красок игры, поэтому ничего не записано.',
+  'read-only': 'Файл сейва отмечен «только для чтения». Снимите эту отметку в свойствах файла и повторите. Сейв не изменён.',
+  'game-check-failed': 'Не удалось проверить, запущена ли игра, поэтому ничего не записано. Повторите.',
   'equipment-locked': 'Экипировку этого сейва менять нельзя. Сейв не изменён.',
   'loadout-corrupt': 'Файл повреждён, открыть не получилось.',
   'loadout-no-fit': 'Набор не подходит к дереву этого персонажа.',
@@ -93,6 +97,9 @@ const EN: Record<string, string> = {
   'level-range': 'The level is out of range. The save was not changed.',
   'skill-tree-invalid': 'The skill tree does not add up: fix the skill points first. The save was not changed.',
   'items-locked': 'Items the program does not know cannot be changed. The save was not changed.',
+  'bad-paint': 'There is no such dye among the game’s dyes, so nothing was written.',
+  'read-only': 'The save file is marked read-only. Clear this mark in the file properties and try again. The save was not changed.',
+  'game-check-failed': 'Could not check whether the game is running, so nothing was written. Try again.',
   'equipment-locked': 'The equipment of this save cannot be changed. The save was not changed.',
   'loadout-corrupt': 'The file is damaged and could not be opened.',
   'loadout-no-fit': 'This set does not fit this character’s skill tree.',
@@ -107,7 +114,7 @@ const EN: Record<string, string> = {
 };
 
 /** Общий текст для ошибки без известного кода. */
-const FALLBACK: Record<Lang, Record<ErrorContext, string>> = {
+const FALLBACK: Record<'ru' | 'en', Record<ErrorContext, string>> = {
   ru: {
     open: 'Не удалось прочитать сейв. Возможно, он от другой версии игры.',
     save: 'Не получилось. Сейв не изменён.',
@@ -149,6 +156,10 @@ const warned = new Set<string>();
 
 const CODE = /^([a-z][a-z-]*)(?:\||$)/;
 
+/** Текст известного кода на языке интерфейса; нет перевода — английский. */
+const known1 = (code: string, lang: Lang): string | undefined =>
+  (lang === 'ru' ? RU[code] : EN[code] && (extraText(lang, `e:${code}`) ?? EN[code]));
+
 /** Исходный текст ошибки (для консоли). */
 export const rawOf = (e: unknown): string => (e instanceof Error ? e.message : String(e));
 
@@ -161,19 +172,23 @@ export function errorCode(e: unknown): string | null {
 /** Понятный текст ошибки на языке интерфейса; неизвестная ошибка — общий текст места, исходный — в консоль. */
 export function errorText(e: unknown, lang: Lang, ctx: ErrorContext): string {
   const code = errorCode(e);
-  const known = code ? (lang === 'ru' ? RU : EN)[code] : undefined;
+  const known = code ? known1(code, lang) : undefined;
   if (known) return known;
   const raw = rawOf(e);
   if (!warned.has(raw)) { warned.add(raw); console.warn('[ошибка]', raw); }
-  return FALLBACK[lang][ctx];
+  return lang === 'ru' ? FALLBACK.ru[ctx] : extraText(lang, `ef:${ctx}`) ?? FALLBACK.en[ctx];
 }
 
 /** Причина «только чтение» у сундука (код из ядра); неизвестный код — общее пояснение. */
 export function chestReadOnlyText(reason: string, lang: Lang): string {
   const code = CODE.exec(reason)?.[1] ?? '';
-  return (lang === 'ru' ? CHEST_RU : CHEST_EN)[code] ?? (lang === 'ru' ? RU : EN)['chest-readonly'];
+  const own = lang === 'ru' ? CHEST_RU[code] : CHEST_EN[code] && (extraText(lang, `ec:${code}`) ?? CHEST_EN[code]);
+  return own ?? known1('chest-readonly', lang)!;
 }
 
 /** Для проверок: все известные коды. */
 export const ERROR_CODES = Object.keys(RU);
-export const errorTexts = (lang: Lang): Record<string, string> => (lang === 'ru' ? RU : EN);
+export const errorTexts = (lang: Lang): Record<string, string> =>
+  (lang === 'ru' ? RU : Object.fromEntries(Object.keys(EN).map((c) => [c, known1(c, lang)!])));
+/** Пары ru/en всех текстов ошибок — для проверок и выгрузки на перевод. */
+export const errorBase = { ru: { e: RU, ec: CHEST_RU, ef: FALLBACK.ru }, en: { e: EN, ec: CHEST_EN, ef: FALLBACK.en } };

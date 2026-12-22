@@ -1,3 +1,4 @@
+import type { Lang } from '../../i18n/langs';
 ﻿// Вид предметов: иконки, редкость, подписи слотов. Чистые функции без React.
 import { plainText } from '../../core/data/plain-text';
 import type { Catalog } from '../../core/data/catalog';
@@ -53,7 +54,7 @@ const RARITY: Record<string, string> = {
 export const rarityColor = (rarity: string | undefined): string => RARITY[rarity ?? ''] ?? RARITY.Common!;
 
 /** Название предмета на языке; без названия — отладочное имя, для неизвестного id — «#id». */
-export function itemName(cat: Catalog, itemId: number, lang: 'ru' | 'en'): string {
+export function itemName(cat: Catalog, itemId: number, lang: Lang): string {
   const def = cat.items.get(itemId);
   if (!def) return `#${itemId}`;
   return plainText(def.nameKey != null ? cat.text(def.nameKey, lang) : undefined) ?? def.debugName;

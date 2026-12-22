@@ -1,6 +1,6 @@
 /* Режим «Карта»: слева панель фильтров (рамка с узорами), справа карта в такой же рамке. */
 
-.map-page { flex: 1; min-height: 0; display: grid; grid-template-columns: 330px minmax(0, 1fr); gap: 18px; }
+.map-page { flex: 1; min-height: 0; display: grid; grid-template-columns: var(--col-side) minmax(0, 1fr); gap: var(--gap-page); }
 .map-side { min-width: 0; min-height: 0; display: flex; flex-direction: column; gap: 14px; }
 .map-side > .kit-panel:last-child { flex: 1; min-height: 0; display: flex; flex-direction: column; }
 .map-side > .kit-panel:last-child > .kit-panel__body { flex: 1; min-height: 0; overflow-y: auto; display: flex; flex-direction: column; gap: 10px; padding: 10px 12px 12px; }
@@ -8,57 +8,27 @@
 .map-page > .kit-panel { min-width: 0; min-height: 0; display: flex; flex-direction: column; }
 .map-page > .kit-panel > .kit-panel__body { flex: 1; min-height: 0; display: flex; padding: 0; }
 
-.map-note { margin: 0; font-size: 13px; line-height: 1.4; color: var(--color-text-dim); }
-.map-note--warn { color: var(--color-danger); }
-
 /* переключатель «Онлайн» (подсказка — на обёртке) */
 .map-online { display: flex; }
 .map-online > .kit-toggle { flex: 1; }
-.map-online__desc { margin-top: 4px; font-size: 12px; }
-.map-live { display: flex; align-items: center; gap: 7px; margin: 6px 0 0; font-size: 13px; line-height: 1.3; color: var(--color-text); }
-.map-live::before { content: ''; flex: none; width: 8px; height: 8px; border-radius: 50%; background: var(--color-gold); }
-.map-live--ok::before { background: var(--color-ok); box-shadow: 0 0 6px var(--color-ok); }
-.map-live--bad::before { background: var(--color-danger); }
-
-.map-summary { display: grid; grid-template-columns: repeat(2, 1fr); gap: 6px; margin: 0; }
-.map-summary > div { display: flex; flex-direction: column; align-items: center; justify-content: space-between; gap: 4px; padding: 8px 4px; border: 1px solid var(--line-gold); border-radius: 6px; background: rgba(10, 8, 20, .45); }
-.map-summary dt { min-height: calc(2 * 1.2em); display: flex; align-items: center; text-align: center; line-height: 1.2; font-size: 12px; letter-spacing: .06em; font-variant-caps: all-small-caps; color: var(--color-text-dim); }
-.map-summary dd { margin: 0; font: 700 20px/1 var(--font-digits); color: var(--color-gold-bright); }
-.map-summary dd small { font-size: 13px; color: var(--color-text-dim); }
+.kit-note.map-online__desc { margin-top: 4px; font-size: var(--fs-xs); }
+/* Сводка: kit-stats в 2 колонки */
+.map-summary { --stats-cols: 2; }
 
 .map-allnone { display: flex; gap: 8px; padding: 4px 0 2px; margin-inline: -5px; } /* кнопки на 5 px шире (просьба пользователя) */
-.map-allnone .kit-button { flex: 1 1 0; min-width: 0; padding-inline: 6px; font-size: 13px; white-space: nowrap; } /* не шире сводки и списка, текст в одну строку */
-.map-groups { list-style: none; margin: 0; padding: 8px 0 0; display: flex; flex-direction: column; gap: 1px; border-top: 1px solid var(--line-gold); }
-.map-group {
-  display: flex; align-items: center; gap: 9px; width: 100%; padding: 3px 6px; border: 1px solid transparent; border-radius: 5px;
-  background: none; color: var(--color-text-dim); font: 14px/1.2 var(--font-text); text-align: left; cursor: pointer; transition: background .15s, color .15s;
-}
-.map-group:hover { background: rgba(236, 208, 143, .08); }
-.map-group.is-on { color: var(--color-text); }
-/* квадратик-галочка: отмечено — группа видна на карте */
-.map-group__check {
-  flex: none; position: relative; width: 18px; height: 18px; border-radius: 3px;
-  border: 1.5px solid var(--color-gold-dim); background: rgba(10, 8, 20, .6); transition: background .15s, border-color .15s;
-}
-.map-group:hover .map-group__check { border-color: var(--color-gold); }
-.map-group.is-on .map-group__check { border-color: var(--color-gold); background: rgba(201, 164, 92, .22); }
-.map-group.is-on .map-group__check::after {
-  content: ''; position: absolute; left: 5px; top: 1px; width: 5px; height: 10px;
-  border: solid var(--color-gold-bright); border-width: 0 2.5px 2.5px 0; transform: rotate(45deg);
-}
-.map-group__icon { flex: none; width: 30px; height: 30px; display: grid; place-items: center; transition: filter .15s, opacity .15s; }
-.map-group__icon img { max-width: 30px; max-height: 30px; }
+.map-allnone .kit-button { flex: 1 1 0; min-width: 0; padding-inline: 6px; font-size: var(--fs-sm); white-space: nowrap; } /* не шире сводки и списка, текст в одну строку */
+/* строка слоя — kit-list-item; здесь серый текст выключенного слоя, значок 30px, название в две строки */
+.kit-list-item.map-group { color: var(--color-text-dim); gap: 9px; }
+.kit-list-item.map-group.is-on { color: var(--color-text); }
+.kit-list-item__icon.map-group__icon { width: 30px; height: 30px; transition: filter .15s, opacity .15s; }
+.kit-list-item__icon.map-group__icon img { max-width: 30px; max-height: 30px; }
 .map-group:not(.is-on) .map-group__icon { filter: grayscale(1); opacity: .4; }
-.map-group__text { font: italic 700 13px/1 var(--font-text); color: var(--color-gold); }
+.map-group__text { font: italic 700 var(--fs-sm)/1 var(--font-text); color: var(--color-gold); }
 .map-group__name { flex: 1; min-width: 0; line-height: 1.15; overflow-wrap: anywhere; } /* длинные названия — в две строки, без обрезки */
-.map-group__count { flex: none; font: 700 13px/1 var(--font-digits); color: var(--color-text-dim); }
-.map-group__count.is-full { color: var(--color-ok); }
-
-.map-display { display: flex; flex-direction: column; gap: 6px; padding-top: 10px; border-top: 1px solid var(--line-gold); }
-.map-display h4 { margin: 0 0 2px; font-size: 13px; letter-spacing: .08em; font-variant-caps: all-small-caps; color: var(--color-gold); }
+.map-display { display: flex; flex-direction: column; gap: 6px; }
 
 /* ---------- холст ---------- */
-.map-view { position: relative; flex: 1; min-width: 0; min-height: 0; overflow: hidden; background: #3c2350; cursor: grab; touch-action: none; user-select: none; border-radius: 2px; }
+.map-view { position: relative; flex: 1; min-width: 0; min-height: 0; overflow: hidden; background: #3c2350; cursor: grab; touch-action: none; user-select: none; border-radius: var(--radius-sm); }
 .map-view.is-dragging { cursor: grabbing; }
 .map-layer { position: absolute; left: 0; top: 0; width: 2560px; height: 2560px; transform-origin: 0 0; }
 .map-layer.is-moving { will-change: transform; }
@@ -101,9 +71,14 @@
   display: flex; flex-direction: column; align-items: center; gap: 1px; pointer-events: none; white-space: nowrap;
   transform: translate(-50%, -50%); text-shadow: 0 1px 2px #000, 0 0 8px rgba(0, 0, 0, .8); transition: opacity .2s;
 }
-.map-region__cap { font-size: 9px; letter-spacing: .3em; text-transform: uppercase; color: rgba(232, 225, 210, .75); }
-.map-region__name { font: 700 14px/1.1 var(--font-text); letter-spacing: .14em; text-transform: uppercase; color: #fff; }
+.map-region__cap { font-size: var(--fs-xs); letter-spacing: .2em; text-transform: uppercase; color: rgba(232, 225, 210, .75); }
+.map-region__name { display: flex; flex-direction: column; align-items: center; font: 700 var(--fs-md)/1.1 var(--font-text); letter-spacing: .14em; text-transform: uppercase; color: #fff; }
+.map-region__line { display: block; }
 .map-view:is([data-zoom='near'], [data-zoom='close']) .map-region { opacity: .4; }
+/* менее важная подпись, если она пересекает более важную, прячется; при приближении появляется (map-region.ts) */
+/* скрытая остаётся скрытой на любом масштабе: правило сильнее «.4» выше (там три класса и :is) */
+.map-view .map-region.is-hidden, .map-view .map-altar span.is-hidden { opacity: 0; }
+.map-altar span { transition: opacity .2s; }
 
 .map-place {
   position: absolute; transform: translate(-50%, -50%); pointer-events: none; white-space: nowrap;
@@ -141,22 +116,31 @@
 .map-tip {
   position: absolute; z-index: 5; transform: translate(-50%, calc(-100% - 22px)); pointer-events: none;
   display: flex; flex-direction: column; align-items: center; gap: 3px; max-width: 260px; padding: 8px 12px; text-align: center;
-  background: rgba(18, 15, 34, .95); border: 1px solid rgba(201, 164, 92, .6); border-radius: 6px; box-shadow: var(--shadow-soft);
-  font-size: 13px; color: var(--color-text); white-space: normal;
+  background: rgba(18, 15, 34, .95); border: 1px solid rgba(201, 164, 92, .6); border-radius: var(--radius-md); box-shadow: var(--shadow-soft);
+  font-size: var(--fs-sm); color: var(--color-text); white-space: normal;
 }
-.map-tip strong { font-size: 14px; color: var(--color-gold-bright); }
-.map-tip__group { color: var(--color-text-dim); font-size: 12px; }
+.map-tip strong { font-size: var(--fs-md); color: var(--color-gold-bright); }
+.map-tip__group { color: var(--color-text-dim); font-size: var(--fs-xs); }
 .map-tip__state--done { color: var(--color-ok); }
 .map-tip__state--found { color: var(--color-text); }
 .map-tip__state--hidden { color: var(--color-text-dim); font-style: italic; }
 .map-tip__sp { color: var(--color-gold); }
 
 .map-tools { position: absolute; right: 12px; top: 12px; z-index: 6; display: flex; flex-direction: column; gap: 6px; }
-.map-tools button {
-  width: 34px; height: 34px; display: grid; place-items: center; padding: 0; cursor: pointer;
-  font: 700 18px/1 var(--font-text); color: var(--color-gold-bright);
-  background: rgba(18, 15, 34, .88); border: 1px solid rgba(201, 164, 92, .55); border-radius: 6px; transition: background .15s;
-}
-.map-tools button:hover { background: rgba(42, 36, 66, .95); }
-.map-tools button.is-on { background: rgba(127, 176, 105, .25); border-color: var(--color-ok); }
 .map-group__icon--altar svg { width: 26px; height: 26px; fill: #ffc44d; stroke: #5a2400; stroke-width: 1; }
+
+/* Карта «на всё окно» — как дерево навыков (tree-full.css): поверх интерфейса, во всю область окна программы под
+   заголовком окна, в той же рамке; окна и меню (z-index 100+) остаются выше. Панель фильтра скрыта; кнопка всегда слева вверху, панель открывается справа от неё (решение пользователя 21.12). */
+.map-page--full > .kit-panel {
+  position: fixed; z-index: 90;
+  top: calc(var(--window-chrome-h, 0px) + 6px); left: calc(var(--window-frame, 0px) + 6px);
+  right: calc(var(--window-frame, 0px) + 6px); bottom: calc(var(--window-frame, 0px) + 6px);
+}
+.map-page--full::before { content: ''; position: fixed; inset: var(--window-chrome-h, 0px) 0 0; z-index: 89; background: rgba(5, 4, 12, .72); }
+.map-page--full .map-side { display: none; }
+.map-page--full.map-page--side .map-side {
+  display: flex; position: fixed; z-index: 91; width: var(--col-side);
+  top: calc(var(--window-chrome-h, 0px) + 30px); left: calc(var(--window-frame, 0px) + 78px); bottom: calc(var(--window-frame, 0px) + 30px);
+}
+.map-side-tab { position: absolute; left: 12px; top: 12px; z-index: 6; }
+.map-tools svg, .map-side-tab svg { fill: none; stroke: currentColor; stroke-width: 1.6; stroke-linecap: square; }

@@ -121,7 +121,7 @@ export function LoadoutsMenu({ state, dispatch, cat, lang, api }: {
 
   return (
     <>
-      <button ref={btn} type="button" className="loadouts-btn" aria-label={x.button} title={x.button} aria-haspopup="menu" onClick={open}
+      <button ref={btn} type="button" className="kit-icon-button loadouts-btn" aria-label={x.button} title={x.button} aria-haspopup="menu" onClick={open}
         onMouseDown={(e) => e.stopPropagation()}>
         <svg viewBox="0 0 12 8" width="12" height="8" aria-hidden="true"><path d="M1 1l5 6 5-6z" /></svg>
       </button>
@@ -133,7 +133,7 @@ export function LoadoutsMenu({ state, dispatch, cat, lang, api }: {
         <form className="loadouts-form" onSubmit={(e) => { e.preventDefault(); const n = cleanLoadoutName(name, ''); if (n) void saveTree(n); }}>
           <label className="loadouts-form__label">
             {x.nameLabel}
-            <input className="loadouts-input" data-autofocus value={name} maxLength={MAX_LOADOUT_NAME} onChange={(e) => setName(e.target.value)} />
+            <input className="kit-input" data-autofocus value={name} maxLength={MAX_LOADOUT_NAME} onChange={(e) => setName(e.target.value)} />
           </label>
           <div className="kit-button-group kit-button-group--row loadouts-actions">
             <Button variant="secondary" onClick={() => setView(null)}>{x.cancel}</Button>
@@ -211,7 +211,7 @@ export function LoadoutsMenu({ state, dispatch, cat, lang, api }: {
             <form className="loadouts-form" onSubmit={(e) => { e.preventDefault(); go(); }}>
               <label className="loadouts-form__label">
                 {x.nameLabel}
-                <input className="loadouts-input" data-autofocus value={name} maxLength={MAX_LOADOUT_NAME} onChange={(e) => setName(e.target.value)} />
+                <input className="kit-input" data-autofocus value={name} maxLength={MAX_LOADOUT_NAME} onChange={(e) => setName(e.target.value)} />
               </label>
               <div className="kit-button-group kit-button-group--row loadouts-actions">
                 <Button variant="secondary" onClick={() => setView({ kind: 'list', mode: 'manage' })}>{x.cancel}</Button>
@@ -258,7 +258,7 @@ export function LoadoutsMenu({ state, dispatch, cat, lang, api }: {
               <p>{x.existsImport}</p>
               <label className="loadouts-form__label">
                 {x.newName}
-                <input className="loadouts-input" data-autofocus value={name} maxLength={MAX_LOADOUT_NAME} onChange={(e) => setName(e.target.value)} />
+                <input className="kit-input" data-autofocus value={name} maxLength={MAX_LOADOUT_NAME} onChange={(e) => setName(e.target.value)} />
               </label>
               {taken && <p className="loadouts-warn" role="status">{x.nameTaken}</p>}
               <div className="kit-button-group kit-button-group--row loadouts-actions">

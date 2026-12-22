@@ -49,7 +49,7 @@ export function ActionBar({ character, cat, lang, size, edit }: {
         <div className="actionbar__pages">
           {[0, 1].map((p) => (
             <button
-              key={p} type="button" className="actionbar__page" aria-pressed={page === p}
+              key={p} type="button" className="kit-icon-button kit-icon-button--sm actionbar__page" aria-pressed={page === p}
               aria-label={t('actionbar.page', lang, { n: p + 1 })} onClick={() => setPage(p)}
             >
               <img src={uiImage(page === p ? 'actionbar_page_active' : 'actionbar_page_inactive')} alt="" draggable={false} />

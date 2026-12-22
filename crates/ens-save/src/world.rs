@@ -71,6 +71,8 @@ pub struct Catalog {
     items: HashMap<u32, ItemLimits>,
     /// Префаб сундука -> вместимость (ячеек).
     storage: HashMap<u32, u16>,
+    /// Проверки по данным игры: краски — предметы категории `ColorPalette` (как в интерфейсе).
+    rules: crate::rules::Rules,
 }
 
 #[derive(Clone, Copy, Debug, Default)]
@@ -90,7 +92,12 @@ struct ItemRow {
     level_min: u32,
     #[serde(default)]
     level_max: u32,
+    #[serde(default)]
+    category: String,
 }
+
+/// Категория предметов-красок в справочнике (её же берёт интерфейс: `category === 'ColorPalette'`).
+const PAINT_CATEGORY: &str = "ColorPalette";
 
 impl Catalog {
     /// Справочник из `src/data/items.json` программы (массив `{id, debugName, maxStack, levelMin, levelMax}`).
@@ -101,10 +108,17 @@ impl Catalog {
         for k in STORAGE {
             cat.storage.insert(k.item, k.slots);
         }
+        let paints: Vec<u32> = rows.iter().filter(|r| r.category == PAINT_CATEGORY).map(|r| r.id).collect();
         for r in rows {
             cat.items.insert(r.id, ItemLimits { max_stack: r.max_stack, level_min: r.level_min, level_max: r.level_max });
         }
+        cat.rules = crate::rules::Rules::with_paints(paints);
         Ok(cat)
+    }
+
+    /// Проверки по данным игры для сборки сейва (краски).
+    pub fn rules(&self) -> &crate::rules::Rules {
+        &self.rules
     }
 
     pub fn knows(&self, id: u32) -> bool {
@@ -341,8 +355,11 @@ pub struct WorldView {
     /// Имя мира; `None` — блок метаданных не того вида.
     pub name: Option<String>,
     pub chests: Vec<Chest>,
-    /// Почему сундуки не прочитаны (нет блока, не распаковался); `None` — прочитаны.
+    /// Почему сундуки не прочитаны (блок не распаковался); `None` — прочитаны.
     pub problem: Option<String>,
+    /// Сколько мест похожи на начало сундука, но записи в них не разобрались (незнакомая вещь
+    /// после патча или мода, порча байт). Такие сундуки не показываются и не меняются.
+    pub unread: usize,
 }
 
 // ---------------------------------------------------------------- разбор сундуков
@@ -402,6 +419,36 @@ fn chest_at(b: &[u8], o: usize, cat: &Catalog) -> Option<Chest> {
         p = q;
     }
     Some(Chest { at: o, prefab, capacity, items, end: p, name_key, name: None, read_only: None, upgrades: vec![], enchant: None })
+}
+
+/// Начало сундука на позиции `o` сходится (байт признаков, известный сундук, байт рядов, `n` не больше
+/// вместимости, привязка как у сундуков) — без разбора записей.
+fn chest_head_at(b: &[u8], o: usize, cat: &Catalog, version: u32) -> bool {
+    let named = match o.checked_sub(1).map(|i| b[i]) {
+        Some(CHEST_PLAIN) => false,
+        Some(CHEST_NAMED) => true,
+        _ => return false,
+    };
+    let rows = o + 4 + if named { NAME_KEY_LEN } else { 0 };
+    if rows + 2 > b.len() {
+        return false;
+    }
+    let Some(capacity) = cat.capacity(get_u32(b, o)) else { return false };
+    u16::from(b[rows]) * 8 == capacity && u16::from(b[rows + 1]) <= capacity && anchor_ok(b, o, version)
+}
+
+/// Сколько мест похожи на сундук ([`chest_head_at`]), но не прочитаны [`chest_at`] и не лежат внутри
+/// прочитанного сундука.
+fn unread_chests(b: &[u8], cat: &Catalog, version: u32, found: &[Chest]) -> usize {
+    if !ENTITY_KIND.1.contains(&version) {
+        return 0;
+    }
+    let Some(from) = entities_start(b) else { return 0 };
+    (from.max(1)..b.len().saturating_sub(5))
+        .filter(|&o| chest_head_at(b, o, cat, version))
+        .filter(|&o| !found.iter().any(|c| c.start() <= o && o < c.end))
+        .filter(|&o| chest_at(b, o, cat).is_none())
+        .count()
 }
 
 /// Начало потока сущностей: `u16 N`, затем N GUID по 16 байт.
@@ -573,9 +620,17 @@ pub fn world_view(file: &[u8], cat: &Catalog, codec: &dyn Codec) -> Result<World
         .ok()
         .and_then(|m| read_name(&m))
         .map(|(n, _)| n);
-    let (mut chests, problem) = match find_block(&layout, ENTITY_BLOCK, ENTITY_KIND).and_then(|(_, raw, v)| Ok((unpack(raw, codec)?, v))) {
-        Ok((b, v)) => (read_chests_of(&b, cat, v), None),
-        Err(e) => (vec![], Some(format!("world-unreadable|{e}"))),
+    // Мира без блока сущностей (только что созданный мир, часть бэкапов) — это мир без построек и
+    // сундуков, а не испорченный файл.
+    let has_entities = layout.blocks.iter().any(|(n, _)| n == ENTITY_BLOCK);
+    let (mut chests, problem, unread) = match find_block(&layout, ENTITY_BLOCK, ENTITY_KIND).and_then(|(_, raw, v)| Ok((unpack(raw, codec)?, v))) {
+        Ok((b, v)) => {
+            let chests = read_chests_of(&b, cat, v);
+            let unread = unread_chests(&b, cat, v, &chests);
+            (chests, None, unread)
+        }
+        Err(_) if !has_entities => (vec![], None, 0),
+        Err(e) => (vec![], Some(format!("world-unreadable|{e}")), 0),
     };
     if chests.iter().any(|c| c.name_key.is_some()) {
         let names = find_block(&layout, STRINGS_BLOCK, STRINGS_KIND)
@@ -587,7 +642,7 @@ pub fn world_view(file: &[u8], cat: &Catalog, codec: &dyn Codec) -> Result<World
             c.name = c.name_key.and_then(|k| names.get(&k).cloned());
         }
     }
-    Ok(WorldView { name, chests, problem })
+    Ok(WorldView { name, chests, problem, unread })
 }
 
 /// Строки, которые игрок ввёл в игре (названия сундуков, дверей): `u32 n`, затем n × (`u64 ключ`,
@@ -773,7 +828,8 @@ fn check_contents(c: &Chest, capacity: u16, before: &[KnownItem], after: &[Known
             continue;
         }
         check_item(it).map_err(|e| format!("{at}: {e}"))?;
-        check_new(it, before, cat).map_err(|e| format!("{at}: {e}"))?;
+        // код отказа (краска) остаётся в начале текста
+        check_new(it, before, cat).map_err(|e| if is_code(&e) { e.replacen('|', &format!("|{at}: "), 1) } else { format!("{at}: {e}") })?;
     }
     Ok(())
 }
@@ -807,6 +863,12 @@ fn check_new(it: &KnownItem, before: &[KnownItem], cat: &Catalog) -> std::result
     }
     if it.gem.as_ref().is_some_and(|g| g.id != 0 && !cat.knows(g.id)) {
         return Err("камня нет в справочнике".into());
+    }
+    // краска: из красок игры или та же, что уже лежала в сундуке у того же предмета (чужую не «чиним»)
+    if let Some(color) = it.color {
+        if !before.iter().any(|b| b.id == it.id && b.color == Some(color)) {
+            cat.rules.check_paint(color)?;
+        }
     }
     Ok(())
 }
@@ -1256,6 +1318,20 @@ mod tests {
         assert_eq!(coded("chest-missing".into()), "chest-missing");
     }
 
+    /// Краска в сундуке: из красок игры (категория ColorPalette справочника) или та же, что уже была у
+    /// того же предмета; иначе отказ `bad-paint`.
+    #[test]
+    fn chest_paint_checked_against_game_paints() {
+        let cat = Catalog::from_items_json(r#"[{"id":5,"maxStack":1,"levelMax":0,"category":"Equipment"},{"id":77,"category":"ColorPalette"}]"#).unwrap();
+        assert!(cat.rules().is_paint(77) && !cat.rules().is_paint(5));
+        let item = |color: Option<u32>| KnownItem { slot: 0, id: 5, count: 1, level: None, durability: None, pair: None, color, upgrades: None, gem: None, rest: Default::default() };
+        assert!(check_new(&item(Some(77)), &[], &cat).is_ok());
+        assert!(check_new(&item(Some(78)), &[], &cat).unwrap_err().starts_with("bad-paint|"));
+        // чужая краска, что уже лежала у того же предмета, остаётся допустимой
+        assert!(check_new(&item(Some(78)), &[item(Some(78))], &cat).is_ok());
+        assert!(check_new(&item(None), &[], &cat).is_ok());
+    }
+
 
     const CHEST: u32 = 0x92D9_2D5F; // Prop_Storage_32_T2_Box_Magic
     const WOOD: u32 = 1000;
@@ -1289,6 +1365,22 @@ mod tests {
         }
         b.extend_from_slice(&[0, 0, 0]);
         b
+    }
+
+    /// С2: сундук с незнакомой вещью не показывается, но считается «не прочитанным».
+    #[test]
+    fn chest_with_unknown_item_is_counted_as_unread() {
+        let c = cat();
+        let ok = body(&[(0, WOOD, 5), (1, WOOD, 7)]);
+        let found = read_chests_of(&ok, &c, ENTITY_V21);
+        assert_eq!((found.len(), unread_chests(&ok, &c, ENTITY_V21, &found)), (1, 0));
+        let odd = body(&[(0, WOOD, 5), (1, 424_242, 7)]);
+        let found = read_chests_of(&odd, &c, ENTITY_V21);
+        assert_eq!((found.len(), unread_chests(&odd, &c, ENTITY_V21, &found)), (0, 1));
+        // без признаков сундука перед префабом — не сундук вовсе, не считается
+        let mut junk = odd.clone();
+        junk[23] = 0;
+        assert_eq!(unread_chests(&junk, &c, ENTITY_V21, &[]), 0);
     }
 
     #[test]

@@ -1,3 +1,4 @@
+import { decimalComma, localNum } from '../../i18n/langs';
 // Режим «Трейнер»: разделы-блоки. Живые значения и запись:
 // «Активировать» (бэкап сейвов перед первым включением, проверки защиты — в Rust), затем функции
 // «держать значение» по одной. Неготовые функции — неактивны «в разработке». Чтение включается при
@@ -11,7 +12,6 @@ import { liveStatusText } from '../map/live-text';
 import { useLive } from '../map/use-live';
 import { statLabel } from '../stats/StatsTab';
 import { isReady, SECTIONS, type Control, type Label, type Num, type Row } from './sections';
-import '../map/map.css';
 import './trainer.css';
 
 const DASH = '—';
@@ -33,10 +33,11 @@ type Switch = {
   onPick?: (v: number) => void;
 };
 
-/** Показ числа: запятая, единицы (× или %). */
-function numText(v: number, n: Num): string {
-  const s = String(Math.round(v * 1000) / 1000).replace('.', ',');
-  return n.unit === 'x' ? `×${s}` : n.unit === '%' ? `${s} %` : s;
+/** Показ числа по языку: RU — «×0,5», «50 %»; EN — «×0.5», «50%». */
+export function numText(v: number, n: Num, lang: Lang = 'ru'): string {
+  const dot = String(Math.round(v * 1000) / 1000);
+  const s = localNum(dot, lang);
+  return n.unit === 'x' ? `×${s}` : n.unit === '%' ? (decimalComma(lang) ? `${s} %` : `${s}%`) : s;
 }
 
 const clampNum = (v: number, n: Num) => Math.min(n.max, Math.max(n.min, Math.round(v * 1000) / 1000));
@@ -69,7 +70,7 @@ function NumberBox({ n, value, disabled, onChange, lang }: { n: Num; value: numb
   return (
     <div className="kit-number__row trainer-number">
       <button type="button" className="kit-number__step" title={t('kit.decrease', lang)} disabled={disabled || value <= n.min} onClick={() => step(-1)}>−</button>
-      <input className="kit-number__input" type="text" value={text ?? numText(value, n)} disabled={disabled}
+      <input className="kit-number__input" type="text" value={text ?? numText(value, n, lang)} disabled={disabled}
         onChange={(e) => setText(e.target.value)} onBlur={commit} onKeyDown={(e) => { if (e.key === 'Enter') commit(); }} />
       <button type="button" className="kit-number__step" title={t('kit.increase', lang)} disabled={disabled || value >= n.max} onClick={() => step(1)}>+</button>
     </div>
@@ -83,7 +84,7 @@ function ControlView({ c, sw, lang }: { c: Control; sw?: Switch; lang: Lang }) {
   const toggle = <Toggle checked={on} disabled={!sw || sw.disabled} onChange={(v) => sw?.onChange(v)} label={t(on ? 'trainer.ctl.on' : 'trainer.ctl.off', lang)} />;
   if (c.kind === 'toggle') return toggle;
   if (c.kind === 'button') {
-    return <Button size="small" disabled={!sw || sw.disabled} onClick={() => sw?.onApply?.()}>{t('trainer.ctl.apply', lang)}</Button>;
+    return <Button size="row" disabled={!sw || sw.disabled} onClick={() => sw?.onApply?.()}>{t('trainer.ctl.apply', lang)}</Button>;
   }
   if (c.kind === 'choice') {
     // Кнопки одной ширины (по самой широкой) — правило окна редактора.
@@ -100,7 +101,7 @@ function ControlView({ c, sw, lang }: { c: Control; sw?: Switch; lang: Lang }) {
   return (
     <span className="trainer-ctl-pair">
       {box}
-      <Button size="small" disabled={!sw || sw.disabled} onClick={() => sw?.onApply?.()}>{t('trainer.ctl.apply', lang)}</Button>
+      <Button size="row" disabled={!sw || sw.disabled} onClick={() => sw?.onApply?.()}>{t('trainer.ctl.apply', lang)}</Button>
     </span>
   );
 }
@@ -109,7 +110,7 @@ function RowView({ r, data, sw, off, cat, lang }: { r: Row; data: LiveAttributes
   const ready = isReady(r);
   const value = r.value ? (data?.state === 'ok' ? r.value(data) : null) ?? DASH : null;
   return (
-    <li className={`trainer-row${ready ? '' : ' trainer-row--dev'}${r.wide ? ' trainer-row--wide' : ''}`} data-testid={`trainer-row-${r.id}`}>
+    <li className={`kit-box trainer-row${ready ? '' : ' trainer-row--dev'}${r.wide ? ' trainer-row--wide' : ''}`} data-testid={`trainer-row-${r.id}`}>
       <span className="trainer-row__name">
         {labelText(r.label, cat, lang)}
         {!ready && <span className="trainer-row__dev">{t('trainer.dev', lang)}</span>}
@@ -198,8 +199,8 @@ export function TrainerPage({ platform, cat, lang, onState }: {
   const [error, setError] = useState<string | null>(null);
   // Просмотренное: окно — только на новое автоотключение.
   const [seenNotice, setSeenNotice] = useState<string | null>(null);
-  // Игру уже изменил чужой мод или программа: включение — только с согласием «на свой риск».
-  // Согласие помнит Rust до перезапуска игры (`risk` в состоянии трейнера).
+  // Игру уже изменил чужой мод или программа: включение — только с согласием «на свой риск»
+  // (решение 07.12). Согласие помнит Rust до перезапуска игры (`risk` в состоянии трейнера).
   const foreign = !!game.status?.foreignPatches;
   const [askRisk, setAskRisk] = useState(false);
   const notice = st?.notice && st.notice !== seenNotice ? noticeText(st.notice, cat, lang) : null;
@@ -285,10 +286,10 @@ export function TrainerPage({ platform, cat, lang, onState }: {
       <Panel title={t('trainer.sec.link', lang)}>
         <div className="trainer-body">
           {game.failed ? (
-            <p className="map-live map-live--bad" role="status" data-testid="trainer-live-status">{t('map.live.failed', lang, { msg: game.failed })}</p>
+            <p className="kit-status kit-status--bad" role="status" data-testid="trainer-live-status">{t('map.live.failed', lang, { msg: game.failed })}</p>
           ) : (
             game.status && (
-              <p className={`map-live map-live--${{ running: 'ok', absent: 'wait', problem: 'bad' }[gameLine(game.status.game)]}`}
+              <p className={`kit-status kit-status--${{ running: 'ok', absent: 'wait', problem: 'bad' }[gameLine(game.status.game)]}`}
                 role="status" data-testid="trainer-live-status">
                 {{
                   running: t('trainer.game.running', lang),

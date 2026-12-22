@@ -33,12 +33,11 @@ const SOURCE_ICON: Record<SaveSlot['source'], JSX.Element> = {
   ),
 };
 
-/** Метка источника сейва: значок + название на английском (решение пользователя 28.11: без перевода). */
+/** Метка источника сейва: только значок и цвет (решение пользователя 21.12); название — в подсказке и для экранного диктора. */
 export function SlotBadge({ source }: { source: SaveSlot['source']; lang?: Lang }) {
   return (
-    <span className={`slot-badge slot-badge--${source}`}>
+    <span className={`slot-badge slot-badge--${source}`} role="img" aria-label={SOURCE_LABEL[source]} title={SOURCE_LABEL[source]}>
       <span className="slot-badge__icon">{SOURCE_ICON[source]}</span>
-      {SOURCE_LABEL[source]}
     </span>
   );
 }
@@ -81,10 +80,10 @@ export function SlotPicker({ platform, lang, current, label, disabled, onPick }:
       <Modal open={open} onClose={() => setOpen(false)} title={t('slot.picker.title', lang)} lang={lang}>
         {slots && list.length === 0 && <p>{t(running ? 'slot.gameRunning' : 'slot.none', lang)}</p>}
         {list.length > 0 && (
-          <ul className="slot-list">
+          <ul className="kit-list slot-list">
             {list.map((s) => (
               <li key={s.path}>
-                <button type="button" className="slot-item" aria-current={current?.path === s.path || undefined} onClick={() => choose(s)}>
+                <button type="button" className="kit-list-item" aria-current={current?.path === s.path || undefined} onClick={() => choose(s)}>
                   <SlotBadge source={s.source} lang={lang} />
                   <Marquee className="slot-item__name">{s.name}</Marquee>
                   <span className="slot-item__level">{s.unread ? t('slot.unread', lang) : t('app.level', lang, { n: s.level })}</span>

@@ -10,7 +10,14 @@ use std::borrow::Cow;
 /// Собрать файл. Исходник разбирается заново и сравнивается с моделью блок за блоком:
 /// неизменённый блок берётся сырыми байтами, изменённый проходит проверки формата
 /// и собирается заново (тело, сжатие как у исходного, заголовок блока).
+///
+/// Без данных игры ([`crate::rules::NO_RULES`]): новые краски не пишутся — см. [`build_with_rules`].
 pub fn build_with(original: &[u8], model: &SaveModel, codec: &dyn Codec) -> Result<Vec<u8>> {
+    build_with_rules(original, model, codec, &crate::rules::NO_RULES)
+}
+
+/// Как [`build_with`], с проверками по данным игры `rules` (краски).
+pub fn build_with_rules(original: &[u8], model: &SaveModel, codec: &dyn Codec, rules: &crate::rules::Rules) -> Result<Vec<u8>> {
     let layout = container::read(original)?;
     let base = crate::read_model(&layout, codec);
 
@@ -44,7 +51,7 @@ pub fn build_with(original: &[u8], model: &SaveModel, codec: &dyn Codec) -> Resu
         if new.body == old.body {
             parts.push((&old.name, Cow::Borrowed(raw)));
         } else {
-            let rebuilt = rebuild(new, old, raw, codec)?;
+            let rebuilt = rebuild(new, old, raw, codec, rules)?;
             parts.push((&old.name, Cow::Owned(rebuilt)));
         }
     }
@@ -64,8 +71,8 @@ fn block_error(block: &Block, reason: impl Into<String>) -> SaveError {
     }
 }
 
-fn rebuild(new: &Block, old: &Block, raw: &[u8], codec: &dyn Codec) -> Result<Vec<u8>> {
-    body::validate(&new.body, &old.body).map_err(|e| block_error(old, e))?;
+fn rebuild(new: &Block, old: &Block, raw: &[u8], codec: &dyn Codec, rules: &crate::rules::Rules) -> Result<Vec<u8>> {
+    body::validate(&new.body, &old.body, rules).map_err(|e| block_error(old, e))?;
     let data = body::encode(&new.body).map_err(|e| block_error(old, e))?;
     // Собранное тело должно читаться обратно в ту же модель.
     match body::decode(&old.name, body::content_version(&raw[..body::HEAD_LEN]), &data) {

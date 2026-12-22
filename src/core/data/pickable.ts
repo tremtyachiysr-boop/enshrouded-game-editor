@@ -1,3 +1,5 @@
+import { langInfo, type Lang } from '../../i18n/langs';
+import { locaText, pairText } from './game-text';
 // Предметы, которые можно выдать через окно выбора: без служебных (CHEAT/DEPRECATED), без названия
 // в локализации и без иконки; Customization и ColorPalette (внешность) в инвентарь не кладутся.
 import { plainText } from './plain-text';
@@ -83,11 +85,11 @@ export function pickableItems(cat: Catalog, hasIcon: (id: number) => boolean): P
 }
 
 /** Фильтр по подстроке имени (ру или англ) и группе; сортировка по имени на языке lang. */
-export function filterPickable(list: PickableItem[], query: string, group: string | null, lang: 'ru' | 'en'): PickableItem[] {
+export function filterPickable(list: PickableItem[], query: string, group: string | null, lang: Lang): PickableItem[] {
   const q = query.trim().toLowerCase();
   return list
     .filter((p) => (!group || p.group === group) && (!q || p.search.includes(q)))
-    .sort((a, b) => (lang === 'ru' ? a.ru.localeCompare(b.ru, 'ru') : a.en.localeCompare(b.en, 'en')));
+    .sort((a, b) => cmp(itemLabel(a, lang), itemLabel(b, lang), lang));
 }
 
 // ───────── Склейка дублей и фильтры окна выбора ─────────
@@ -164,11 +166,11 @@ export type PickFilter = { query: string; group: string | null; rarity: string |
  * варианты) или по id (остаются варианты, где есть такой id, в том числе склеенный дубль: он становится item варианта,
  * чтобы выбор отдал именно введённый id). Ячейка без вариантов пропадает; сортировка по имени на языке lang.
  */
-export function filterCells(cells: PickCell[], f: PickFilter, lang: 'ru' | 'en'): PickCell[] {
+export function filterCells(cells: PickCell[], f: PickFilter, lang: Lang): PickCell[] {
   const q = f.query.trim().toLowerCase();
   const out: PickCell[] = [];
   for (const c of cells) {
-    const byName = !q || `${c.ru}\n${c.en}`.toLowerCase().includes(q);
+    const byName = !q || `${c.ru}\n${c.en}\n${cellLabel(c, lang)}`.toLowerCase().includes(q);
     const variants: PickVariant[] = [];
     for (const v of c.variants) {
       if (f.group && v.item.group !== f.group) continue;
@@ -180,7 +182,7 @@ export function filterCells(cells: PickCell[], f: PickFilter, lang: 'ru' | 'en')
     }
     if (variants.length) out.push({ ...c, variants });
   }
-  return out.sort((a, b) => (lang === 'ru' ? a.ru.localeCompare(b.ru, 'ru') : a.en.localeCompare(b.en, 'en')));
+  return out.sort((a, b) => cmp(cellLabel(a, lang), cellLabel(b, lang), lang));
 }
 
 // ───────── Подразделы-семейства ─────────
@@ -304,16 +306,28 @@ export type SetHit = { set: PickSet; parts: PickCell[] };
  * редкость и тир; иначе поиск идёт по частям (имя или id, как в filterCells) и остаются только совпавшие части.
  * Сет без подходящих частей пропадает. Порядок: тир, класс, название на языке lang; части — в порядке слотов.
  */
-export function filterSets(sets: PickSet[], f: Omit<PickFilter, 'group'>, lang: 'ru' | 'en'): SetHit[] {
+export function filterSets(sets: PickSet[], f: Omit<PickFilter, 'group'>, lang: Lang): SetHit[] {
   const q = f.query.trim().toLowerCase();
   const out: SetHit[] = [];
   for (const set of sets) {
-    const byName = !!q && `${set.ru}\n${set.en}`.toLowerCase().includes(q);
+    const byName = !!q && `${set.ru}\n${set.en}\n${pairText(set, lang)}`.toLowerCase().includes(q);
     const order = new Map(set.parts.map((c, i) => [c.key, i]));
     const parts = filterCells(set.parts, { ...f, query: byName ? '' : f.query, group: null }, lang)
       .sort((a, b) => order.get(a.key)! - order.get(b.key)!);
     if (parts.length) out.push({ set, parts });
   }
   return out.sort((a, b) => a.set.tier - b.set.tier || classRank(a.set) - classRank(b.set) ||
-    (lang === 'ru' ? a.set.ru.localeCompare(b.set.ru, 'ru') : a.set.en.localeCompare(b.set.en, 'en')));
+    cmp(pairText(a.set, lang), pairText(b.set, lang), lang));
 }
+
+
+/** Название предмета окна выбора на языке интерфейса: строка игры по ключу, иначе пара ru/en. */
+export function itemLabel(p: PickableItem, lang: Lang): string {
+  if (lang === 'ru') return p.ru;
+  if (lang === 'en') return p.en;
+  const s = p.def.nameKey != null ? locaText(p.def.nameKey, lang)?.replace(/<[^>]*>/g, '').trim() : undefined;
+  return s || p.en;
+}
+/** Название ячейки окна выбора на языке интерфейса (по первому варианту). */
+export const cellLabel = (c: PickCell, lang: Lang): string => (lang === 'ru' ? c.ru : lang === 'en' ? c.en : itemLabel(c.variants[0]!.item, lang));
+const cmp = (a: string, b: string, lang: Lang) => a.localeCompare(b, langInfo(lang).locale);
