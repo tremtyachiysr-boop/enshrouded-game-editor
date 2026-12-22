@@ -1,6 +1,6 @@
 # Enshrouded Game Editor (Save Editor - Map - Trainer)
 
-![Enshrouded Game Editor: character, skill tree and inventory](images/01-character-and-skills.png)
+![Enshrouded Game Editor: character, skill tree, quick access and inventory](images/01-character-and-skills.png)
 
 An unofficial save editor, world map and trainer for single-player [Enshrouded](https://store.steampowered.com/app/1203620/Enshrouded/) on Windows. One exe, no installer, no internet. The interface is in the same 15 languages as the game.
 
@@ -117,45 +117,564 @@ Download from the [latest release](https://github.com/tremtyachiysr-boop/enshrou
 
 You need Windows 10 or 11 (64-bit) and Enshrouded installed on the same computer. The program installs nothing and downloads nothing.
 
----
+The program has three parts. You switch between them with the three blocks at the top of the window:
 
-## What it does
-
-**Save Editor**
-
-- **Character:** level and experience, skill points and the whole skill tree, Shroud Roots and Elixir Wells.
-- **Skill sets:** save a skill tree, load it again or share it as a file.
-- **Inventory and equipment:** add, change, duplicate and delete items; rarity, level, upgrades, gems and dye. Select several slots with Ctrl and Shift.
-- **Recipes:** unlock recipes and change the Flame level of the world.
-- **Chests:** change items, upgrade and enchant chests as in the game. A chest that you named in the game shows its name. **Max stack** sets every stack in a chest to the max.
-- **Backups:** the program copies the save before every write. You restore a copy in the **Backups** window.
-
-**Map**
-
-- The world map with your progress, the fog of war and your Flame Altars.
-- Marker layers: Legendary Items, Epic Items, Bosses, Shroud Roots, Elixir Wells and more.
-- While the game runs, the map shows where your character is.
-- With the trainer on, you teleport to a point on the map or to a Flame Spire platform.
-
-**Trainer** (single-player only)
-
-- Holds health, mana, stamina and other values.
-- Changes damage, experience and movement, and sets the time of day.
-- Workshops finish their whole queue at once, and crops grow to ripe at once.
-- When you switch a function off or close the game, the original values come back.
+| Part | What you do there | When it works |
+|---|---|---|
+| **Save Editor** | Change the character, skills, items, recipes and chests in a save file. | While the game is closed. |
+| **Map** | See the world map, your progress and your Flame Altars. | Always. Your position and teleport need the running game. |
+| **Trainer** | Change values in the running game. | While the game is running. Single-player only. |
 
 ---
 
-## Getting started
+## First steps
 
-1. **Close Enshrouded.** The Save Editor changes saves only while the game is closed.
+1. **Close Enshrouded.** The Save Editor writes saves only while the game is closed.
 2. **Run the exe.** On the first start the program finds your game and reads item data, texts, icons and the map from it. This takes about 2 minutes, once per game version.
-3. **Choose a save.** Steam saves and local saves are in one list. Next time the program opens the save you used last.
-4. **Make a small change first.** For example, add one item. Use a spare character for bigger changes.
-5. **Press Save.** The program copies the old file to the backups and then writes the new one.
-6. **Start the game** and look at the result.
+3. **Read the start page.** It lists what each part does. Tick **Don't show again** to skip this page next time.
+4. **Click Save Editor** at the top. The program opens the first save it finds. Next time it opens the save you used last.
+5. **Choose another save if you need to.** Click the button with the character name at the top left. The **Choose a save** window lists Steam saves and local saves together. **Open file** opens a save from any folder.
 
-For the trainer and the live map: start the game, load your world, then choose **Trainer** at the top of the program.
+   ![Choose a save](images/ui-choose-save.png)
+
+6. **Make a small change first.** For example, click an empty inventory slot and add one item.
+7. **Click Save** at the top right. A window lists what will change. Click **Save** in that window. The program copies the old file to the backups and then writes the new one.
+
+   ![Save changes?](images/ui-save-confirm.png)
+
+8. **Start the game** and look at the result.
+
+For the trainer and for your position on the map: start the game, load your world, then click **Trainer** or **Map** at the top of the program.
+
+---
+
+## Top bar
+
+![Top bar](images/ui-header.png)
+
+| Element | What it does |
+|---|---|
+| **Save Editor** | Opens the save editor with its four tabs: Character, Attributes, Recipes, Chests. While the game is running this block is off. |
+| **Map** | Opens the world map. |
+| **Trainer** | Opens the trainer. While the game is closed this block is off. Point at it to see why. |
+| **Backups** | Opens the list of backup copies of the open save. |
+| **Save** | Writes all your changes to the save files. It is gold when there are changes to write. |
+| Line under **Save** | Says why **Save** is off: *No changes*, *Close Enshrouded to save*, *The skill tree has errors*. |
+
+**Backups** and **Save** are shown only in the Save Editor.
+
+### Bottom bar
+
+![Bottom bar](images/ui-status-bar.png)
+
+| Element | What it does |
+|---|---|
+| Language button (left) | Opens the list of the 15 languages. |
+| Message next to it | The result of the last save: where the backup is, or why the save was not written. |
+| **Trainer off / Trainer active** (centre) | Shows whether the trainer is on and how many functions it holds. |
+| **About** with the version (right) | Opens the About window: program version and the game version the program is made for. |
+
+---
+
+## Mouse and keys
+
+| Action | What it does |
+|---|---|
+| **Ctrl + Z** | Undoes the last change. On the Chests tab it undoes chest changes. |
+| **Ctrl + Y** or **Ctrl + Shift + Z** | Brings the undone change back. |
+| **Esc** | Closes the open window or menu. Collapses the skill tree or the map from the whole window. |
+| **Enter** in a number field | Applies the number you typed. |
+| **Click** on a slot | Filled slot: opens the Item window. Empty slot: opens the item list. |
+| **Right-click** on a slot | Opens the slot menu. |
+| **Ctrl + click** on a slot | Adds the slot to the selection or removes it. |
+| **Shift + click** on a slot | Selects all slots from the last clicked one to this one. |
+| **Drag** an item | Moves it to another slot. |
+| **Click** on a skill | Buys the skill or adds one level. |
+| **Right-click** on a skill | Removes one level. |
+| **Mouse wheel** on the skill tree or the map | Zooms in and out. |
+| **Double-click** on the map | Zooms in. With **Shift**: zooms out. |
+| **Right-click** on the map | Opens **Teleport here** (the trainer must be on). |
+
+Undo works until you click **Save**.
+
+---
+
+## Character tab
+
+The first tab of the Save Editor. Left column: save and equipment. Middle: skill tree, quick access and inventory. Right column: level, skill points, Shroud Roots and Elixir Wells.
+
+### Skill tree
+
+![Skill tree on the whole window](images/ui-skill-tree.png)
+
+- **Click** a skill to buy it. A skill with levels (0/3) gets one more level with each click.
+- **Right-click** a skill to remove one level.
+- **Drag** the tree with the mouse to move it. **Mouse wheel** zooms.
+- When the program refuses a click, a short note next to the skill says why: *Not enough points*, *Not connected to owned nodes*, *Would break the tree: other nodes hang on this one*.
+- A small green mark with **+1** or **+2** next to a skill is a bonus from the equipment the character wears.
+
+Point at a skill to read its name, its level and what it gives:
+
+![Skill hint](images/ui-skill-tooltip.png)
+
+Three buttons sit in the corners of the tree:
+
+![Skill tree buttons and the Skill sets menu](images/ui-skill-sets-menu.png)
+
+| Button | What it does |
+|---|---|
+| Top left, triangle | Opens the **Skill sets** menu. |
+| Top right, corners | Opens the tree on the whole program window. Click it again or press **Esc** to go back. |
+| Bottom right, arrow | Makes the tree taller and the inventory shorter, and back. The program remembers your choice. |
+
+**Skill sets** keep whole trees so that you switch builds in two clicks:
+
+| Menu line | What it does |
+|---|---|
+| **Save tree as a set** | Saves the current tree under a name you type. |
+| **Load a set** | Replaces the character's tree with a saved set. The window shows how many points the set needs and how many you have. **Undo** brings the old tree back. |
+| **Rename or delete** | Changes the name of a set or deletes it. |
+| **Save to file** | Writes a set to a file that you give to a friend. |
+| **Open from file** | Adds a set from such a file to your list. |
+
+The list of sets is one for all characters.
+
+### Progress
+
+<table><tr><td valign="top" width="320">
+
+<img src="images/ui-progress.png" alt="Progress block" width="300">
+
+</td><td valign="top">
+
+| Element | What it does |
+|---|---|
+| Level with **−** and **+** | Changes the character level. Click the number to type a level. |
+| Bar and **Experience points** | Experience on the way to the next level. |
+| **Available** / **Spent** | Skill points that are free and skill points in the tree. |
+| **Remove extra skills** | Removes skills that you do not have enough points for and fixes errors in the tree. Nothing else changes. |
+| **Reset all skills** | Removes all skills and frees the points. The program asks first. |
+| **Undo** | Undoes the last change. The same as **Ctrl + Z**. |
+| List at the bottom | Constitution, Spirit, Endurance, Strength, Dexterity and Intelligence that the tree gives. |
+
+When more points are spent than the character has, a red **+N over** mark appears and **Save** is off until you remove skills or add points.
+
+</td></tr></table>
+
+### Shroud Roots and Elixir Wells
+
+<table><tr><td valign="top" width="320">
+
+<img src="images/ui-roots-wells.png" alt="Shroud Roots and Wells block" width="300">
+
+</td><td valign="top">
+
+Each Shroud Root gives 1 skill point and each Elixir Well gives 3.
+
+| Switch | What it does |
+|---|---|
+| **All Shroud Roots** | On: marks every Root as done and adds the points. Off: puts the Roots back as they were in the save. |
+| **All Elixir Wells** | The same for the Wells. |
+
+The text under each switch says how many you found and how many points the switch adds.
+
+Roots and Wells that you turn on count as done in the game, and Steam gives the achievements for them. Steam achievements cannot be taken back.
+
+</td></tr></table>
+
+### Equipment
+
+<table><tr><td valign="top" width="320">
+
+<img src="images/ui-equipment.png" alt="Save button and equipment" width="300">
+
+</td><td valign="top">
+
+The button at the top shows the open save and its source: Steam, local or file. Click it to choose another save.
+
+Below it are the equipment slots:
+
+- **Armor:** head, chest, arms, legs, feet and shield.
+- **Accessories:** two rings.
+- **Gear:** grappling hook, glider and backpack.
+- **Appearance:** the five look-only slots. Click the title to fold this row.
+
+**Click** a filled slot to open the Item window. There, **Unequip** moves the item to the first free inventory slot and **Replace** opens the list of items that fit this slot.
+
+**Click** an empty slot to choose an item for it. The list shows only items that fit: helmets for the head, rings for a ring slot.
+
+**Drag** an item between the equipment and the inventory to put it on or take it off.
+
+</td></tr></table>
+
+### Quick access and inventory
+
+![Quick access and inventory](images/ui-inventory.png)
+
+**Quick access** is the game's action bar: two pages of 8 slots. On a narrow window the two small buttons on the right switch the page.
+
+**Inventory** shows the 24 slots of the character and the slots of the backpack that the character wears. The number at the top right is filled slots out of all slots.
+
+- **Click** an item: the Item window opens.
+- **Click** an empty slot: the item list opens.
+- **Drag** an item to an empty slot to move it, to another item to swap them, or to the same stackable item to join the stacks.
+- **Point** at an item to read what it does.
+
+<img src="images/ui-item-tooltip.png" alt="Item hint" width="330">
+
+**Right-click** opens the slot menu. It works in quick access, in the inventory and in chests.
+
+<img src="images/ui-cell-menu.png" alt="Menu of a slot with an item" height="190"> <img src="images/ui-cell-menu-empty.png" alt="Menu of an empty slot" height="190">
+
+| Menu line | What it does |
+|---|---|
+| **Add** | Empty slot. Opens the item list. |
+| **Add several** | Empty slot. You tick many items and add them all at once. |
+| **Copy** | Remembers the item. |
+| **Paste** | Empty slot. Puts the copied item here. |
+| **Duplicate** | Puts a full stack of the item into the first free slot. |
+| **Max stack** | Fills the stack. |
+| **Delete** | Removes the item at once, without a question. **Ctrl + Z** brings it back. |
+
+---
+
+## Item window
+
+Click any item in the equipment, quick access, inventory or a chest.
+
+![Item window](images/ui-item-window.png)
+
+The left side shows the item as the game describes it. It changes at once when you change a field on the right.
+
+The window shows only the fields that this item has:
+
+| Field | What it does |
+|---|---|
+| **Quantity** | Size of the stack. **Max** sets the full stack. |
+| **Rarity** | Common, Uncommon, Rare, Epic or Legendary. Rarities that the game does not give to this item are grey. |
+| **Level** | Item level. The line below shows the base level, the upgrades and the cap. |
+| **Upgrades** | Number of upgrades. Each upgrade unlocks the next line in the list on the left. |
+| **Durability** | Current durability. **Repair** sets it to full. |
+| **Liquid** | Shown for items that hold a liquid. **Refill** fills it. |
+| **Gem** and **Gem level** | The gem in the weapon. **None** takes it out. |
+| **Dye** | The colour of an armour piece. **No dye** removes it. |
+
+| Button | What it does |
+|---|---|
+| **Duplicate** | Puts a copy into the first free slot. |
+| **Unequip** / **Replace** | Shown for equipment instead of **Duplicate**. |
+| **Delete** | Removes the item at once. **Ctrl + Z** brings it back. |
+| **Done** | Closes the window. Changes are already applied. |
+
+## Item list
+
+Click an empty slot, or choose **Add** in the slot menu.
+
+![Choose an item](images/ui-item-picker.png)
+
+| Element | What it does |
+|---|---|
+| Search field | Type a part of the name. The list shows matching items. |
+| **Type** | Weapons, Equipment, Sets, Ammo, Supplies, Tools, Materials, Building, Furniture & Decor, Farm, Collections, Miscellaneous. |
+| **Rarity** | Shows items of one rarity. The new item gets this rarity if the game gives it to the item. |
+| **Tier** | Shows items of one tier, T0 to T7. |
+| Item with a number in the corner | The item has several variants. Click it to see them and choose one. |
+| **Quantity** | Shown for stackable items. |
+| **Add** | Puts the chosen item into the slot. |
+
+Point at an item in the list to read what it does.
+
+With **Type: Sets** the list shows armour sets. **Add set** puts all pieces of a set into free inventory slots.
+
+**Add several** in the slot menu opens the same list with ticks. Click items to tick them, then click **Add: N**. Stackable items come as full stacks. The line at the bottom shows how many you ticked and how many free slots there are.
+
+![Pick several items](images/ui-pick-several.png)
+
+---
+
+## Selecting several slots
+
+It works in the inventory and in chests, the same way as in Windows.
+
+![Several slots selected in the inventory](images/ui-multi-select.png)
+
+1. **Ctrl + click** an item to add it to the selection. **Ctrl + click** it again to remove it.
+2. **Shift + click** selects every item from the last clicked slot to this one.
+3. Selected slots get a frame and a tick. A bar with buttons appears above the slots when two or more are selected.
+
+| Button | What it does |
+|---|---|
+| **Max stack** | Fills every selected stack. |
+| **Duplicate** | Puts a full-stack copy of every selected item into free slots. If there are not enough free slots, the button is off and a line says how many are needed. |
+| **Delete** | Removes all selected items. The program asks first. |
+| **Clear selection** | Removes the ticks. The items stay. |
+
+![Delete items](images/ui-delete-confirm.png)
+
+---
+
+## Attributes tab
+
+![Attributes tab](images/ui-attributes.png)
+
+This tab shows the final numbers of the character, counted from the level, the skill tree and the equipment in the save. Nothing here is changed by hand: change the level, skills or items on the Character tab and the numbers follow.
+
+- **Left:** character level and experience, Flame level, health, mana, stamina, damage bonuses, oxygen and the Shroud values.
+- **Right:** three pages. **Primary** has the six attributes, regeneration and other values. **Damage** has damage by type. **Protection** has armour and resistances.
+
+---
+
+## Recipes tab
+
+![Recipes tab](images/ui-recipes.png)
+
+**Left side**
+
+| Element | What it does |
+|---|---|
+| **World** | The world whose recipes you see. |
+| **Unlocked / Locked / Need Flame** | How many recipes are in each state. |
+| **Flame level** with **−** and **+** | Changes the Flame level of the world. Recipes of a higher Flame level become available in the game. |
+| **Unlock all recipes** | Unlocks every locked recipe. The program asks first and shows the count. |
+| **Forget all recipes** | Locks the recipes again. Starting recipes and recipes from the story and the settlers stay. |
+| List of stations | Shows the recipes of one station. The numbers are unlocked recipes out of all. |
+
+**Right side**
+
+| Element | What it does |
+|---|---|
+| Search field | Finds a recipe by item, ingredient or station. |
+| **All / Unlocked / Need Flame / Locked** | Shows recipes in one state. |
+| Recipe row | The result, the station and the ingredients with amounts. Point at an icon to read about the item. |
+| **Unlock** | Unlocks this recipe. |
+| **Unlocked**, **Needs Flame level N** | The state of the recipe. These are labels, not buttons. |
+| **Unlock all at this station** | Shown when you choose one station. |
+
+![Unlock recipes?](images/ui-recipes-unlock-confirm.png)
+
+Recipes are kept in the character file and in the world file. **Save** writes both and makes a backup of both.
+
+---
+
+## Chests tab
+
+![Chests tab](images/ui-chests.png)
+
+**Left side**
+
+| Element | What it does |
+|---|---|
+| **World** | The world whose chests you see. Click it to choose another world. |
+| **New world name** | Type a new name for the world. |
+| **Find item** | Searches all chests of the world. |
+| List of chests | Click a chest to open it. The numbers are filled slots out of all slots. A chest that you named in the game shows that name. |
+
+**Choosing the world.** A world in the game has its own number, and it is not tied to the character. If the save folder has one world, the program opens it. If there are several, click **World** and choose one. The program remembers the world for this character. The Map, the Recipes tab and the Backups window use the same world.
+
+![Choose a world](images/ui-choose-world.png)
+
+**Right side.** A chest works like the inventory: click, right-click, drag, Ctrl and Shift do the same things.
+
+![A chest with several slots selected](images/ui-chest-multi-select.png)
+
+| Element | What it does |
+|---|---|
+| **+** slot after the last slot | Upgrades the chest to the next size. Point at it to see how many slots the chest gets. Shown for chests that the game lets you upgrade. |
+| **Enchant** | Turns a plain chest into a magic chest. The items stay. Shown for plain chests. |
+| **Max stack** (gold, under the chest) | Fills every stack in this chest. |
+| **View only** | The program shows this chest and does not change it. Point at the label to read why. |
+
+**Find item** shows every chest and slot where the item is, with the amount. Click a line to open that chest.
+
+![Search in all chests](images/ui-chest-search.png)
+
+Chest changes are written by the same **Save** button at the top. **Discard changes** on the left drops all chest changes that are not saved yet.
+
+---
+
+## Map
+
+![Map](images/ui-map.png)
+
+The map shows the places of the game world and what your character has done there. It reads the save and changes nothing in it. While the map is open and the game saves, the map reads the save again and shows the new progress.
+
+**Moving around**
+
+- **Drag** the map to move it. **Mouse wheel** zooms. **Double-click** zooms in, **Shift + double-click** zooms out.
+- **Point** at a marker to read the region, the place and its state: *Completed*, *Found* or *Not found*. A place that gives skill points shows how many.
+
+![Marker hint](images/ui-map-tooltip.png)
+
+**Buttons at the top right of the map**
+
+<table><tr><td valign="top" width="80">
+
+<img src="images/ui-map-tools.png" alt="Map buttons" width="60">
+
+</td><td valign="top">
+
+| Button | What it does |
+|---|---|
+| **+** | Zooms in. |
+| **−** | Zooms out. |
+| Square with a dot | Shows the whole map. |
+| Corners | Opens the map on the whole program window. Click it again or press **Esc** to go back. |
+| Cloud | Turns the fog of war on and off. With the fog on, places you have not discovered are dimmed. |
+
+</td></tr></table>
+
+**Left side**
+
+| | |
+|---|---|
+| <img src="images/ui-map-markers.png" alt="Online switch and marker list" width="300"> | <img src="images/ui-map-display.png" alt="Display switches" width="300"> |
+
+| Element | What it does |
+|---|---|
+| Save button | The save whose progress the map shows. |
+| **Online** | While the game runs, shows where your character is. Turn it on again after each start of the program. |
+| **Found / Completed** | Your progress for the markers that are on. |
+| **Show all / Hide all** | Turns all marker groups on or off. |
+| Marker groups | Click a group to show or hide it. The numbers are found places out of all. Among the groups: Shroud Roots, Elixir Wells, Dungeons, Settlements, Enemy Camps, Collections, Legendary Items, Epic Items, Bosses and Place Names. |
+| **Region names**, **Region borders** | Shows or hides them on the map. |
+| **Hide completed** | Hides places that are done. |
+| **Discovered places only** | Shows only places you have found. |
+| **Not found yet only** | Shows only places you have not found. |
+
+**Map on the whole window.** The filter is hidden. The button at the top left of the map opens it, and it stays on the left.
+
+![Map on the whole window with the filter open](images/ui-map-full-window.png)
+
+**Teleport.** Start the game, load your world, turn the trainer on (**Trainer** → **Activate**) and turn **Online** on. Then **right-click** a point on the map and click **Teleport here**. A right-click next to an Ancient Spire or your Flame Altar lands the character on its platform.
+
+---
+
+## Trainer
+
+The trainer changes values in the running game. It is for single-player. Start the game, load your world and click **Trainer** at the top.
+
+**Connection & safety**
+
+| Element | What it does |
+|---|---|
+| **Game is running / Game is not running** | Shows whether the program sees the game. |
+| **Activate** | Turns the trainer on. Before the first activation the program copies your saves. All other switches work only while **Activate** is on. |
+
+If a mod or another program has already changed the running game, the program tells you and asks whether to turn the trainer on at your own risk.
+
+**Player**
+
+| Switch | What it does while it is on |
+|---|---|
+| **Health** | Keeps health full. The character does not die. |
+| **Mana**, **Stamina** | Keeps them full. |
+| **Unlimited focus** | Keeps focus full. |
+| **Time in the Shroud** | Keeps the Shroud timer full. |
+| **Oxygen** | Keeps oxygen full under water. |
+| **Body Heat** | Keeps body heat full in the cold. |
+| **Comfort (level)** | Holds the comfort level that you set, from 0 to 255. |
+
+**Workshops and crops**
+
+| Switch | What it does while it is on |
+|---|---|
+| **Instant production** | Production stations finish the whole queue at once, as long as you have the materials. |
+| **Instant growth** | Plants grow to ripe at once, or up to the growth limit if you set one. |
+
+The game clock, day and night and the world settings stay as they are.
+
+**Combat**
+
+| Row | What it does |
+|---|---|
+| **Critical Strike Chance** | Holds the chance you set, from 0% to 75%. |
+| **Critical Strike Damage** | Multiplies it, from ×1 to ×50. |
+| **Melee Damage**, **Ranged & Dagger Damage**, **Magic Damage** | Multiplies the damage, from ×0.1 to ×50. |
+| **Bow draw time (multiplier)** | From ×0.1 to ×1. ×0.5 draws the bow twice as fast. |
+
+**Inventory**
+
+| Row | What it does |
+|---|---|
+| **Unlimited durability** | Items do not lose durability. |
+| **Max stack** → **Apply** | Fills every stack in the bag once. |
+
+**Experience & level**
+
+| Row | What it does |
+|---|---|
+| **Level**, **Experience** | Show the values from the game. |
+| **Add experience** → **Apply** | Adds the number you typed, once. It stops just below the next level; the game gives the level with the next experience you earn. |
+| **Experience multiplier** | Multiplies the experience you earn, from ×1 to ×10. |
+
+**Movement**
+
+| Row | What it does |
+|---|---|
+| **No fall damage** | Falls do not hurt. |
+| **Unlimited gliding** | Glide with no time limit. |
+| Speed row | Multiplies the movement speed, from ×1 to ×3. |
+
+**World**
+
+| Row | What it does |
+|---|---|
+| **Time of day** | **Dawn**, **Morning**, **Noon**, **Evening**, **Night**. One click moves the game clock forward to that time. |
+
+**How the rows work**
+
+- A row with a number has **−** and **+** and a switch. Set the number, then turn the switch on. You can also type a number, for example ×2.5.
+- Switches stay on when the character dies, teleports or loads another place.
+- When you turn a switch off or close the game, the game's own value comes back.
+- The centre of the bottom bar shows **Trainer active** and the number of functions that are on.
+- If the trainer turns a function off by itself, a window says which one and why.
+
+---
+
+## Backups
+
+The program copies a save file before every write. Click **Backups** at the top of the Save Editor to see the copies.
+
+![Backups window](images/ui-backups.png)
+
+| Element | What it does |
+|---|---|
+| **Character / World** switch | Shows the copies of the character file or of the world file. |
+| Row | Date and time, who made the copy and its size. **Editor backup** is made by the program before a write. **Game backup** is made by the game when it saves. |
+| **Restore** | Puts this copy in place of the current file. The program asks first and copies the current file too. It is off while the game is running. |
+| **Open folder** | Opens the folder with the copies in Windows Explorer. |
+
+![Restore from a backup](images/ui-backups-restore-confirm.png)
+
+After a restore a window says which file was restored and from which copy.
+
+The copies are in `Documents\Enshrouded-Backups\enshrouded-editor`. For each save file the program keeps the very first copy and the 50 newest ones.
+
+---
+
+## Languages
+
+<table><tr><td valign="top" width="240">
+
+<img src="images/ui-languages.png" alt="Language list" width="220">
+
+</td><td valign="top">
+
+Click the button at the bottom left and choose one of the 15 languages of the game: English, Deutsch, Español, Français, Italiano, Polski, Português (Brasil), Türkçe, Русский, Українська, ไทย, 日本語, 简体中文, 繁體中文, 한국어.
+
+The program starts in English and remembers your choice. Names of items, skills, recipes and places come from your game, so they read the same as in the game.
+
+</td></tr></table>
+
+---
+
+## About window
+
+Click **About** at the bottom right.
+
+<img src="images/ui-about.png" alt="About window" width="560">
+
+It shows the program version and the Steam build and game version the program is made for. Write these two lines in a bug report.
 
 ---
 
@@ -180,9 +699,14 @@ For the trainer and the live map: start the game, load your world, then choose *
 | What you see | What to do |
 |---|---|
 | The first start stops with an error | The window shows the reason. The same text is in `first-run.log` in `%LOCALAPPDATA%\local.enshrouded.editor`. If you use mods that change game files, follow the steps under **Using mods**. |
-| The program does not find the game | Choose the Enshrouded folder inside your Steam library when the program asks for it. |
-| The **Save** button is off | The game is running. Close the game and save again. |
-| A change looks wrong in the game | Close the game, open **Backups** and restore the copy made before that change. |
+| The program does not find the game | Click **Choose folder** and choose the Enshrouded folder inside your Steam library. It is the folder with `enshrouded.exe`. |
+| **Save Editor** at the top is off | The game is running. Close the game. |
+| **Trainer** at the top is off | The game is closed. Start the game and load your world. |
+| **Save** is off, the line under it says *Close Enshrouded to save* | The game is running. Close the game and click **Save**. |
+| **Save** is off, the line under it says *The skill tree has errors* | More skill points are spent than the character has. Click **Remove extra skills** or add points. |
+| A window says the save file is marked read-only | In Windows, open the properties of the save file, clear **Read-only** and click **Save** again. |
+| The Chests tab asks to choose a world | Click **World** and choose your world. |
+| A change looks wrong in the game | Close the game, click **Backups** and restore the copy made before that change. |
 
 ### Using mods
 
@@ -219,10 +743,14 @@ Open an [issue](https://github.com/tremtyachiysr-boop/enshrouded-game-editor/iss
 
 ---
 
-## Safety notes
+## Safety
 
-- Edit saves only when the game is closed. The program checks that the file did not change since you opened it.
-- A backup is made before every write.
+- The Save Editor writes saves only while the game is closed.
+- Before every write the program copies the old file to the backups.
+- Before a write the program checks that the file is the same as when you opened it. If the game saved it in between, the program does not write and asks you to open the save again.
+- **Save** shows a list of changes first, and nothing is written until you confirm.
+- Parts of a save that the program does not know stay as they are.
+- The trainer copies your saves before its first activation.
 - Try new things on a spare character first.
 - Use the program at your own risk.
 
@@ -230,8 +758,9 @@ Open an [issue](https://github.com/tremtyachiysr-boop/enshrouded-game-editor/iss
 
 The program and this repository contain no game materials. The program reads item data, texts, icons, interface pictures, fonts and the map from your installed Enshrouded and keeps them only on your computer, in `%LOCALAPPDATA%\local.enshrouded.editor\game-assets`. Game files are only read, never changed.
 
-<details>
-<summary><h2>For developers</h2></summary>
+---
+
+## For developers
 
 ### Game version support files
 
@@ -297,7 +826,7 @@ cargo deny check licenses
 - `support/` - published game version support files
 - `test/` - Vitest tests and small test saves
 
-</details>
+---
 
 ## Licence
 
