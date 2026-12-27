@@ -14,6 +14,7 @@ use serde::Serialize;
 
 use super::daytime::{self, Daytime, TodOutcome};
 use super::fall::{fall_once, landing_once, FallOutcome};
+use super::fish::{fish_once, FishState};
 use super::hold::{hold_once, MemWrite, Refuse};
 use super::instant::{instant_once, InstantState, Kind};
 use super::inv::{durability_once, durability_selfcheck, stacks_once};
@@ -122,6 +123,8 @@ pub const ALL_HOLDS: &[&str] = &[
     TIME_OF_DAY,
     // Станции производства и растения сразу до готового (18.12, instant.rs):
     INSTANT_PRODUCTION, INSTANT_GROWTH,
+    // Рыба ловится сразу (23.12, fish.rs):
+    INSTANT_CATCH,
 ];
 /// Через сколько тиков (≈1 с) повторять самопроверку раскладки подстроенного профиля, если она не прошла.
 const SELFCHECK_RETRY_TICKS: u32 = 10;
@@ -189,6 +192,8 @@ pub const DURABILITY: &str = "durability";
 /// «Моментальное производство» и «Моментальный рост» — станции и растения мира своего игрока (instant.rs).
 pub const INSTANT_PRODUCTION: &str = "instantProduction";
 pub const INSTANT_GROWTH: &str = "instantGrowth";
+/// «Моментальный улов» — рыбалка своего игрока (fish.rs).
+pub const INSTANT_CATCH: &str = "instantCatch";
 pub const STACKS: &str = "stacks";
 
 /// Состояние на время одного подключения к игре: дескриптор записи и запомненные rootId.
@@ -198,6 +203,8 @@ pub struct Run {
     roots: BTreeMap<String, u32>,
     /// «Моментальное производство» и «Моментальный рост»: найденные сущности и что им записали.
     instant: BTreeMap<String, InstantState>,
+    /// «Моментальный улов»: записали ли уже этой рыбе.
+    fish: FishState,
     /// Сколько тиков подряд не сходится самопроверка (новая версия игры).
     self_check: BTreeMap<String, u32>,
     /// Функции «держать слот»: что записали и что было до нас (для «× k» и восстановления).
@@ -502,6 +509,7 @@ impl Run {
         self.landing = self.landing.saturating_sub(1);
         self.roots.clear();
         self.instant.clear();
+        self.fish = FishState::default();
         self.checked.clear();
         self.check_wait = 0;
         self.strikes.clear();
@@ -625,6 +633,7 @@ impl Run {
             self.writer = None;
             self.roots.clear();
             self.instant.clear();
+            self.fish = FishState::default();
             c.holds.clear();
         } else {
             let d = decide_write(&Inputs {
@@ -941,6 +950,38 @@ impl Run {
                         }
                         let st = self.instant.entry(id.clone()).or_default();
                         match instant_once(mem, w.as_ref(), &profile.ecs, client, worlds, ty, kind, st) {
+                            Ok(_) => {
+                                self.roots.insert(id.clone(), 0);
+                                grace_ok(&mut self.strikes, &id);
+                            }
+                            Err(e) if type_missing(mem, profile, client, worlds, &e, &[ty.hash]) => {
+                                drop_hold(&mut c.holds, &mut self.implied_off, &mut eff, &id);
+                                self.roots.remove(&id);
+                                self.unavail.insert(id.clone());
+                                self.notice = Some(off_notice(profile, &id, &self.unavail));
+                            }
+                            Err(e) if soft(&e) => {}
+                            Err(e) if grace(&mut self.strikes, &mut self.roots, &mut self.slots, &id, &e) => {}
+                            Err(e) => {
+                                drop_hold(&mut c.holds, &mut self.implied_off, &mut eff, &id);
+                                self.roots.remove(&id);
+                                self.notice = Some(format!("{id}: выключено — {e:?}"));
+                            }
+                        }
+                        continue;
+                    }
+                    if id == INSTANT_CATCH {
+                        // «Моментальный улов»: свой ServerFishing, одна запись на рыбу (fish.rs). Вернуть нечего.
+                        let (ok, verified) = if self.unavail.contains(&id) { (false, false) } else { feature_ok_in(profile, &id, &self.checked) };
+                        let Some(ty) = profile.ecs.server_fishing.as_ref().filter(|_| ok) else {
+                            drop_hold(&mut c.holds, &mut self.implied_off, &mut eff, &id);
+                            self.notice = Some(off_notice(profile, &id, &self.unavail));
+                            continue;
+                        };
+                        if !verified {
+                            unverified.push(id.clone());
+                        }
+                        match fish_once(mem, w.as_ref(), &profile.ecs, client, worlds, ty, &mut self.fish) {
                             Ok(_) => {
                                 self.roots.insert(id.clone(), 0);
                                 grace_ok(&mut self.strikes, &id);

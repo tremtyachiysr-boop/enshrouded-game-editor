@@ -17,6 +17,19 @@ export function fogFromPayload(p: Uint8Array | undefined): Uint8Array | null {
   return p && p.length === FOG_HEADER + FOG_SIDE * FOG_SIDE ? p.subarray(FOG_HEADER) : null;
 }
 
+let allOpen: Uint8Array | null = null;
+/** Туман, открытый целиком (255 везде), — вид карты после «Открыть всю карту» до записи. Один общий массив: не менять. */
+export function openFog(): Uint8Array {
+  allOpen ??= new Uint8Array(FOG_SIDE * FOG_SIDE).fill(255);
+  return allOpen;
+}
+
+/** Весь туман уже открыт (каждая клетка 255). */
+export function fogAllOpen(fog: Uint8Array): boolean {
+  for (const b of fog) if (b !== 255) return false;
+  return true;
+}
+
 export function characterProgress(opened: OpenedSave): { knowledge: KnowledgeBlock; fog: Uint8Array | null } {
   const body = opened.model ? bodyOf(opened.model, 'player_knowledge', 'knowledge') : undefined;
   if (!body) throw new Error('unreadable|player_knowledge not parsed');

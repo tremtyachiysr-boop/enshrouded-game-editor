@@ -108,6 +108,9 @@ export function worldChanged(doc: WorldDocument): boolean {
 
 /** Новая модель файла мира: меняются только знания мира, остальные блоки — как в файле. */
 export function saveWorld(doc: WorldDocument): SaveModel {
-  if (doc.readOnly) throw new Error(`doc-read-only|${doc.readOnly}`);
-  return withBody(doc.model, 'world_knowledge', { kind: 'knowledge', ...knowledgeToModel(doc.knowledge) });
+  const file = `файл мира ${doc.path.split(/[\\/]/).pop() ?? doc.path}`;
+  if (doc.readOnly) throw new Error(`doc-read-only|${file}; блок ${doc.readOnly}`);
+  let k: ReturnType<typeof knowledgeToModel>;
+  try { k = knowledgeToModel(doc.knowledge); } catch (e) { throw new Error(`edit-invalid|${file}; блок world_knowledge: ${e instanceof Error ? e.message : String(e)}`); }
+  return withBody(doc.model, 'world_knowledge', { kind: 'knowledge', ...k });
 }

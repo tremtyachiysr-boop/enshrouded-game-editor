@@ -9,26 +9,31 @@ const APP_ID: &str = "1203620";
 
 /// Запущен ли процесс с одним из имён: снимок списка процессов (только имена; процессы не открываются).
 /// Снимок не получен — ошибка (`game-check-failed|…`): записи это не разрешает.
-fn running_checked(names: &[&str]) -> Result<bool, String> {
+fn running_checked(names: &[&'static str]) -> Result<bool, String> {
+    running_which(names).map(|n| n.is_some())
+}
+
+/// Какой из процессов `names` запущен (первый по списку); `None` — ни один.
+fn running_which(names: &[&'static str]) -> Result<Option<&'static str>, String> {
     #[cfg(windows)]
     {
-        for n in names {
+        for &n in names {
             let pids = ens_live::live::process::find_pids(n).map_err(|e| format!("game-check-failed|{n}: {e:?}"))?;
             if !pids.is_empty() {
-                return Ok(true);
+                return Ok(Some(n));
             }
         }
-        Ok(false)
+        Ok(None)
     }
     #[cfg(not(windows))]
     {
         let _ = names;
-        Ok(false)
+        Ok(None)
     }
 }
 
 /// Для чтения и подсказок: сбой проверки считается «не запущена» (файл при этом не меняется).
-fn any_running(names: &[&str]) -> bool {
+fn any_running(names: &[&'static str]) -> bool {
     running_checked(names).unwrap_or(false)
 }
 
@@ -39,17 +44,26 @@ pub fn is_running() -> bool {
 const GAME: [&str; 1] = ["enshrouded.exe"];
 const GAME_OR_SERVER: [&str; 2] = ["enshrouded.exe", "enshrouded_server.exe"];
 
-/// Перед записью: игра закрыта (`world` — и выделенный сервер: он держит мир и перезапишет его). Запущена — `game-running`;
-/// проверить не вышло — `game-check-failed|…`: без проверки сейв не пишется.
+/// Перед записью: игра закрыта (`world` — и выделенный сервер: он держит мир и перезапишет его). Запущена —
+/// `game-running|<имя процесса>` (`enshrouded.exe` или `enshrouded_server.exe`); проверить не вышло —
+/// `game-check-failed|…`: без проверки сейв не пишется. Ту же проверку до записи даёт команда [`save_check`].
 pub fn ensure_closed(world: bool) -> Result<(), String> {
-    closed_or_err(running_checked(if world { &GAME_OR_SERVER } else { &GAME }))
+    closed_or_err(running_which(if world { &GAME_OR_SERVER } else { &GAME }))
 }
 
-fn closed_or_err(state: Result<bool, String>) -> Result<(), String> {
+fn closed_or_err(state: Result<Option<&str>, String>) -> Result<(), String> {
     match state? {
-        true => Err("game-running".into()),
-        false => Ok(()),
+        Some(name) => Err(format!("game-running|{name}")),
+        None => Ok(()),
     }
+}
+
+/// Можно ли сейчас записать сейв: ровно та проверка, что делает сама запись ([`ensure_closed`]).
+/// `world` — запись затронет и файл мира (тогда мешает и выделенный сервер). Для кнопки «Сохранить»:
+/// `Ok` — можно; ошибка — тот же код, что вернула бы запись.
+#[tauri::command(async)]
+pub fn save_check(world: bool) -> Result<(), String> {
+    ensure_closed(world)
 }
 
 #[tauri::command(async)]
@@ -153,10 +167,15 @@ mod closed_tests {
     /// С10: сбой проверки «запущена ли игра» запись не разрешает.
     #[test]
     fn failed_check_refuses_write() {
-        assert_eq!(closed_or_err(Ok(false)), Ok(()));
-        assert_eq!(closed_or_err(Ok(true)).unwrap_err(), "game-running");
+        assert_eq!(closed_or_err(Ok(None)), Ok(()));
+        assert_eq!(closed_or_err(Ok(Some("enshrouded.exe"))).unwrap_err(), "game-running|enshrouded.exe");
+        // сервер мешает записи мира тем же кодом, в подробностях — его имя
+        assert_eq!(closed_or_err(Ok(Some("enshrouded_server.exe"))).unwrap_err(), "game-running|enshrouded_server.exe");
         assert!(closed_or_err(Err("game-check-failed|x".into())).unwrap_err().starts_with("game-check-failed|"));
         // на этой машине снимок процессов получается
         assert!(running_checked(&GAME).is_ok());
+        // кнопка и запись проверяют одно и то же
+        assert_eq!(save_check(true).is_ok(), ensure_closed(true).is_ok());
+        assert_eq!(save_check(false).is_ok(), ensure_closed(false).is_ok());
     }
 }

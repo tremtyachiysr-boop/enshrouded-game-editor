@@ -384,11 +384,26 @@ const CHEST_PLAIN: u8 = 0x01;
 const CHEST_NAMED: u8 = 0x09;
 const NAME_KEY_LEN: usize = 8;
 
+/// Вместимость сундука по его записи: байт рядов × 8. Префаб обязан быть сундуком из таблицы
+/// [`STORAGE`]; если размер не как в таблице (сундук увеличен модом), дополнительно обязательна
+/// привязка [`anchor_ok`] — байты перед записью, как у всех сундуков образцов. Так случайное
+/// совпадение байт внутри другой сущности не принимается за сундук «другого размера».
+fn capacity_at(b: &[u8], o: usize, rows: usize, cat: &Catalog, version: u32) -> Option<u16> {
+    let usual = cat.capacity(get_u32(b, o))?;
+    let rows = *b.get(rows)?;
+    if rows == 0 {
+        return None;
+    }
+    let capacity = u16::from(rows) * 8;
+    (capacity == usual || anchor_ok(b, o, version)).then_some(capacity)
+}
+
 /// Сундук с префабом на позиции `o`, если всё сходится:
-/// байт перед префабом `01` или `09` (тогда за префабом 8 байт ключа названия); префаб — известный сундук; байт рядов = вместимость / 8;
+/// байт перед префабом `01` или `09` (тогда за префабом 8 байт ключа названия); префаб — известный сундук;
+/// вместимость — байт рядов × 8 ([`capacity_at`]: размер не как в таблице — только при привязке как у сундуков);
 /// `n` не больше вместимости; каждая запись разбирается, id предмета известен, флаги известны;
 /// слоты строго по возрастанию и меньше вместимости.
-fn chest_at(b: &[u8], o: usize, cat: &Catalog) -> Option<Chest> {
+fn chest_at(b: &[u8], o: usize, cat: &Catalog, version: u32) -> Option<Chest> {
     let named = match o.checked_sub(1).map(|i| b[i]) {
         Some(CHEST_PLAIN) => false,
         Some(CHEST_NAMED) => true,
@@ -399,10 +414,7 @@ fn chest_at(b: &[u8], o: usize, cat: &Catalog) -> Option<Chest> {
         return None;
     }
     let prefab = get_u32(b, o);
-    let capacity = cat.capacity(prefab)?;
-    if u16::from(b[rows]) * 8 != capacity {
-        return None;
-    }
+    let capacity = capacity_at(b, o, rows, cat, version)?;
     let name_key: Option<[u8; 8]> = if named { Some(b[o + 4..rows].try_into().ok()?) } else { None };
     let n = b[rows + 1];
     if u16::from(n) > capacity {
@@ -433,8 +445,8 @@ fn chest_head_at(b: &[u8], o: usize, cat: &Catalog, version: u32) -> bool {
     if rows + 2 > b.len() {
         return false;
     }
-    let Some(capacity) = cat.capacity(get_u32(b, o)) else { return false };
-    u16::from(b[rows]) * 8 == capacity && u16::from(b[rows + 1]) <= capacity && anchor_ok(b, o, version)
+    let Some(capacity) = capacity_at(b, o, rows, cat, version) else { return false };
+    u16::from(b[rows + 1]) <= capacity && anchor_ok(b, o, version)
 }
 
 /// Сколько мест похожи на сундук ([`chest_head_at`]), но не прочитаны [`chest_at`] и не лежат внутри
@@ -447,7 +459,7 @@ fn unread_chests(b: &[u8], cat: &Catalog, version: u32, found: &[Chest]) -> usiz
     (from.max(1)..b.len().saturating_sub(5))
         .filter(|&o| chest_head_at(b, o, cat, version))
         .filter(|&o| !found.iter().any(|c| c.start() <= o && o < c.end))
-        .filter(|&o| chest_at(b, o, cat).is_none())
+        .filter(|&o| chest_at(b, o, cat, version).is_none())
         .count()
 }
 
@@ -474,7 +486,7 @@ pub fn read_chests_of(b: &[u8], cat: &Catalog, version: u32) -> Vec<Chest> {
         return vec![];
     }
     let Some(from) = entities_start(b) else { return vec![] };
-    let mut found: Vec<Chest> = (from.max(1)..b.len().saturating_sub(5)).filter_map(|o| chest_at(b, o, cat)).collect();
+    let mut found: Vec<Chest> = (from.max(1)..b.len().saturating_sub(5)).filter_map(|o| chest_at(b, o, cat, version)).collect();
     let explained: HashSet<usize> = found
         .iter()
         .flat_map(|outer| found.iter().filter(move |inner| outer.explains(inner)).map(|inner| inner.at))
@@ -494,13 +506,19 @@ pub fn read_chests_of(b: &[u8], cat: &Catalog, version: u32) -> Vec<Chest> {
         } else if c.items.iter().any(|i| u32::from(i.count) > cat.max_stack(i.id).unwrap_or(0).max(1)) {
             c.read_only = Some("chest-big-stack".into());
         }
-        if c.read_only.is_none() && version == ENTITY_V24 && template_ok(b, c.at, c.prefab) {
+        // сундук другого размера (мод): таблица о нём ничего не знает — «увеличить» и «зачаровать» не предлагаются
+        if c.read_only.is_none() && version == ENTITY_V24 && template_ok(b, c.at, c.prefab) && usual_size(c) {
             let up = |v: Vec<&StorageKind>| v.iter().map(|k| ChestUpgrade { prefab: k.item, capacity: k.slots }).collect::<Vec<_>>();
             c.upgrades = up(upgrade_chain(c.prefab));
             c.enchant = enchant_target(c.prefab).map(|m| ChestEnchant { prefab: m.item, capacity: m.slots, upgrades: up(upgrade_chain(m.item)) });
         }
     }
     found
+}
+
+/// Размер сундука как в таблице [`STORAGE`] (не увеличен модом).
+fn usual_size(c: &Chest) -> bool {
+    storage_kind(c.prefab).is_some_and(|k| k.slots == c.capacity)
 }
 
 /// Таблица шаблонов в начале тела: `u16 N`, затем N GUID по 16 байт.
@@ -566,7 +584,7 @@ fn block_err(block: &str, reason: impl Into<String>) -> SaveError {
     SaveError::Block { block: block.into(), reason: reason.into() }
 }
 
-fn unpack(raw: &[u8], codec: &dyn Codec) -> Result<Vec<u8>> {
+pub(crate) fn unpack(raw: &[u8], codec: &dyn Codec) -> Result<Vec<u8>> {
     let (head, data) = raw.split_at(crate::body::HEAD_LEN);
     match crate::body::packed_flag(head) {
         Some(true) => codec.decompress(data),
@@ -575,7 +593,7 @@ fn unpack(raw: &[u8], codec: &dyn Codec) -> Result<Vec<u8>> {
 }
 
 /// Тело блока собрать обратно: заголовок исходного блока, сжатие как у исходного кадра.
-fn repack(raw: &[u8], data: &[u8], codec: &dyn Codec, name: &str) -> Result<Vec<u8>> {
+pub(crate) fn repack(raw: &[u8], data: &[u8], codec: &dyn Codec, name: &str) -> Result<Vec<u8>> {
     let (head, old) = raw.split_at(crate::body::HEAD_LEN);
     let mut out = head.to_vec();
     if crate::body::packed_flag(head) == Some(true) {
@@ -934,6 +952,9 @@ fn plan_contents<'a>(body: &[u8], version: u32, chests: &'a [Chest], edits: &[&'
                 if version != ENTITY_V24 || !template_ok(body, c.at, c.prefab) {
                     return Err(format!("сундук @{chest}: этот сундук не улучшить"));
                 }
+                if !usual_size(c) {
+                    return Err(format!("сундук @{chest}: размер {} ячеек не как у этого сундука в игре (изменён модом) — улучшить нельзя", c.capacity));
+                }
                 let target = upgrade_targets(c.prefab)
                     .into_iter()
                     .find(|t| t.item == *to)
@@ -1269,7 +1290,8 @@ pub fn apply_edits(file: &[u8], edits: &[WorldEdit], cat: &Catalog, codec: &dyn 
 /// байт в байт как в исходнике; у правленых заголовок блока прежний, а тело распаковывается ровно
 /// в заданное.
 pub fn verify_patched(original: &[u8], built: &[u8], bodies: &HashMap<usize, Vec<u8>>, codec: &dyn Codec) -> Result<()> {
-    let fail = |what: &str| SaveError::Model(format!("Проверка перед записью не прошла: {what}. Файл не изменён"));
+    // код `verify-failed`: проверка собранного файла (тот же код, что у сверки персонажа в `io::verify_build`)
+    let fail = |what: &str| SaveError::Model(format!("verify-failed|{what}"));
     let old = container::read(original)?;
     let new = container::read(built).map_err(|e| fail(&format!("собранный файл не читается ({e})")))?;
     let free = container::HEADER_FREE;
@@ -1699,3 +1721,6 @@ mod tests {
         assert!(!tail_ok(4, &v3));
     }
 }
+
+#[cfg(all(test, any(feature = "native-zstd", feature = "pure-zstd")))]
+mod modded_tests;

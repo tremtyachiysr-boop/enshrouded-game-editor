@@ -180,14 +180,16 @@ describe('TrainerPage', () => {
     ok();
     await push({ ...st, holds: [] });
     expect(screen.queryByTestId('trainer-alert')).toBeNull();
-    // Чужие изменения игры сами окна не вызывают (спросим при включении), а выключение из-за них — окно.
+    // Чужие изменения игры и выключение из-за них — красная надпись у «Активировать», без окна (решение 27.12).
+    expect(screen.queryByTestId('trainer-modified')).toBeNull();
     await f.status({ ...status('ready'), foreignPatches: true });
     expect(screen.queryByTestId('trainer-alert')).toBeNull();
+    expect(screen.getByTestId('trainer-modified').textContent).toBe('Внимание. Игра модифицирована.');
+    await f.status({ ...status('ready'), foreignPatches: false });
+    expect(screen.queryByTestId('trainer-modified')).toBeNull();
     await push({ ...st, notice: 'в коде игры чужие изменения — запись выключена' });
-    expect(screen.getByTestId('trainer-alert').textContent).toContain('на свой риск');
-    ok();
-    await f.status({ ...status('ready'), foreignPatches: true });
     expect(screen.queryByTestId('trainer-alert')).toBeNull();
+    expect(screen.getByTestId('trainer-modified')).toBeTruthy();
   });
   it('новая версия игры: предупреждение; функции без самопроверки неактивны с пометкой', async () => {
     const f = fake();

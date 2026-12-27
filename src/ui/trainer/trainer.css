@@ -17,3 +17,6 @@
 /* Строка во всю ширину (время суток: ряд кнопок); кнопки — сеткой одной ширины. */
 .trainer-row--wide { grid-column: 1 / -1; }
 .trainer-choice { display: grid; gap: 6px; }
+
+/* «Внимание. Игра модифицирована.» — справа от переключателя «Активировать» (решение 27.12.2026) */
+.trainer-modified { align-self: center; color: var(--color-danger-soft); font-weight: 600; }

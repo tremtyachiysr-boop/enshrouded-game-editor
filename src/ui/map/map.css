@@ -136,11 +136,15 @@
   top: calc(var(--window-chrome-h, 0px) + 6px); left: calc(var(--window-frame, 0px) + 6px);
   right: calc(var(--window-frame, 0px) + 6px); bottom: calc(var(--window-frame, 0px) + 6px);
 }
-.map-page--full::before { content: ''; position: fixed; inset: var(--window-chrome-h, 0px) 0 0; z-index: 89; background: rgba(5, 4, 12, .72); }
+.map-page--full::before { content: ''; position: fixed; inset: var(--window-chrome-h, 0px) 0 0; z-index: 89; background: #05040c; }
 .map-page--full .map-side { display: none; }
+/* Панели фильтра поверх карты — непрозрачные: под полупрозрачной заливкой блока карта просвечивала */
+.map-page--full .map-side .kit-panel--full { background-color: #120f22; }
 .map-page--full.map-page--side .map-side {
   display: flex; position: fixed; z-index: 91; width: var(--col-side);
   top: calc(var(--window-chrome-h, 0px) + 30px); left: calc(var(--window-frame, 0px) + 78px); bottom: calc(var(--window-frame, 0px) + 30px);
 }
 .map-side-tab { position: absolute; left: 12px; top: 12px; z-index: 6; }
 .map-tools svg, .map-side-tab svg { fill: none; stroke: currentColor; stroke-width: 1.6; stroke-linecap: square; }
+/* «Открыть всю карту» — отдельный блок под «Онлайн», кнопка по середине (пользователь 23.12) */
+.map-fog-open { display: flex; flex-direction: column; align-items: center; gap: 8px; text-align: center; }

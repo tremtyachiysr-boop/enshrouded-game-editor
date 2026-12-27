@@ -7,6 +7,21 @@ An unofficial save editor, world map and trainer for single-player [Enshrouded](
 <details>
 <summary><h2>Version history</h2></summary>
 
+### 1.5.5
+
+- Saves made with mods: the program checks only what you change. Values that a mod left in the save stay as they are.
+- Chests tab: chests that a mod made bigger are shown with all their slots.
+- When the program does not write a save, a window says why. The **Copy** button copies the details, so you can paste them into a report.
+- The **Save** button checks the same things as the write itself: the game and, for a world, the dedicated server.
+- Map: a new **Reveal entire map** button removes the character's fog of war from the whole map. It is written when you save, and until then Ctrl+Z undoes it.
+- Trainer: new **Instant catch** for fishing.
+- Trainer: when the game is modified, a red note next to **Activate** says so. The program makes a copy of the saves itself before the trainer turns on.
+- Backups window: it shows the character name and the world name. You can choose another character or world right in the window.
+- If saving the character and the world did not finish, the next start offers to restore both files from the backup.
+- Item window: **Tools** now has the building tools and the watering can.
+- Frames of blocks are filled with the block background.
+- Supports Steam build 27410447 (Hotfix #9, game version 1326332).
+
 ### 1.5
 
 - The program is in the 15 languages of the game: English, Deutsch, Español, Français, Italiano, Polski, Português (Brasil), Türkçe, Русский, Українська, ไทย, 日本語, 简体中文, 繁體中文, 한국어. Choose the language in the list at the bottom left. Names of items, skills and places come from your game.
@@ -112,7 +127,7 @@ Download from the [latest release](https://github.com/tremtyachiysr-boop/enshrou
 | File | What it is |
 |---|---|
 | `Enshrouded Game Editor.exe` | The program. One file. Put it in any folder and run it. |
-| `Enshrouded Game Editor 1.5.zip` | The same exe with the README and the licence. |
+| `Enshrouded Game Editor 1.5.5.zip` | The same exe with the README and the licence. |
 | `SHA256.txt` | Check sums of both files. |
 
 You need Windows 10 or 11 (64-bit) and Enshrouded installed on the same computer. The program installs nothing and downloads nothing.

@@ -151,7 +151,18 @@ export type OpenedSave = {
 };
 
 /** Что записать в файл: путь, отпечаток при открытии и новая модель. */
-export type SaveWrite = { path: string; expectSha: string; model: SaveModel };
+/** Прерванная парная запись (метка осталась): файлы и бэкапы перед той записью. changedAfter — файлы потом ещё менялись. */
+export type PendingPair = { marker: string; files: { path: string; backup: string }[]; changedAfter: boolean };
+export interface PairsApi {
+  pending(): Promise<PendingPair[]>;
+  /** Вернуть оба файла из бэкапов той записи (игра должна быть закрыта). */
+  restore(marker: string): Promise<void>;
+  /** Не возвращать: убрать метку, файлы не трогаются. */
+  dismiss(marker: string): Promise<void>;
+}
+
+/** revealFog — открыть туман войны персонажа целиком («Открыть всю карту»), только у файла персонажа. */
+export type SaveWrite = { path: string; expectSha: string; model: SaveModel; revealFog?: boolean };
 
 /** Наборы навыков: общая библиотека программы и файл обмена. Окна выбора файла открывает приложение. */
 export interface LoadoutsApi {
@@ -191,15 +202,22 @@ export interface Platform {
   /** Имя персонажа и его уровень — без полного разбора для интерфейса. */
   saveSummary(path: string): Promise<{ name: string; level: number; unread?: boolean }>;
   gameRunning(): Promise<boolean>;
+  /**
+   * Та же проверка, что делает запись перед записью: игра закрыта, а если пишется мир — и выделенный сервер.
+   * Отказ — ошибка `game-running|<процесс>` или `game-check-failed|…`. Нет у платформы — проверки нет (тесты).
+   */
+  saveCheck?(world: boolean): Promise<void>;
   /** Сборка установленной игры (buildid из манифеста Steam); null — не найдена или недоступно (предпросмотр). */
   gameBuild(): Promise<number | null>;
   /**
    * Записать модель в файл. Сверку с диском и сборку делает платформа; backup — путь резервной копии,
    * пустая строка — файл не изменился (правок не было), запись не делалась. sha256 — отпечаток файла после записи, model — разбор записанного файла (исходная модель для следующей записи).
    */
-  writeSave(path: string, expectSha: string, model: SaveModel): Promise<{ backup: string; sha256: string; model: SaveModel }>;
+  writeSave(path: string, expectSha: string, model: SaveModel, opts?: { revealFog?: boolean }): Promise<{ backup: string; sha256: string; model: SaveModel }>;
   /** Персонаж и мир слота одной записью: оба отпечатка сверяются до записи; не вышло — ни один файл не меняется. */
   writeSavePair(character: SaveWrite, world: SaveWrite): Promise<{ backup: string; worldBackup: string; sha256: string; worldSha256: string; model: SaveModel; worldModel: SaveModel }>;
+  /** Н4: прерванные парные записи «персонаж + мир»; нет поля — в этой сборке их нет (предпросмотр). */
+  pairs?: PairsApi;
   /** Сундуки и имя мира (вкладка «Мир»); нет поля — команды приложения (world_chests / world_write). */
   world?: WorldApi;
   /** Файлы поддержки версии игры; нет поля — в этой сборке их нет (предпросмотр). */

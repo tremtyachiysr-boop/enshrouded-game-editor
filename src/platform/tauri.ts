@@ -5,7 +5,7 @@ import { open } from '@tauri-apps/plugin-dialog';
 import { errorCode } from '../i18n/errors';
 import type { SaveModel } from '../core/save/model.gen';
 import type { LoadoutSet } from '../core/rules/skill-loadout';
-import type { BackupInfo, GameExit, LiveAttributes, OpenedSave, TrainerState, LivePlatform, LivePlayer, LiveStatus, Platform, SaveSlot, SupportStatus } from './types';
+import type { BackupInfo, GameExit, LiveAttributes, OpenedSave, PendingPair, TrainerState, LivePlatform, LivePlayer, LiveStatus, Platform, SaveSlot, SupportStatus } from './types';
 
 type RawSlot = { path: string; source: 'steam' | 'local'; slot: number; modified: number };
 type RawOpened = { sha256: string; model: SaveModel | null; payloads: Record<string, string>; problems: [string, string][] };
@@ -63,12 +63,13 @@ export function tauriPlatform(): Platform {
     },
     saveSummary: (path) => invoke<{ name: string; level: number; unread: boolean }>('save_summary', { path }),
     gameRunning: () => invoke<boolean>('game_running'),
+    saveCheck: (world) => invoke<void>('save_check', { world }),
     gameBuild: () => invoke<number | null>('game_build'),
-    writeSave: (path, expectSha256, model) =>
-      invoke<{ backup: string; sha256: string; model: SaveModel }>('save_write', { path, expectSha256, model }),
+    writeSave: (path, expectSha256, model, opts) =>
+      invoke<{ backup: string; sha256: string; model: SaveModel }>('save_write', { path, expectSha256, model, revealFog: !!opts?.revealFog }),
     writeSavePair: (character, world) =>
       invoke<{ backup: string; worldBackup: string; sha256: string; worldSha256: string; model: SaveModel; worldModel: SaveModel }>('save_write_pair', {
-        character: { path: character.path, expectSha256: character.expectSha, model: character.model },
+        character: { path: character.path, expectSha256: character.expectSha, model: character.model, revealFog: !!character.revealFog },
         world: { path: world.path, expectSha256: world.expectSha, model: world.model },
       }),
     support: {
@@ -83,6 +84,11 @@ export function tauriPlatform(): Platform {
       save: (sets) => invoke<void>('loadouts_save', { sets }),
       importFile: () => invoke<LoadoutSet | null>('loadout_import'),
       exportFile: (set) => invoke<boolean>('loadout_export', { set }),
+    },
+    pairs: {
+      pending: () => invoke<PendingPair[]>('pair_pending'),
+      restore: (marker) => invoke<void>('pair_restore', { marker }),
+      dismiss: (marker) => invoke<void>('pair_dismiss', { marker }),
     },
     listBackups: (path) => invoke<BackupInfo[]>('list_backups', { path }),
     restoreBackup: (backup, target) => invoke<void>('restore_backup', { backup, target }),

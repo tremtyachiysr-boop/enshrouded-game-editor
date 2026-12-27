@@ -214,6 +214,8 @@ pub const T_FALL: u16 = 87;
 pub const T_SLOT_BASE: u16 = 88;
 /// Инвентари: InventorySetup, Inventory, Durability — 100, 101, 102.
 pub const T_INV: u16 = 100;
+/// ServerFishing («Моментальный улов») — 103.
+pub const T_FISH: u16 = 103;
 /// Телепорт: LastTransform, TeleportCount — 104, 105.
 pub const T_TP: u16 = 104;
 
@@ -232,6 +234,8 @@ impl Synth {
             (T_TP + 1, lay.teleport.clone().expect("нет teleport в профиле").teleport_count)
         } else if what == "fallDamage" {
             (T_FALL, lay.fall_damage.clone().expect("нет fallDamage в профиле"))
+        } else if what == "serverFishing" {
+            (T_FISH, lay.server_fishing.clone().expect("нет serverFishing в профиле"))
         } else if let Some(k) = lay.attributes.iter().position(|a| a.id == what) {
             (T_ATTR_BASE + k as u16, lay.attributes[k].ty.clone())
         } else if let Some(k) = lay.slot_holds.iter().position(|a| a.id == what) {

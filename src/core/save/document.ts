@@ -29,6 +29,8 @@ export type CharacterDocument = {
   world?: WorldDocument | null;
   /** Туман войны (блок fogofwar без заголовка): 1280×1280 байт, строка 0 = север, 0 закрыто / 255 открыто; только чтение. null — блока нет или формат другой. */
   fog: Uint8Array | null;
+  /** «Открыть всю карту»: при записи туман войны персонажа открывается целиком (ядро: `reveal_fog`). До записи — только правка документа (отменяется как другие). */
+  fogOpen?: boolean;
 };
 
 /** Тела блоков, которые нужно запросить при открытии персонажа (остальное берётся из модели). */
@@ -69,6 +71,9 @@ export function characterDocument(path: string, opened: OpenedSave, cat: Catalog
   };
 }
 
+/** Начало подробностей отказа: какой это файл (`файл персонажа character0.ksd`). */
+export const characterFileLabel = (path: string): string => `файл персонажа ${path.split(/[\\/]/).pop() ?? path}`;
+
 const baselines = new WeakMap<SaveModel, { cat: Catalog; base: TreeBaseline }>();
 
 /**
@@ -95,27 +100,44 @@ export function treeBaseline(doc: CharacterDocument, cat: Catalog): TreeBaseline
  * Байты получает платформа (`writeSave`) или `buildBytes` по исходному файлу.
  */
 export function saveCharacter(doc: CharacterDocument, cat: Catalog): SaveModel {
-  if (doc.readOnly) throw new Error(`doc-read-only|${doc.readOnly}`);
+  const file = characterFileLabel(doc.path);
+  if (doc.readOnly) throw new Error(`doc-read-only|${file}; блок ${doc.readOnly}`);
   const { character, knowledge } = doc;
   const chOrig = bodyOf(doc.model, 'player_character', 'character');
-  if (!chOrig) throw new Error('unreadable|player_character not parsed');
+  if (!chOrig) throw new Error(`unreadable|${file}; блок player_character: не разобран`);
   const origView = characterFromModel(stripKind(chOrig), cat).character;
   // Уровень, который уже был в файле (например, выше обычного из-за мода), запись не запрещает.
   const levelOk = Number.isInteger(character.level) && character.level >= 1 && character.level <= MAX_PLAYER_LEVEL;
   if (!levelOk && character.level !== origView.level) {
-    throw new Error(`level-range|1..${MAX_PLAYER_LEVEL}: ${character.level}`);
+    throw new Error(`level-range|${file}; блок player_character: уровень ${character.level}, допустимо 1..${MAX_PLAYER_LEVEL} (в файле был ${origView.level})`);
   }
   const earned = earnedPoints(character.level, knowledge, cat).total;
   const issues = newTreeIssues(character.skills, earned, treeBaseline(doc, cat), cat);
-  if (issues.length) throw new Error(`skill-tree-invalid|${JSON.stringify(issues)}`);
+  if (issues.length) throw new Error(`skill-tree-invalid|${file}; блок player_character: ${JSON.stringify(issues)}`);
 
   if (!unknownItemsUnchanged(origView, character, (i) => cat.items.has(i))) {
-    throw new Error('items-locked');
+    throw new Error(`items-locked|${file}; блок player_character: изменены предметы, которых нет в данных игры, или вещи в одной ячейке`);
   }
   // надетое и инвентарь прочитаны не полностью: они обязаны остаться прежними
   const items = (c: typeof character) => JSON.stringify([c.equipment, c.main, c.extra]);
-  if (origView._itemsLocked && items(origView) !== items(character)) throw new Error('items-locked');
-  const chNew = { kind: 'character' as const, ...characterToModel(character, stripKind(chOrig), cat) };
-  const knNew = { kind: 'knowledge' as const, ...knowledgeToModel(knowledge) };
+  if (origView._itemsLocked && items(origView) !== items(character)) {
+    throw new Error(`items-locked|${file}; блок player_character: надетое и инвентарь прочитаны не полностью, а они изменены`);
+  }
+  // отказ при переводе в модель: код остаётся в начале, перед подробностями — файл и блок;
+  // текст без кода получает общий код edit-invalid
+  const inBlock = <T>(block: string, f: () => T): T => {
+    try {
+      return f();
+    } catch (e) {
+      const m = e instanceof Error ? e.message : String(e);
+      const bar = m.indexOf('|');
+      const coded = bar > 0 && /^[a-z][a-z-]*$/.test(m.slice(0, bar));
+      throw new Error(coded ? `${m.slice(0, bar)}|${file}; блок ${block}: ${m.slice(bar + 1)}` : `edit-invalid|${file}; блок ${block}: ${m}`);
+    }
+  };
+  const chModel = inBlock('player_character', () => characterToModel(character, stripKind(chOrig), cat));
+  const knModel = inBlock('player_knowledge', () => knowledgeToModel(knowledge));
+  const chNew = { kind: 'character' as const, ...chModel };
+  const knNew = { kind: 'knowledge' as const, ...knModel };
   return withBody(withBody(doc.model, 'player_character', chNew), 'player_knowledge', knNew);
 }

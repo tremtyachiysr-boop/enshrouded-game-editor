@@ -654,10 +654,17 @@ pub(crate) fn validate(ch: &Character, orig: &Character, rules: &crate::rules::R
         }
     }
 
-    let mut seen = std::collections::HashSet::with_capacity(ch.skills.len());
+    // Повтор узла навыка — отказ, только если его добавила правка: повтор из файла (мод, игра)
+    // переносится как есть.
+    let times = |list: &[SkillNode], id: u32| list.iter().filter(|s| s.id == id).count();
     for s in &ch.skills {
-        if !seen.insert(s.id) {
-            return Err(format!("навык 0x{:08X} повторяется", s.id));
+        let n = times(&ch.skills, s.id);
+        if n > 1 && n > times(&orig.skills, s.id) {
+            return Err(format!(
+                "навык 0x{:08X} повторяется {n} раз (в файле было {})",
+                s.id,
+                times(&orig.skills, s.id)
+            ));
         }
         // Узлы, не менявшиеся относительно исходного файла, не перепроверяются.
         if s.rank > MAX_RANK && !orig.skills.contains(s) {
@@ -713,7 +720,13 @@ pub(crate) fn validate(ch: &Character, orig: &Character, rules: &crate::rules::R
             }
             if let Item::Known(it) = item {
                 let place = |e: String| format!("{what}, запись {i} (слот {}): {e}", it.slot);
-                check_item(it).map_err(place)?;
+                // Прежняя запись той же вещи в той же ячейке: проверяются только изменённые поля —
+                // значение, оставленное в файле (например, модом), переносится как есть.
+                let prev = before.iter().find_map(|b| match b {
+                    Item::Known(o) if o.slot == it.slot && o.id == it.id => Some(o),
+                    _ => None,
+                });
+                check_item_changed(it, prev).map_err(place)?;
                 // краска: код отказа остаётся в начале текста (интерфейс показывает свой текст)
                 check_paint(it, orig, rules).map_err(|e| e.replacen('|', &format!("|{what}, запись {i} (слот {}): ", it.slot), 1))?;
                 // Количество 0 игра пишет сама (в известных файлах 878 таких записей), поэтому
@@ -821,6 +834,44 @@ pub(crate) fn check_paint(it: &KnownItem, orig: &Character, rules: &crate::rules
         return Ok(());
     }
     rules.check_paint(color)
+}
+
+/// Как [`check_item`], но у записи, которая уже была в файле (`prev` — та же вещь в той же ячейке),
+/// проверяются только поля, которые правка изменила. `prev = None` — новая запись, проверка целиком.
+pub(crate) fn check_item_changed(it: &KnownItem, prev: Option<&KnownItem>) -> Parsed<()> {
+    let Some(p) = prev else { return check_item(it) };
+    if it.id == 0 {
+        return Err("id предмета не может быть 0".into());
+    }
+    if !it.rest.is_empty() && it.rest != p.rest {
+        return Err("поле rest должно быть пустым".into());
+    }
+    if it.level != p.level {
+        if let Some(level) = it.level {
+            if level > MAX_ITEM_LEVEL {
+                return Err(format!("уровень {level} больше {MAX_ITEM_LEVEL} (в файле был {})", opt(p.level)));
+            }
+        }
+    }
+    if it.durability != p.durability {
+        if let Some(d) = &it.durability {
+            if d.current > d.max {
+                return Err(format!("прочность {} больше наибольшей {}", d.current, d.max));
+            }
+        }
+    }
+    if it.upgrades != p.upgrades {
+        if let Some(u) = &it.upgrades {
+            if u.used > u.slots {
+                return Err(format!("улучшений {} больше числа слотов {}", u.used, u.slots));
+            }
+        }
+    }
+    Ok(())
+}
+
+fn opt(v: Option<u8>) -> String {
+    v.map_or_else(|| "не задан".to_string(), |v| v.to_string())
 }
 
 pub(crate) fn check_item(it: &KnownItem) -> Parsed<()> {

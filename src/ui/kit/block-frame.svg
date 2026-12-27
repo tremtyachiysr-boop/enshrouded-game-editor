@@ -10,6 +10,9 @@
       <path d="M14 11.5 H20 M11.5 14 V20" stroke="#ecd08f" stroke-width="1.1" stroke-linecap="round"/>
     </g>
   </defs>
+  <!-- полоса между золотой линией и содержимым — фоном блока (как у окон, modal-frame.svg): иначе в ней видно то,
+       что под блоком (сильнее всего — карта на всё окно). Снаружи от линии — прозрачно, как было. -->
+  <path d="M7 7 H65 V65 H7 Z M24 24 V48 H48 V24 Z" fill-rule="evenodd" fill="#171329"/>
   <!-- двойная линия: основная золотая и тонкая внутренняя -->
   <rect x="7" y="7" width="58" height="58" fill="none" stroke="url(#g)" stroke-width="1.5"/>
   <rect x="10.5" y="10.5" width="51" height="51" fill="none" stroke="#c9a45c" stroke-opacity=".38" stroke-width=".8"/>

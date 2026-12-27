@@ -8,6 +8,8 @@ export default defineConfig({
     // jsdom для компонентов включается директивой @vitest-environment в самом файле
     environment: 'node',
     setupFiles: ['test/setup.ts'],
+    // тяжёлые тесты интерфейса при полном прогоне идут дольше 5 с (все файлы сразу)
+    testTimeout: 30000,
   },
   esbuild: { jsx: 'automatic' },
 });

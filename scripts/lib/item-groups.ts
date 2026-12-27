@@ -46,7 +46,8 @@ export function mapItem(r: ItemFacts & { legacy: string }): [string, string] | n
     case 'AnimalFood': return ['Farm', s === 'Приманки' ? 'Приманки' : 'Корм'];
     case 'Bait': return ['Misc', 'Наживка'];
     case 'FishingRod': return ['Misc', 'Удочки'];
-    case 'Tools': return ['Tools', s];
+    // Грабли и лейка — общий подраздел «Садовые инструменты» (решение пользователя 27.12.2026)
+    case 'Tools': return ['Tools', s === 'Грабли' ? 'Садовые инструменты' : s];
     case 'Instrument': return ['Misc', 'Музыкальные инструменты'];
     case 'Collectibles': {
       const m: [RegExp, string][] = [[/fossils/i, 'Окаменелости'], [/Meteorites/i, 'Метеориты'], [/skeletons/i, 'Реликвии умертвий'], [/mosaics/i, 'Мозаика Пламени'],
@@ -54,7 +55,8 @@ export function mapItem(r: ItemFacts & { legacy: string }): [string, string] | n
       return ['Collections', m.find(([re]) => re.test(dn))?.[1] ?? 'Фрагменты'];
     }
     case 'Misc':
-      if (/Hammer|Tool_Building_/i.test(dn)) return ['Building', 'Строительные инструменты'];
+      // строительные инструменты — в «Инструментах» (решение пользователя 27.12.2026: искал их там)
+      if (/Hammer|Tool_Building_/i.test(dn)) return ['Tools', 'Строительные инструменты'];
       if (/^Key_|Lockpick/i.test(dn)) return ['Misc', 'Ключи и отмычки'];
       if (/Glider/i.test(dn)) return ['Equipment', 'Планеры'];
       if (/Grappling/i.test(dn)) return ['Equipment', 'Крюк'];
@@ -86,10 +88,10 @@ function mapBuild(f: string, s: string, dn: string): [string, string] {
   if (/^Animal_Pet_(Feeder|Housing)/i.test(dn)) return ['Farm', 'Животноводство'];
   if (s === 'Указатели-надписи') return ['Furnishing', 'Знаки'];
   if (/Fireworks/i.test(dn)) return ['Misc', 'Веселье'];
-  if (/WateringCan/i.test(dn)) return ['Farm', 'Почва и грядки'];
+  if (/WateringCan/i.test(dn)) return ['Tools', 'Садовые инструменты'];
   if (/GoldSieve/i.test(dn)) return ['Misc', 'Исследование'];
   if (/Farmbed|Seedbed/i.test(dn)) return ['Farm', 'Почва и грядки'];
-  if (/^Tool_/i.test(dn)) return ['Building', 'Строительные инструменты'];
+  if (/^Tool_/i.test(dn)) return ['Tools', 'Строительные инструменты'];
   if (/Overgrowth/i.test(dn)) return ['Building', 'Материал для зарослей'];
   if (/^Prop_Logic_/i.test(dn)) return ['Building', 'Система искры'];
   if (/^Craftingstation_|GemForge|FlameAltar/i.test(dn)) return ['Building', 'Мастерские'];
@@ -159,11 +161,12 @@ export const SUB_TABLE: Sub[] = [
     ['Прочие зелья', { en: 'Other Potions' }]], POTIONS),
   ...t('Supplies', [['Бинты', { loca: 3071200117 }], ['Свитки'], ['Полезные объекты', { loca: 3789773617 }], ['Ингредиенты']]),
   // Инструмент
-  ...t('Tools', [['Топоры лесорубов'], ['Кирки'], ['Грабли']]),
+  // «Строительные инструменты» — строка игры (Construction Tools): переведена на все языки игры
+  ...t('Tools', [['Топоры лесорубов'], ['Кирки'], ['Садовые инструменты', { en: 'Garden Tools' }], ['Строительные инструменты', { loca: 769381700 }]]),
   // Материалы
   ...t('Materials', [['Ресурсы'], ['Рыбные материалы', { loca: 2917124340 }], ['Трофеи', { en: 'Trophies' }], ['Материал ландшафта', { loca: 1371087116 }]]),
   // Строительство
-  ...t('Building', [['Строительные инструменты', { en: 'Building Tools' }], ['Материал для зарослей', { loca: 1218685684 }]]),
+  ...t('Building', [['Материал для зарослей', { loca: 1218685684 }]]),
   ...t('Building', [['Блоки: Камень', { ru: 'Камень', en: 'Stone' }], ['Блоки: Дерево', { ru: 'Дерево', en: 'Wood' }], ['Блоки: Свет', { ru: 'Свет', en: 'Luminescent' }],
     ['Блоки: Другое', { ru: 'Другое', en: 'Other' }], ['Блоки: Особ.', { ru: 'Особые', en: 'Special' }], ['Кровельные блоки'], ['Дорожные блокировки', { loca: 487624723 }]], BLOCKS),
   ...t('Building', [['Двери'], ['Потайные двери'], ['Ложные потайные двери'], ['Окна'], ['Лестницы и подъём', { loca: 2441210796 }], ['Настилы', { en: 'Boardwalks' }],

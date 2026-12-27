@@ -374,6 +374,8 @@ select.kit-input { cursor: pointer; }
 .kit-note--warn { color: var(--color-danger-soft); }
 .kit-note--ok { color: var(--color-ok-soft); }
 .kit-note--gold { color: var(--color-gold-bright); }
+/* Пояснение среди блоков с рамкой (счётчики, списки): та же рамка и ширина, текст по центру ровными строками. */
+.kit-note--box { padding: 6px 10px; border: 1px solid var(--line-gold); border-radius: var(--radius-md); background: var(--surface-1); text-align: center; text-wrap: balance; }
 
 /* ---------- Надпись состояния: не кнопка — без рамки и заливки (решение 21.12) ---------- */
 .kit-state { display: inline-block; font: 700 var(--fs-sm)/1.25 var(--font-text); letter-spacing: .02em; text-align: center; color: var(--color-text); }

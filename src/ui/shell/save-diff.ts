@@ -58,6 +58,8 @@ export function describeChanges(base: Snapshot, cur: Snapshot, cat: Catalog, lan
   const hasFlagChanges = fAdd + fRem > 0;
   if (hasFlagChanges) items.push(t('save.diff.flags', lang, { add: fAdd, rem: fRem }));
 
+  if (!base.fogOpen && cur.fogOpen) items.push(t('save.diff.fog', lang));
+
   const rp = recipeFlagChanges(base.knowledge, cur.knowledge);
   const rw = recipeFlagChanges(base.worldKnowledge, cur.worldKnowledge);
   if (rp || rw) items.push(t('save.diff.recipes', lang, { p: rp, w: rw }));

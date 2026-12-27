@@ -71,6 +71,9 @@ export const SECTIONS: Section[] = [
     id: 'base', title: { key: 'trainer.sec.base' }, rows: [
       { id: 'instantProduction', label: { key: 'trainer.fn.instantProduction' }, control: toggle, hold: 'instantProduction' },
       { id: 'instantGrowth', label: { key: 'trainer.fn.instantGrowth' }, control: toggle, hold: 'instantGrowth' },
+      // Третьей, сразу после двух «моментальных», их порядок не менять (пользователь 23.12). В борьбе с рыбой
+      // один раз на рыбу: раунды — на последний, выносливость рыбы — 0,5; последний шаг делает игра (fish.rs).
+      { id: 'instantCatch', label: { key: 'trainer.fn.instantCatch' }, control: toggle, hold: 'instantCatch' },
     ],
   },
   {

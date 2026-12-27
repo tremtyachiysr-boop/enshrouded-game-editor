@@ -87,8 +87,8 @@ fn foreign_paint_is_refused_and_file_untouched() {
     std::fs::write(&w, &bytes).unwrap();
     let same = parse(&bytes).unwrap();
     let err = io::write_model_pair(
-        ModelWrite { path: &path, expect_sha: &sha, model: &m, rules: &game() },
-        ModelWrite { path: &w, expect_sha: &sha, model: &same, rules: &game() },
+        ModelWrite { path: &path, expect_sha: &sha, model: &m, rules: &game(), reveal_fog: false },
+        ModelWrite { path: &w, expect_sha: &sha, model: &same, rules: &game(), reveal_fog: false },
         &root,
         "2026-12-22_12-00-01",
     )

@@ -41,6 +41,7 @@ export const recipesRu = {
   'recipes.confirm.ok': 'Открыть',
   'recipes.confirm.cancel': 'Отмена',
   'save.diff.recipes': 'Рецепты: отметок у персонажа +{p}, в мире +{w}',
+  'save.diff.fog': 'Вся карта персонажа откроется (туман войны уйдёт).',
   'save.diff.world': 'Будет сохранён и файл мира: {path}',
   'status.savedWorld': 'Сохранено (персонаж и мир). Бэкапы: {path}; {world}',
 };
@@ -87,6 +88,7 @@ export const recipesEn: Record<keyof typeof recipesRu, string> = {
   'recipes.confirm.ok': 'Unlock',
   'recipes.confirm.cancel': 'Cancel',
   'save.diff.recipes': 'Recipes: character marks +{p}, world marks +{w}',
+  'save.diff.fog': 'The character’s entire map is revealed (fog of war removed).',
   'save.diff.world': 'The world file will be saved too: {path}',
   'status.savedWorld': 'Saved (character and world). Backups: {path}; {world}',
 };

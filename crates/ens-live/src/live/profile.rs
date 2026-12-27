@@ -324,6 +324,8 @@ pub struct EcsLayout {
     pub factory_station: Option<TypeInfo>,
     /// Рост растений (`DynamicGrowth`, 16 байт) — «Моментальный рост» (18.12). Нет в профиле — функции нет.
     pub dynamic_growth: Option<TypeInfo>,
+    /// Рыбалка своего игрока (`ServerFishing`, 248 байт) — «Моментальный улов» (23.12). Нет в профиле — функции нет.
+    pub server_fishing: Option<TypeInfo>,
     /// Телепорт по карте: LastTransform и TeleportCount своего игрока. Нет в профиле — функции нет.
     pub teleport: Option<TeleportTypes>,
     /// Время суток и скорость времени. Нет в профиле — функций нет.
@@ -646,6 +648,7 @@ impl Profile {
             },
             factory_station: sized_type(e, "factoryStation", 104)?,
             dynamic_growth: sized_type(e, "dynamicGrowth", 16)?,
+            server_fishing: sized_type(e, "serverFishing", 248)?,
             teleport: match (at_path(e, "types.lastTransform"), at_path(e, "types.teleportCount")) {
                 (None, None) => None,
                 _ => {

@@ -3,7 +3,9 @@ import { loadCatalog, type Catalog } from '../core/data/catalog';
 import { characterDocument, CHARACTER_PAYLOADS, saveCharacter, type CharacterDocument } from '../core/save/document';
 import { isWorldPath, saveWorld, worldDocument, worldPathFor, WORLD_PAYLOADS, type WorldDocument } from '../core/save/world';
 import { loadLang, saveLang, t, type Lang } from '../i18n';
-import { errorCode, errorText } from '../i18n/errors';
+import { errorCode, errorText, rawOf } from '../i18n/errors';
+import { refusalReport, type RefusalWrite } from '../i18n/refusals';
+import { version } from '../../package.json';
 import type { Platform, SaveSlot } from '../platform/types';
 import { initialState, reducer, canSave, snapshotOf, type Action, type EditorState } from './state/document-store';
 import { CharacterTab } from './character/CharacterTab';
@@ -26,6 +28,8 @@ import { MapPage } from './map/MapPage';
 import { saveWorldChoice, worldForCharacter } from './world-choice';
 import { SaveDialog } from './shell/SaveDialog';
 import { SkippedNotice } from './shell/SkippedNotice';
+import { PairRestoreDialog } from './shell/PairRestoreDialog';
+import { RefusalDialog, madeForText } from './shell/RefusalDialog';
 import { StatusBar, type StatusMessage, type TrainerState } from './shell/StatusBar';
 import './fonts.css';
 import './theme.css';
@@ -86,7 +90,7 @@ function Shell({ platform, cat, lang, onLang, state, dispatch }: {
   const [error, setError] = useState<string | null>(null);
   const [status, setStatus] = useState<StatusMessage | null>(null);
   // Отказ записи, который строкой в статусе не заметить (файл «только для чтения»): окно с кнопкой «ОК».
-  const [notice, setNotice] = useState<string | null>(null);
+  const [refusal, setRefusal] = useState<{ error: unknown; report: string } | null>(null);
   const [busy, setBusy] = useState(false);
   const [saveOpen, setSaveOpen] = useState(false);
   const [backupsOpen, setBackupsOpen] = useState(false);
@@ -104,6 +108,8 @@ function Shell({ platform, cat, lang, onLang, state, dispatch }: {
   // При запуске — приветствие «Что умеет» (пока не отмечено «Больше не показывать»); режим выбирается в шапке.
   const [homeHide, setHomeHide] = useState(() => !loadHomeAtStart());
   const [mode, setMode] = useState<AppMode>(() => loadHomeAtStart() ? 'home' : state.gameRunning ? 'trainer' : 'editor');
+  const modeRef = useRef(mode);
+  modeRef.current = mode;
   const [trainerState, setTrainerState] = useState<TrainerState | null>(null);
   useEffect(() => {
     setMode((m) => (state.gameRunning ? (m === 'editor' ? 'trainer' : m) : (m === 'trainer' ? 'editor' : m)));
@@ -125,6 +131,27 @@ function Shell({ platform, cat, lang, onLang, state, dispatch }: {
   const [worldEpoch, setWorldEpoch] = useState(0);
   const chestDirty = (r: ChestReport | null) => !!r && r.edits.length > 0;
   const anyDirty = state.dirty || chestDirty(chestEdits);
+  // Будет ли записан мир: от этого зависит проверка «Сохранить» (мир не пишем и при запущенном выделенном сервере)
+  const worldPending = !!state.doc?.world && (chestDirty(chestEdits) || (!!state.baseline
+    && (worldKnowledgeDirty(state.baseline, snapshotOf(state.doc)) || (state.doc.world.flame !== null && worldFlameDirty(state.baseline, snapshotOf(state.doc))))));
+  // «Сохранить» смотрит ту же проверку, что и сама запись (команда save_check), раз в 2 с, пока есть что записать.
+  // game-check-failed кнопку не закрывает: запись проверит ещё раз и покажет окно отказа.
+  const [writeBlock, setWriteBlock] = useState<'save.reason.gameRunning' | 'save.reason.serverRunning' | null>(null);
+  useEffect(() => {
+    const check = platform.saveCheck;
+    if (!check || !anyDirty) { setWriteBlock(null); return; }
+    let stop = false;
+    const run = () => check(worldPending).then(
+      () => { if (!stop) setWriteBlock(null); },
+      (e: unknown) => {
+        if (stop) return;
+        setWriteBlock(errorCode(e) !== 'game-running' ? null
+          : /enshrouded_server/i.test(rawOf(e)) ? 'save.reason.serverRunning' : 'save.reason.gameRunning');
+      });
+    void run();
+    const id = setInterval(() => void run(), 2000);
+    return () => { stop = true; clearInterval(id); };
+  }, [platform, anyDirty, worldPending]);
 
   // Отпечаток файла (SHA-256 при открытии) хранится в самом документе: запись отказывает, если игра успела сохранить слот.
   const readSlot = useCallback(async (slot: SaveSlot) => {
@@ -228,8 +255,9 @@ function Shell({ platform, cat, lang, onLang, state, dispatch }: {
       const k = e.code === 'KeyZ' || e.key.toLowerCase() === 'z' ? 'z' : e.code === 'KeyY' || e.key.toLowerCase() === 'y' ? 'y' : null;
       if (!k) return;
       e.preventDefault();
-      // на «Сундуках» отменяются правки сундуков (у них своя история), правки персонажа там не видны
-      if (tabRef.current === 'world') { worldUndo.current?.(k === 'y' || e.shiftKey); return; }
+      // на «Сундуках» отменяются правки сундуков (у них своя история), правки персонажа там не видны;
+      // на карте — правки персонажа («Открыть всю карту»), даже если в редакторе открыты «Сундуки»
+      if (modeRef.current === 'editor' && tabRef.current === 'world') { worldUndo.current?.(k === 'y' || e.shiftKey); return; }
       dispatch({ type: k === 'y' || e.shiftKey ? 'redo' : 'undo' });
     };
     document.addEventListener('keydown', onKey);
@@ -268,6 +296,7 @@ function Shell({ platform, cat, lang, onLang, state, dispatch }: {
     if (!doc || !slot) return;
     busyRef.current = true;
     setBusy(true);
+    let write: RefusalWrite = 'character';
     try {
       // обе модели собираем до записи: если мир не собирается, не пишем ни один файл
       const knowledge = doc.world && now.baseline && worldKnowledgeDirty(now.baseline, snapshotOf(doc)) ? doc.world : null;
@@ -276,14 +305,17 @@ function Shell({ platform, cat, lang, onLang, state, dispatch }: {
       const worldModel = knowledge ? saveWorld(knowledge) : null;
       const model = saveCharacter(doc, cat);
       // отпечатки и сверку с диском делает платформа; мир меняли (рецепты мира, сундуки, имя) — персонаж и мир одной записью
-      const charWrite = { path: doc.path, expectSha: doc.sha256, model };
+      // «Открыть всю карту»: туман персонажа открывает ядро при записи (после бэкапа, как остальные правки)
+      const revealFog = !!doc.fogOpen;
+      const charWrite = { path: doc.path, expectSha: doc.sha256, model, revealFog };
       const world = (knowledge || chests || flameEdit.length) ? doc.world : null;
+      if (world) write = 'character+world';
       // сундуки считаны с другого файла мира, чем документ, — запись откажет сама (отпечаток), но лучше сразу
       if (world && chests && (chests.path !== world.path || chests.sha !== world.sha256)) throw new Error('changed');
       const pair = world
         ? await (platform.world ?? tauriWorldApi).writeSlot(charWrite, { path: world.path, expectSha: world.sha256, model: worldModel, edits: [...(chests?.edits ?? []), ...flameEdit] })
         : null;
-      const single = pair ? null : await platform.writeSave(doc.path, doc.sha256, model);
+      const single = pair ? null : await platform.writeSave(doc.path, doc.sha256, model, { revealFog });
       const backup = pair ? pair.backup : single!.backup;
       const worldBackup = pair && pair.worldBackup ? pair.worldBackup : null;
       // записанные модели и отпечатки становятся исходными для следующей записи
@@ -301,9 +333,9 @@ function Shell({ platform, cat, lang, onLang, state, dispatch }: {
           ? t('status.savedWorld', lang, { path: backup, world: worldBackup })
           : t('status.saved', lang, { path: backup }) });
     } catch (e) {
-      const text = errorText(e, lang, 'save');
-      setStatus({ kind: 'error', text });
-      if (errorCode(e) === 'read-only') setNotice(text);
+      // отказ записи — окном (решение 27.12): строка внизу не показывается, подробности — по «Скопировать»
+      const gameBuild = await platform.gameBuild().catch(() => null);
+      setRefusal({ error: e, report: refusalReport(e, { app: version, gameBuild, madeFor: madeForText(), write }) });
     } finally {
       busyRef.current = false;
       setBusy(false);
@@ -313,7 +345,8 @@ function Shell({ platform, cat, lang, onLang, state, dispatch }: {
   // Общая проверка «Сохранить»: правки сундуков тоже считаются правками; недопустимое имя мира — запись закрыта
   function saveCheck(st: EditorState, chests: ChestReport | null) {
     if (chests?.badName) return { ok: false, reason: 'save.reason.worldName' as const };
-    return canSave({ ...st, dirty: st.dirty || chestDirty(chests) }, cat);
+    const base = canSave({ ...st, dirty: st.dirty || chestDirty(chests) }, cat);
+    return base.ok && writeBlock ? { ok: false, reason: writeBlock } : base;
   }
   const cs = saveCheck(state, chestEdits);
   const doc = state.doc;
@@ -353,6 +386,7 @@ function Shell({ platform, cat, lang, onLang, state, dispatch }: {
           <div className="app-mode-page" hidden={mode !== 'map'}>
             <ErrorBoundary fallback={tabFailed}>
               <MapPage platform={platform} state={state} lang={lang} active={mode === 'map'} worlds={worlds}
+                onOpenFog={() => dispatch({ type: 'fogOpenAll' })}
                 top={<SaveBlock platform={platform} state={state} lang={lang} busy={busy} noSaves={error === 'no-saves'} onPick={requestOpen} />} />
             </ErrorBoundary>
           </div>
@@ -404,12 +438,13 @@ function Shell({ platform, cat, lang, onLang, state, dispatch }: {
         onAbout={() => setAboutOpen(true)} trainer={trainerState} />
       <AboutDialog open={aboutOpen} onClose={() => setAboutOpen(false)} platform={platform} lang={lang} />
       <SkippedNotice lang={lang} />
-      <Modal open={notice !== null} onClose={() => setNotice(null)} title={t('save.notWritten', lang)} lang={lang}>
-        <p data-testid="save-notice">{notice}</p>
-        <div className="kit-button-group kit-button-group--row slot-actions">
-          <Button variant="primary" autoFocus onClick={() => setNotice(null)}>{t('kit.ok', lang)}</Button>
-        </div>
-      </Modal>
+      <PairRestoreDialog platform={platform} lang={lang} onDone={(r) => {
+        setStatus({ kind: r.ok ? 'ok' : 'error', text: r.text });
+        // возвращённые файлы могли быть открыты — перечитываем слот (правок в нём при запуске ещё нет)
+        const s = stateRef.current;
+        if (r.ok && s.slot && !s.dirty && !chestDirty(chestRef.current)) void openSlot(s.slot);
+      }} />
+      <RefusalDialog error={refusal?.error ?? null} report={refusal?.report ?? ''} lang={lang} onClose={() => setRefusal(null)} />
 
       <SaveDialog open={saveOpen} state={state} cat={cat} lang={lang} extra={chestDirty(chestEdits) ? chestSaveLines(chestEdits!, lang) : []} onConfirm={() => void doSave()} onCancel={() => setSaveOpen(false)} />
       {state.slot && (
@@ -417,7 +452,11 @@ function Shell({ platform, cat, lang, onLang, state, dispatch }: {
           open={backupsOpen} platform={platform} slot={state.slot} lang={lang} gameRunning={state.gameRunning} dirty={anyDirty}
           worldPath={doc?.world?.path ?? null} worlds={worlds}
           onClose={() => setBackupsOpen(false)}
-          onRestored={() => { setBackupsOpen(false); if (state.slot) void openSlot(state.slot); }}
+          onRestored={(path) => {
+            setBackupsOpen(false);
+            // восстановлен открытый в программе файл — перечитываем; другой персонаж или мир (выбор в окне) — не трогаем
+            if (state.slot && (path === state.slot.path || path === doc?.world?.path)) void openSlot(state.slot);
+          }}
         />
       )}
       <ConfirmDialog

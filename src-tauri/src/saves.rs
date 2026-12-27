@@ -17,7 +17,7 @@ const ERROR_LOG_MAX: u64 = 256 * 1024;
 
 fn logged<T>(what: &str, path: &str, result: Result<T, String>) -> Result<T, String> {
     if let Err(e) = &result {
-        if e != GAME_RUNNING_MSG {
+        if e.split('|').next() != Some(GAME_RUNNING_MSG) {
             if let Some(dir) = dirs::data_local_dir().map(|d| d.join("local.enshrouded.editor")) {
                 log_error(&dir.join(ERROR_LOG), &format!("{} {what} {path}: {e}
 ", io::stamp_now()));
@@ -216,15 +216,17 @@ fn game_rules() -> &'static ens_save::rules::Rules {
 
 /// Записать модель в открытый файл. Все проверки и сама запись — в `ens_save::io::write_model`.
 #[tauri::command(async)]
-pub fn save_write(path: String, expect_sha256: String, model: SaveModel) -> Result<WriteResult, String> {
-    let result = save_write_inner(&path, &expect_sha256, &model);
+pub fn save_write(path: String, expect_sha256: String, model: SaveModel, reveal_fog: Option<bool>) -> Result<WriteResult, String> {
+    let result = save_write_inner(&path, &expect_sha256, &model, reveal_fog.unwrap_or(false));
     logged("save_write", &path, result)
 }
 
-fn save_write_inner(path: &str, expect_sha256: &str, model: &SaveModel) -> Result<WriteResult, String> {
+fn save_write_inner(path: &str, expect_sha256: &str, model: &SaveModel, reveal_fog: bool) -> Result<WriteResult, String> {
     game::ensure_closed(false)?;
     let root = io::backup_root()?;
-    let done = io::write_model_with(Path::new(path), expect_sha256, model, game_rules(), &root, &io::stamp_now())?;
+    // «Открыть всю карту» (reveal_fog): туман войны персонажа открывается в той же записи, после бэкапа
+    let w = io::ModelWrite { path: Path::new(path), expect_sha: expect_sha256, model, rules: game_rules(), reveal_fog };
+    let done = io::write_one(w, &root, &io::stamp_now())?;
     Ok(WriteResult { backup: done.backup, sha256: done.sha256, model: done.model })
 }
 
@@ -235,11 +237,14 @@ pub struct WriteArg {
     path: String,
     expect_sha256: String,
     model: SaveModel,
+    /// «Открыть всю карту»: открыть туман войны персонажа целиком в этой записи (только у файла персонажа).
+    #[serde(default)]
+    reveal_fog: bool,
 }
 
 impl WriteArg {
     fn as_write(&self) -> io::ModelWrite<'_> {
-        io::ModelWrite { path: Path::new(&self.path), expect_sha: &self.expect_sha256, model: &self.model, rules: game_rules() }
+        io::ModelWrite { path: Path::new(&self.path), expect_sha: &self.expect_sha256, model: &self.model, rules: game_rules(), reveal_fog: self.reveal_fog }
     }
 }
 
@@ -337,6 +342,27 @@ pub fn restore_backup(backup: String, target: String) -> Result<(), String> {
     game::ensure_closed(world)?;
     let root = io::backup_root()?;
     io::restore_backup_in(Path::new(&backup), Path::new(&target), &io::backup_roots(), &root, &io::stamp_now())
+}
+
+/// Н4: прерванные парные записи «персонаж + мир» (метка осталась после обрыва между заменами файлов).
+#[tauri::command(async)]
+pub fn pair_pending() -> Vec<io::PendingPair> {
+    io::pending_pairs(&io::backup_roots())
+}
+
+/// Н4: вернуть оба файла прерванной пары из бэкапов, сделанных перед той записью (игра закрыта).
+#[tauri::command(async)]
+pub fn pair_restore(marker: String) -> Result<(), String> {
+    game::ensure_closed(true)?;
+    let root = io::backup_root()?;
+    let result = io::restore_pair(Path::new(&marker), &io::backup_roots(), &root, &io::stamp_now());
+    logged("pair_restore", &marker, result)
+}
+
+/// Н4: не возвращать — убрать метку, файлы не трогаются.
+#[tauri::command(async)]
+pub fn pair_dismiss(marker: String) -> Result<(), String> {
+    io::dismiss_pair(Path::new(&marker), &io::backup_roots())
 }
 
 /// Папки сейвов: Steam (userdata, id игры 1203620, папка remote) и локальные «Saved Games», плюс корень бэкапов программы.

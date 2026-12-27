@@ -112,13 +112,13 @@ export function RecipesTab({ state, dispatch, cat, lang, worldPath }: {
                 onChange={(l) => dispatch({ type: 'flameLevel', level: l })}
               />
             </section>
-            {world?.readOnly && <p className="kit-note kit-note--warn" role="alert">{t('recipes.world.readOnly', lang, { msg: world.readOnly })}</p>}
-            {!world && <p className="kit-note kit-note--warn" role="alert">{t('recipes.world.none', lang, { path: worldPath ?? '—' })}</p>}
+            {world?.readOnly && <p className="kit-note kit-note--warn kit-note--box" role="alert">{t('recipes.world.readOnly', lang, { msg: world.readOnly })}</p>}
+            {!world && <p className="kit-note kit-note--warn kit-note--box" role="alert">{t('recipes.world.none', lang, { path: worldPath ?? '—' })}</p>}
             <div className="kit-button-group kit-button-group--center">
               <Button variant="primary" disabled={readOnly || !closedAll.length} onClick={() => setAsk(closedAll)}>{t('recipes.unlockAll', lang)}</Button>
               <Button variant="danger" disabled={readOnly || !forgetPreview.playerRemoved && !forgetPreview.worldRemoved} onClick={() => setAskForget(true)}>{t('recipes.forgetAll', lang)}</Button>
             </div>
-            <p className="kit-note">{t('recipes.writesBoth', lang)}</p>
+            <p className="kit-note kit-note--box">{t('recipes.writesBoth', lang)}</p>
             <nav className="kit-list kit-sep" aria-label={t('tab.recipes', lang)}>
               <StationButton id={ALL} active={station === ALL} label={t('recipes.all', lang)} item={ALL_ICON} list={recipeData.recipes} st={st}
                 onPick={() => { setStation(ALL); setLimit(PAGE); }} />

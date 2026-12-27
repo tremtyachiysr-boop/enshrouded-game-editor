@@ -457,8 +457,8 @@ fn pair() -> Pair {
 impl Pair {
     fn write(&self, c_sha: &str, c: &SaveModel, w_sha: &str, w: &SaveModel) -> Result<(io::Written, io::Written), String> {
         io::write_model_pair(
-            ModelWrite { path: &self.c, expect_sha: c_sha, model: c, rules: &NO_RULES },
-            ModelWrite { path: &self.w, expect_sha: w_sha, model: w, rules: &NO_RULES },
+            ModelWrite { path: &self.c, expect_sha: c_sha, model: c, rules: &NO_RULES, reveal_fog: false },
+            ModelWrite { path: &self.w, expect_sha: w_sha, model: w, rules: &NO_RULES, reveal_fog: false },
             &self.dir.root(),
             STAMP,
         )
@@ -556,7 +556,7 @@ fn pair_refuses_the_same_file_twice() {
     let p = pair();
     let c = parse(&p.c_bytes).unwrap();
     let sha = io::sha256_hex(&p.c_bytes);
-    let same = ModelWrite { path: &p.c, expect_sha: &sha, model: &c, rules: &NO_RULES };
+    let same = ModelWrite { path: &p.c, expect_sha: &sha, model: &c, rules: &NO_RULES, reveal_fog: false };
     assert!(io::write_model_pair(same, same, &p.dir.root(), STAMP).is_err());
     p.assert_untouched();
 }
@@ -567,7 +567,7 @@ fn pair_with_patch_writes_both_or_nothing() {
     let mut c = parse(&p.c_bytes).unwrap();
     *level_mut(&mut c) = 22;
     let (c_sha, w_sha) = (io::sha256_hex(&p.c_bytes), io::sha256_hex(&p.w_bytes));
-    let cw = ModelWrite { path: &p.c, expect_sha: &c_sha, model: &c, rules: &NO_RULES };
+    let cw = ModelWrite { path: &p.c, expect_sha: &c_sha, model: &c, rules: &NO_RULES, reveal_fog: false };
     // мир не собрался — ни один файл не меняется
     let err = io::write_pair_with(cw, &p.w, &w_sha, |_| Err("edit-failed|x".into()), &p.dir.root(), STAMP).unwrap_err();
     assert!(err.starts_with("edit-failed"), "{err}");

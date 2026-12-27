@@ -133,31 +133,44 @@ describe('окно редактора: сохранение', () => {
     expect((await platform.openSave('preview/character0.ksd')).sha256).toBe((await writeSave.mock.results[1].value).sha256);
   });
 
-  it('ошибка записи: сообщение показано, правки остаются несохранёнными', async () => {
+  it('ошибка записи: окно с понятной причиной, строки внизу нет; «Скопировать» — служебный текст, кнопка гаснет', async () => {
+    const copied: string[] = [];
+    Object.defineProperty(navigator, 'clipboard', { configurable: true, value: { writeText: async (s: string) => { copied.push(s); } } });
     const { platform } = makePlatform({ writeSave: async () => { throw new Error('disk-full|Нет места на диске (os error 112)'); } });
     const { container } = await loadApp(platform);
     await makeChange(container);
     fireEvent.click(saveBtn());
     fireEvent.click(within(await screen.findByRole('dialog')).getByRole('button', { name: 'Сохранить' }));
-    await waitFor(() => expect(screen.getByRole('alert').textContent).toContain('Не хватает места на диске'));
-    expect(saveBtn().disabled).toBe(false);
-    // сообщение об ошибке скрывается кнопкой
-    fireEvent.click(screen.getByRole('button', { name: 'Скрыть сообщение' }));
+    const lines = await screen.findAllByTestId('refusal-text');
+    expect(lines.map((l) => l.textContent)).toEqual(['На диске не хватает места. Освободите место и сохраните ещё раз. Сейв не изменён.']);
+    expect(screen.getByText('Сейв не записан')).toBeTruthy();
+    // технический текст на экран не попадает, строки об ошибке внизу нет
+    expect(document.body.textContent).not.toContain('os error');
     expect(screen.queryByRole('alert')).toBeNull();
+    const copy = screen.getByRole('button', { name: 'Скопировать' }) as HTMLButtonElement;
+    fireEvent.click(copy);
+    await waitFor(() => expect(copy.disabled).toBe(true));
+    expect(copied).toHaveLength(1);
+    expect(copied[0]).toContain('Code: disk-full');
+    expect(copied[0]).toContain('Details: Нет места на диске (os error 112)');
+    expect(copied[0]).toContain('Write: character');
+    fireEvent.click(screen.getByRole('button', { name: 'ОК' }));
+    await waitFor(() => expect(screen.queryByTestId('refusal-text')).toBeNull());
+    expect(saveBtn().disabled).toBe(false);
   });
 
-  it('сейв «только для чтения»: окно с текстом и кнопкой «ОК»; другая ошибка окна не открывает', async () => {
-    const { platform } = makePlatform({ writeSave: async () => { throw new Error('read-only|C:\\x\\character0.ksd'); } });
+  it('отказ без понятной причины: общая фраза и подсказка «Скопировать»', async () => {
+    const { platform } = makePlatform({ writeSave: async () => { throw new Error('build-failed|player_character: skill 0x12 repeated'); } });
     const { container } = await loadApp(platform);
     await makeChange(container);
     fireEvent.click(saveBtn());
     fireEvent.click(within(await screen.findByRole('dialog')).getByRole('button', { name: 'Сохранить' }));
-    const box = await screen.findByTestId('save-notice');
-    expect(box.textContent).toBe('Файл сейва отмечен «только для чтения». Снимите эту отметку в свойствах файла и повторите. Сейв не изменён.');
-    expect(screen.getByText('Сейв не записан')).toBeTruthy();
-    fireEvent.click(screen.getByRole('button', { name: 'ОК' }));
-    await waitFor(() => expect(screen.queryByTestId('save-notice')).toBeNull());
-    expect(saveBtn().disabled).toBe(false);
+    const lines = await screen.findAllByTestId('refusal-text');
+    expect(lines.map((l) => l.textContent)).toEqual([
+      'Программа остановила запись. Сейв не изменён.',
+      'Чтобы сообщить об этом, нажмите «Скопировать» и вставьте скопированный текст в своё сообщение.',
+    ]);
+    expect(document.body.textContent).not.toContain('build-failed');
   });
 
   it('во время записи смена слота и бэкапы недоступны', async () => {
@@ -202,6 +215,25 @@ describe('окно редактора: сохранение', () => {
     fireEvent.keyDown(document, { key: 'y', code: 'KeyY', ctrlKey: true });
     await waitFor(() => expect(saveBtn().disabled).toBe(false)); // вернулась первая правка (уровень)
   });
+
+  it('«Сохранить» смотрит ту же проверку, что запись (save_check): запущенная игра или сервер закрывают кнопку', async () => {
+    let refuse: string | null = 'game-running|enshrouded_server.exe';
+    const saveCheck = vi.fn(async () => { if (refuse) throw new Error(refuse); });
+    const { container } = await loadApp(makePlatform({ saveCheck }).platform);
+    expect(saveCheck).not.toHaveBeenCalled(); // без правок проверять нечего
+    const input = screen.getByLabelText('Уровень') as HTMLInputElement;
+    fireEvent.change(input, { target: { value: '50' } });
+    fireEvent.blur(input);
+    fireEvent.click(container.querySelector(`[data-node-id="${nodeId}"]`)!);
+    await waitFor(() => expect(screen.getAllByText('Закройте выделенный сервер Enshrouded, чтобы сохранить мир').length).toBeGreaterThan(0));
+    expect(saveBtn().disabled).toBe(true);
+    expect(saveCheck).toHaveBeenCalledWith(false); // правка только персонажа — мир не пишется
+    refuse = 'game-check-failed|enshrouded.exe: access denied'; // не удалось проверить — кнопку не закрываем, проверит запись
+    await waitFor(() => expect(saveBtn().disabled).toBe(false), { timeout: 5000 });
+    refuse = 'game-running|enshrouded.exe';
+    await waitFor(() => expect(saveBtn().disabled).toBe(true), { timeout: 5000 });
+    expect(screen.getAllByText('Закройте Enshrouded, чтобы сохранить').length).toBeGreaterThan(0);
+  }, 20000);
 
   it('doc.readOnly: «Сохранить» неактивна, причина видна (Review Focus 1)', async () => {
     forced.readOnly = 'пересборка не совпала';
@@ -280,7 +312,7 @@ describe('окно редактора: сохранение', () => {
     expect(screen.getByRole('alert').textContent).toContain('Игра могла сохранить этот слот');
     fireEvent.click(saveBtn());
     fireEvent.click(within(await screen.findByRole('dialog')).getByRole('button', { name: 'Сохранить' }));
-    await waitFor(() => expect(screen.getByRole('alert').textContent).toContain('изменился'));
+    await waitFor(() => expect(screen.getAllByTestId('refusal-text')[0]!.textContent).toContain('Игра сохранила этот файл'));
     expect((await platform.openSave(path)).sha256).toBe(gameSha);
     expect(writeSave).toHaveBeenCalledTimes(1);
   }, 15000);
@@ -322,7 +354,7 @@ describe('список изменений в диалоге сохранения
     const { describeChanges } = await import('../../src/ui/shell/save-diff');
     const { setPointSource } = await import('../../src/core/rules/skill-points');
     const doc = await openCharacter(bytes, cat);
-    const base = { skills: doc.character.skills, knowledge: doc.knowledge, level: doc.character.level, xp: doc.character.xp, main: doc.character.main, extra: doc.character.extra, equipment: doc.character.equipment, worldKnowledge: null, worldFlame: null };
+    const base = { skills: doc.character.skills, knowledge: doc.knowledge, level: doc.character.level, xp: doc.character.xp, main: doc.character.main, extra: doc.character.extra, equipment: doc.character.equipment, worldKnowledge: null, worldFlame: null, fogOpen: false };
     let k = doc.knowledge;
     for (const f of cat.knowledge.skillPointFlags) k = setPointSource(k, f.id, true, cat);
     const d = describeChanges(base, { ...base, knowledge: k }, cat, 'ru');

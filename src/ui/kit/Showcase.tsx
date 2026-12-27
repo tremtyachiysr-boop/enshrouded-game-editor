@@ -3,6 +3,7 @@ import { t, type Lang, type MessageKey } from '../../i18n';
 import '../fonts.css';
 import '../theme.css';
 import { Button, ConfirmDialog, LangSelect, Modal, NumberField, Panel, Tabs, Toggle, Tooltip } from './index';
+import { RefusalDialog } from '../shell/RefusalDialog';
 
 const row = { display: 'flex', flexWrap: 'wrap', gap: 20, alignItems: 'center' } as const;
 
@@ -22,6 +23,7 @@ export function Showcase() {
   const [on, setOn] = useState(true);
   const [level, setLevel] = useState(9);
   const [modal, setModal] = useState(false);
+  const [refusal, setRefusal] = useState<string | null>(null);
   const [confirm, setConfirm] = useState(false);
   const [dangerConfirm, setDangerConfirm] = useState(false);
   const [log, setLog] = useState('—');
@@ -84,6 +86,13 @@ export function Showcase() {
         <Button variant="primary" onClick={() => setConfirm(true)}>ConfirmDialog</Button>
         <Button variant="danger" onClick={() => setDangerConfirm(true)}>ConfirmDialog danger</Button>
       </Block>
+
+      <Block title="RefusalDialog (отказ записи)">
+        {['disk-full|os error 112', 'build-failed|player_character: skill repeated', 'pair-broken|world: write failed', 'name-invalid'].map((code) => (
+          <Button key={code} variant="secondary" onClick={() => setRefusal(code)}>{code.split('|')[0]}</Button>
+        ))}
+      </Block>
+      <RefusalDialog lang={lang} error={refusal === null ? null : new Error(refusal)} report={refusal ?? ''} onClose={() => setRefusal(null)} />
 
       <Modal lang={lang} open={modal} onClose={() => setModal(false)} title={T('demo.modal.title')}>
         {T('demo.modal.body')}

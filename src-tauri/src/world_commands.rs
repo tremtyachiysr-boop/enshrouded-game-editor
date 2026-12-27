@@ -50,9 +50,16 @@ fn view_of(bytes: &[u8]) -> Result<WorldView, String> {
 
 /// Ошибка правки мира для интерфейса: код отказа проверки (`chest-changed`, `name-too-long`…) как есть,
 /// прочее — `edit-failed` с подробностями для отладки.
+/// В подробностях — блок мира, в котором не сошлось (`код|блок entity_chunk00: …`); какой это файл,
+/// дописывает запись (`io::about_file`).
 pub(crate) fn edit_err(e: ens_save::SaveError) -> String {
     match &e {
-        ens_save::SaveError::Block { reason, .. } if world::is_code(reason) => reason.clone(),
+        ens_save::SaveError::Block { block, reason } if world::is_code(reason) => match reason.split_once('|') {
+            Some((code, rest)) => format!("{code}|блок {block}: {rest}"),
+            None => reason.clone(),
+        },
+        // проверка собранного файла (`world::verify_patched`) — свой код
+        ens_save::SaveError::Model(m) if m.starts_with("verify-failed|") => m.clone(),
         _ => format!("edit-failed|{e}"),
     }
 }
@@ -79,6 +86,18 @@ mod tests {
         let cat = Catalog::from_items_json(include_str!("../../src/data/items.json")).unwrap();
         assert_eq!(cat.capacity(0x01D6_411A), Some(72), "Prop_Storage_72_T6_Magic");
         assert_eq!(cat.capacity(0x92D9_2D5F), Some(32), "Prop_Storage_32_T2_Box_Magic");
+    }
+
+    #[test]
+    fn edit_errors_name_the_block() {
+        let e = ens_save::SaveError::Block { block: "entity_chunk00".into(), reason: "edit-invalid|сундук @5: ячейка 3: за пределами сундука".into() };
+        assert_eq!(edit_err(e), "edit-invalid|блок entity_chunk00: сундук @5: ячейка 3: за пределами сундука");
+        let e = ens_save::SaveError::Block { block: "entity_chunk00".into(), reason: "chest-changed".into() };
+        assert_eq!(edit_err(e), "chest-changed");
+        let e = ens_save::SaveError::Model("verify-failed|блок «world_metadata» читается иначе, чем задано".into());
+        assert_eq!(edit_err(e), "verify-failed|блок «world_metadata» читается иначе, чем задано");
+        let e = ens_save::SaveError::Block { block: "world_metadata".into(), reason: "имя мира не читается".into() };
+        assert_eq!(edit_err(e), "edit-failed|блок world_metadata: имя мира не читается");
     }
 
     #[test]

@@ -53,16 +53,42 @@ pub(crate) fn validate(k: &Knowledge, orig: &Knowledge) -> Parsed<()> {
     if k.version != orig.version {
         return Err(format!("версия списка знаний должна быть {}", orig.version));
     }
-    let mut seen = HashSet::with_capacity(k.entries.len());
+    // Повтор ключа — отказ, только если его добавила правка: повторы, которые уже были в файле
+    // (их может оставить мод или игра), переносятся как есть.
+    let count = |list: &[KnowledgeEntry]| {
+        let mut m: HashMap<u32, usize> = HashMap::with_capacity(list.len());
+        for e in list {
+            *m.entry(e.key).or_default() += 1;
+        }
+        m
+    };
+    let (now, was) = (count(&k.entries), count(&orig.entries));
     for e in &k.entries {
-        if !seen.insert(e.key) {
-            return Err(format!("ключ 0x{:08X} повторяется", e.key));
+        let n = now[&e.key];
+        if n > 1 && n > was.get(&e.key).copied().unwrap_or(0) {
+            return Err(format!(
+                "ключ 0x{:08X} повторяется {n} раз (в файле было {})",
+                e.key,
+                was.get(&e.key).copied().unwrap_or(0)
+            ));
         }
     }
-    // Пределы значений проверяются только у новых и изменённых записей.
-    let before: HashMap<u32, u32> = orig.entries.iter().map(|e| (e.key, e.value)).collect();
+    let seen: HashSet<u32> = now.keys().copied().collect();
+    // Пределы значений проверяются только у новых и изменённых записей: пара «ключ–значение»,
+    // которая уже была в файле (с учётом числа повторов), не перепроверяется.
+    let mut pairs: HashMap<(u32, u32), usize> = HashMap::with_capacity(orig.entries.len());
+    for e in &orig.entries {
+        *pairs.entry((e.key, e.value)).or_default() += 1;
+    }
     for e in &k.entries {
-        let untouched = before.get(&e.key) == Some(&e.value);
+        let left = pairs.get_mut(&(e.key, e.value)).filter(|n| **n > 0);
+        let untouched = match left {
+            Some(n) => {
+                *n -= 1;
+                true
+            }
+            None => false,
+        };
         if !untouched && !(VALUE_MIN..=VALUE_MAX).contains(&e.value) {
             return Err(format!(
                 "ключ 0x{:08X}: значение {} вне пределов {VALUE_MIN}…{VALUE_MAX}",
@@ -70,6 +96,7 @@ pub(crate) fn validate(k: &Knowledge, orig: &Knowledge) -> Parsed<()> {
             ));
         }
     }
+    let before: HashSet<u32> = was.keys().copied().collect();
 
     // Записи, бывшие в исходном блоке, сохраняют взаимный порядок.
     let kept = |list: &[KnowledgeEntry], other: &HashSet<u32>| -> Vec<u32> {
@@ -78,7 +105,7 @@ pub(crate) fn validate(k: &Knowledge, orig: &Knowledge) -> Parsed<()> {
             .filter(|key| other.contains(key))
             .collect()
     };
-    let old_keys: HashSet<u32> = before.keys().copied().collect();
+    let old_keys = before;
     if kept(&k.entries, &old_keys) != kept(&orig.entries, &seen) {
         return Err("порядок существующих записей менять нельзя".into());
     }

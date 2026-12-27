@@ -15,6 +15,7 @@ pub mod check;
 pub mod codec;
 mod container;
 mod error;
+pub mod fog;
 #[cfg(all(feature = "io", not(target_arch = "wasm32")))]
 pub mod io;
 pub mod model;

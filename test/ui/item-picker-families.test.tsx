@@ -70,13 +70,18 @@ describe('структура групп и подразделов (инвари�
   it('число ячеек по группам (данные build 27054636)', () => {
     const n = (g: string) => cells.filter((c) => c.variants[0]!.item.group === g).length;
     expect(Object.fromEntries(GROUP_ORDER.filter((g) => g !== SETS_GROUP).map((g) => [g, n(g)]))).toEqual({
-      Weapons: 395, Equipment: 430, Ammunition: 146, Supplies: 216, Tools: 18, Materials: 289, Building: 417, Furnishing: 896, Farm: 111, Collections: 94, Misc: 56,
+      Weapons: 395, Equipment: 430, Ammunition: 146, Supplies: 216, Tools: 24, Materials: 289, Building: 409, Furnishing: 896, Farm: 110, Collections: 94, Misc: 56,
     });
   });
 
   it('контрольные предметы на своих местах', () => {
     expect(famOf('Tool_T2_Pickaxe_Copper_Deepwoods')).toBe('Tools: Кирки');
-    expect(famOf('Tool_Quickbuilder_Hammer')).toBe('Building: Строительные инструменты');
+    // строительные инструменты и лейка — в «Инструментах» (решение пользователя 27.12.2026)
+    expect(famOf('Tool_Quickbuilder_Hammer')).toBe('Tools: Строительные инструменты');
+    expect(famOf('Tool_T3_Channelled_Water_Hose_Tool')).toBe('Tools: Строительные инструменты');
+    expect(famOf('Tool_T1_WateringCan')).toBe('Tools: Садовые инструменты');
+    expect(famOf('Tool_T0_Rake_Wooden')).toBe('Tools: Садовые инструменты');
+    expect(famOf('Material_T1_Overgrowth_Ivy')).toBe('Building: Материал для зарослей');
     expect(famOf('Tool_Glider_T1')).toBe('Equipment: Планеры');
     expect(famOf('Lockpick_Ancient_T7')).toBe('Misc: Ключи и отмычки');
     expect(famOf('Key_Gold02_Castle')).toBe('Misc: Ключи и отмычки');
@@ -98,7 +103,7 @@ describe('структура групп и подразделов (инвари�
     expect(famOf('Material_T1_raw_dish_GrainSkewer')).toBe('Supplies: Ингредиенты');
   });
 
-  it('контрольные группы: самоцвет → Оружие, молот → Строительство, планер → Снаряжение, спелл → Снаряды, удочка → Разное, голова босса → Материалы > Трофеи, картина → Коллекции, стул → Мебель и декор', () => {
+  it('контрольные группы: самоцвет → Оружие, молот → Инструменты, планер → Снаряжение, спелл → Снаряды, удочка → Разное, голова босса → Материалы > Трофеи, картина → Коллекции, стул → Мебель и декор', () => {
     const byCat = (c: string) => pool.find((p) => p.def.category === c)!;
     expect(byCat('WeaponGem').group).toBe('Weapons');
     expect(byCat('FishingRod').group).toBe(MISC_GROUP);
@@ -113,7 +118,7 @@ describe('структура групп и подразделов (инвари�
     expect(painting.group).toBe('Collections');
     const chair = pool.find((p) => /^Prop_Decoration_Comfort\d_T\d_Chair/i.test(p.def.debugName))!;
     expect(chair.group).toBe('Furnishing');
-    expect(groupOfName('Tool_Quickbuilder_Hammer')).toBe('Building');
+    expect(groupOfName('Tool_Quickbuilder_Hammer')).toBe('Tools');
     expect(groupOfName('Tool_Glider_T1')).toBe('Equipment');
   });
 
@@ -146,10 +151,11 @@ describe('структура групп и подразделов (инвари�
     expect(pool.some((p) => /^quest_reward_icon_/.test(p.def.debugName))).toBe(false);
   });
 
-  it('«Инструмент» — только топоры, кирки, грабли', () => {
-    const tools = pool.filter((p) => p.group === 'Tools');
-    expect(tools.every((p) => /^Tool_T\d_(Axe|Pickaxe|Rake)_/.test(p.def.debugName))).toBe(true);
-    expect(sectionCells(filterCells(cells, { ...none, group: 'Tools' }, 'ru')).map((x) => cat.families[x.family!]!.ru)).toEqual(['Топоры лесорубов', 'Кирки', 'Грабли']);
+  it('«Инструменты»: топоры, кирки, садовые (грабли, лейка) и строительные инструменты; улучшенных нет', () => {
+    const tools = pool.filter((p) => p.group === 'Tools').map((p) => p.def.debugName);
+    expect(tools.every((n) => /^Tool_T\d_(Axe|Pickaxe|Rake)_/.test(n) || /^Tool_(Quickbuilder_Hammer|Building_(Overgrowth|Decay|Screwdriver)|T3_Channelled_Water_Hose_Tool|T1_WateringCan)$/.test(n))).toBe(true);
+    for (const n of ['Tool_Quickbuilder_Hammer', 'Tool_Building_Overgrowth', 'Tool_Building_Decay', 'Tool_Building_Screwdriver', 'Tool_T3_Channelled_Water_Hose_Tool', 'Tool_T1_WateringCan']) expect(tools, n).toContain(n);
+    expect(sectionCells(filterCells(cells, { ...none, group: 'Tools' }, 'ru')).map((x) => cat.families[x.family!]!.ru)).toEqual(['Топоры лесорубов', 'Кирки', 'Садовые инструменты', 'Строительные инструменты']);
   });
 
   it('sectionCells: порядок таблицы, внутри подраздела — по имени (у еды блюда раньше сырого); одно семейство — не делится', () => {
@@ -259,11 +265,11 @@ describe('окно: группы и подразделы', { timeout: 30000 }, (
 });
 
 describe('неполучаемые предметы скрыты (анализ 29.11)', () => {
-  it('нет в окне: ложные двери, трофеи мародёров, служебные; оставлены DLC, улучшенный молот, огород, питомцы', () => {
+  it('нет в окне: ложные двери, трофеи мародёров, служебные, улучшенные строительные инструменты; оставлены DLC, огород, питомцы', () => {
     const names = new Set(pool.map((p) => p.def.debugName));
-    for (const n of ['Base_Door_Secret_Wood_Fake', 'Prop_Storage_16_T0_Box_DISABLED', 'Z_Prop_NPC_BlowPipe_LATER', 'Prop_Logic_Sound'])
+    for (const n of ['Base_Door_Secret_Wood_Fake', 'Prop_Storage_16_T0_Box_DISABLED', 'Z_Prop_NPC_BlowPipe_LATER', 'Prop_Logic_Sound', 'Tool_Quickbuilder_Hammer_Improved', 'Tool_Building_Overgrowth_Improved', 'Tool_Building_Decay_Improved'])
       expect(names.has(n), n).toBe(false);
-    for (const n of ['Prop_Decoration_Comfort5_DLC_Supporter_Mage_Throne', 'Tool_Quickbuilder_Hammer_Improved', 'Prop_Decoration_Farmbed_01a', 'Animal_Pet_Cat_01_Black', 'Animal_Pet_Piglet_01_CozyWinterDLC', '_Prop_Decoration_Boss_Trophy_Scavenger_Desert_Heavy_04_gold', 'Block_Cozy_Wallpaper_WinterSeason01_DLC', 'Tool_T2_Pickaxe_Copper_Deepwoods', 'Block_T1_Wood_Rough_CRAFTING'])
+    for (const n of ['Prop_Decoration_Comfort5_DLC_Supporter_Mage_Throne', 'Tool_Quickbuilder_Hammer', 'Prop_Decoration_Farmbed_01a', 'Animal_Pet_Cat_01_Black', 'Animal_Pet_Piglet_01_CozyWinterDLC', '_Prop_Decoration_Boss_Trophy_Scavenger_Desert_Heavy_04_gold', 'Block_Cozy_Wallpaper_WinterSeason01_DLC', 'Tool_T2_Pickaxe_Copper_Deepwoods', 'Block_T1_Wood_Rough_CRAFTING'])
       expect(names.has(n), n).toBe(true);
   });
 });

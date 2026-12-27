@@ -350,8 +350,26 @@ fn replace_pair(a: Job, b: Job, root: &Path, stamp: &str) -> Result<(String, Str
         cleanup();
         return Err(e);
     }
+    // Н4: метка «пара пишется» рядом с бэкапами — до первой замены, убирается после второй. Обрыв питания
+    // между заменами оставит метку: при следующем запуске программа предложит вернуть оба файла из бэкапов.
+    let mark = match (&ba, &bb) {
+        (Some(pa), Some(pb)) => match write_mark(root, [(a.target, pa.as_path(), a.bytes), (b.target, pb.as_path(), b.bytes)]) {
+            Ok(m) => Some(m),
+            Err(e) => {
+                cleanup();
+                return Err(e);
+            }
+        },
+        _ => None,
+    };
+    let unmark = || {
+        if let Some(m) = &mark {
+            let _ = fs::remove_file(m);
+        }
+    };
     if let Err(e) = busy_retry(|| fs::rename(&ta, a.target)) {
         cleanup();
+        unmark();
         return Err(os_err("write-failed", "replace save", &e));
     }
     if let Err(e) = busy_retry(|| fs::rename(&tb, b.target)) {
@@ -362,6 +380,10 @@ fn replace_pair(a: Job, b: Job, root: &Path, stamp: &str) -> Result<(String, Str
             None => fs::remove_file(a.target).map_err(|e| e.to_string()),
         };
         let _ = fs::remove_file(&ta);
+        // Вернули — пара снова цела, метка не нужна; не вернули — метка остаётся до следующего запуска.
+        if undo.is_ok() {
+            unmark();
+        }
         return Err(match undo {
             Ok(()) => format!("pair-undone|world replace failed ({e}); Персонаж возвращён как был"),
             Err(u) => format!(
@@ -370,11 +392,194 @@ fn replace_pair(a: Job, b: Job, root: &Path, stamp: &str) -> Result<(String, Str
             ),
         });
     }
+    unmark();
     // Ошибка ротации отказом не становится: оба файла уже записаны.
     for d in [&ba, &bb].into_iter().flatten().filter_map(|p| p.parent()) {
         rotate(d);
     }
     Ok((backup_text(ba), backup_text(bb)))
+}
+
+// ---------------------------------------------------------------- метка парной записи (Н4)
+
+/// Метки лежат в корне бэкапов: `pair-pending-<8 hex хэша пути первого файла>.json`.
+const MARK_PREFIX: &str = "pair-pending-";
+const MARK_EXT: &str = ".json";
+
+#[derive(serde::Serialize, serde::Deserialize, Clone, Debug, PartialEq)]
+struct MarkFile {
+    path: String,
+    backup: String,
+    /// SHA-256 файла до записи (он же — бэкап) и того, что пишется.
+    old_sha: String,
+    new_sha: String,
+}
+
+#[derive(serde::Serialize, serde::Deserialize, Clone, Debug, PartialEq)]
+struct PairMark {
+    version: u32,
+    files: Vec<MarkFile>,
+}
+
+fn mark_name(first: &Path) -> String {
+    format!("{MARK_PREFIX}{:08x}{MARK_EXT}", fnv1a(&normalized(first)))
+}
+
+/// Записать метку (временный файл, сброс на диск, замена). Путь метки.
+fn write_mark(root: &Path, files: [(&Path, &Path, &[u8]); 2]) -> Result<PathBuf, String> {
+    let mut list = Vec::with_capacity(2);
+    for (target, backup, bytes) in files {
+        let old = fs::read(backup).map_err(|e| backup_err("read backup", &e))?;
+        list.push(MarkFile {
+            path: target.to_string_lossy().into_owned(),
+            backup: backup.to_string_lossy().into_owned(),
+            old_sha: sha256_hex(&old),
+            new_sha: sha256_hex(bytes),
+        });
+    }
+    let text = serde_json::to_vec_pretty(&PairMark { version: 1, files: list }).map_err(|e| format!("backup-failed|mark: {e}"))?;
+    let dest = root.join(mark_name(files[0].0));
+    let tmp = tmp_path(&dest);
+    let res = write_tmp_verified(&tmp, &text).and_then(|_| busy_retry(|| fs::rename(&tmp, &dest)).map_err(|e| backup_err("write mark", &e)));
+    if res.is_err() {
+        let _ = fs::remove_file(&tmp);
+    }
+    res.map(|_| dest)
+}
+
+/// Прерванная парная запись, найденная при запуске: что предложить вернуть.
+#[derive(Clone, Debug, PartialEq, Eq, serde::Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct PendingPair {
+    /// Путь метки (её передают в [`restore_pair`] или [`dismiss_pair`]).
+    pub marker: String,
+    /// Файлы пары (персонаж, мир) и бэкапы, сделанные перед той записью.
+    pub files: Vec<PendingFile>,
+    /// false — каждый файл либо ещё старый, либо уже новый (запись оборвалась между заменами);
+    /// true — после той записи файлы ещё менялись (игра сохраняла): возврат бэкапа отменит и это.
+    pub changed_after: bool,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, serde::Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct PendingFile {
+    pub path: String,
+    pub backup: String,
+}
+
+fn file_sha(p: &Path) -> Option<String> {
+    fs::read(p).ok().map(|b| sha256_hex(&b))
+}
+
+/// Метка лежит прямо в одном из корней бэкапов и названа как метка — иначе не наша.
+fn own_mark(marker: &Path, roots: &[PathBuf]) -> Result<PathBuf, String> {
+    let name = marker.file_name().and_then(|n| n.to_str()).unwrap_or("");
+    let parent = marker.canonicalize().ok().and_then(|c| c.parent().map(Path::to_path_buf));
+    let in_root = parent.is_some_and(|p| roots.iter().any(|r| r.canonicalize().ok().is_some_and(|r| r == p)));
+    if !name.starts_with(MARK_PREFIX) || !name.ends_with(MARK_EXT) || !in_root {
+        return Err("pair-mark-foreign".into());
+    }
+    Ok(marker.to_path_buf())
+}
+
+fn read_mark(marker: &Path) -> Option<PairMark> {
+    let m: PairMark = serde_json::from_slice(&fs::read(marker).ok()?).ok()?;
+    (m.version == 1 && m.files.len() == 2).then_some(m)
+}
+
+/// Метки прерванных парных записей во всех корнях бэкапов. Метку, по которой возвращать нечего или
+/// незачем (обе замены прошли; ни одна не прошла; бэкапа нет или он не тот), убирает сама и не
+/// показывает.
+pub fn pending_pairs(roots: &[PathBuf]) -> Vec<PendingPair> {
+    let _write = write_guard();
+    let mut out = Vec::new();
+    for root in roots {
+        let Ok(rd) = fs::read_dir(root) else { continue };
+        for e in rd.flatten() {
+            let p = e.path();
+            let name = p.file_name().and_then(|n| n.to_str()).unwrap_or("").to_string();
+            if !name.starts_with(MARK_PREFIX) || !name.ends_with(MARK_EXT) {
+                continue;
+            }
+            let Some(m) = read_mark(&p) else {
+                let _ = fs::remove_file(&p);
+                continue;
+            };
+            let now: Vec<Option<String>> = m.files.iter().map(|f| file_sha(Path::new(&f.path))).collect();
+            let backups_ok = m.files.iter().all(|f| file_sha(Path::new(&f.backup)).is_some_and(|s| s == f.old_sha));
+            let all_new = m.files.iter().zip(&now).all(|(f, n)| n.as_deref() == Some(f.new_sha.as_str()));
+            let all_old = m.files.iter().zip(&now).all(|(f, n)| n.as_deref() == Some(f.old_sha.as_str()));
+            if !backups_ok || all_new || all_old {
+                let _ = fs::remove_file(&p);
+                continue;
+            }
+            let changed_after = m.files.iter().zip(&now).any(|(f, n)| n.as_deref() != Some(f.old_sha.as_str()) && n.as_deref() != Some(f.new_sha.as_str()));
+            out.push(PendingPair {
+                marker: p.to_string_lossy().into_owned(),
+                files: m.files.iter().map(|f| PendingFile { path: f.path.clone(), backup: f.backup.clone() }).collect(),
+                changed_after,
+            });
+        }
+    }
+    out
+}
+
+/// Вернуть оба файла прерванной пары из бэкапов, сделанных перед той записью: как парная запись
+/// (бэкапы текущих файлов, временные файлы, обе замены, своя метка). Потом метка убирается.
+/// Бэкап не тот (отпечаток другой) или не читается как сейв — отказ, ничего не меняется.
+pub fn restore_pair(marker: &Path, roots: &[PathBuf], root: &Path, stamp: &str) -> Result<(), String> {
+    let _write = write_guard();
+    let marker = own_mark(marker, roots)?;
+    let m = read_mark(&marker).ok_or_else(|| "pair-mark-bad".to_string())?;
+    let mark_bytes = fs::read(&marker).map_err(|e| os_err("read-failed", "read mark", &e))?;
+    let mut data = Vec::with_capacity(2);
+    for f in &m.files {
+        let target = Path::new(&f.path);
+        if !is_ksd(target) {
+            return Err(NOT_KSD_MSG.into());
+        }
+        let bytes = fs::read(&f.backup).map_err(|e| os_err("read-failed", "read backup", &e))?;
+        if sha256_hex(&bytes) != f.old_sha {
+            return Err("pair-mark-bad|backup differs".into());
+        }
+        if let Err(e) = container::read(&bytes) {
+            return Err(format!("backup-corrupt|{e}"));
+        }
+        data.push((target, bytes));
+    }
+    for (t, _) in &data {
+        if t.exists() {
+            check_not_read_only(t)?;
+        }
+    }
+    let res = replace_pair(
+        Job { target: data[0].0, bytes: &data[0].1, original: None },
+        Job { target: data[1].0, bytes: &data[1].1, original: None },
+        root,
+        stamp,
+    );
+    match res {
+        Ok(_) => {
+            let _ = fs::remove_file(&marker);
+            Ok(())
+        }
+        Err(e) => {
+            // Своя метка возврата могла лечь на место этой (то же имя) и убраться — прежнюю кладём обратно,
+            // чтобы при следующем запуске снова предложить возврат. Метка возврата, оставшаяся после
+            // неудачи второй замены, новее и важнее — её не трогаем.
+            if !marker.exists() {
+                let _ = fs::write(&marker, &mark_bytes);
+            }
+            Err(e)
+        }
+    }
+}
+
+/// Не возвращать: убрать метку (файлы не трогаются).
+pub fn dismiss_pair(marker: &Path, roots: &[PathBuf]) -> Result<(), String> {
+    let _write = write_guard();
+    let marker = own_mark(marker, roots)?;
+    fs::remove_file(&marker).map_err(|e| os_err("write-failed", "remove mark", &e))
 }
 
 /// Записать готовые байты. Возвращает путь бэкапа (пустая строка, если файла ещё не было и
@@ -505,6 +710,26 @@ pub struct ModelWrite<'a> {
     pub model: &'a SaveModel,
     /// Проверки по данным игры (краски); [`NO_RULES`] — новые краски не пишутся.
     pub rules: &'a Rules,
+    /// «Открыть всю карту»: после сборки модели туман войны персонажа открывается целиком
+    /// ([`crate::fog::reveal`]); только у файла персонажа (блока `fogofwar` нет — отказ, файл не меняется).
+    pub reveal_fog: bool,
+}
+
+/// Собрать и проверить байты одной записи: модель ([`build_checked_with`]), затем, если задано,
+/// открытие тумана войны. Отказ открытия тумана — код `fog-failed|…`.
+fn build_write(original: &[u8], w: &ModelWrite) -> Result<Vec<u8>, String> {
+    let built = build_checked_with(original, w.model, w.rules)?;
+    if !w.reveal_fog {
+        return Ok(built);
+    }
+    let open = crate::fog::reveal(&built, &DefaultCodec::default()).map_err(|e| format!("fog-failed|{e}"))?;
+    // после открытия файл по-прежнему читается той же моделью (тело тумана в модели не разбирается)
+    let back = parse_with(&open, &DefaultCodec::default()).map_err(|e| format!("fog-failed|{e}"))?;
+    let model = parse_with(&built, &DefaultCodec::default()).map_err(|e| format!("fog-failed|{e}"))?;
+    if back.blocks.len() != model.blocks.len() || back.blocks.iter().zip(&model.blocks).any(|(a, b)| a.name != b.name || a.body != b.body) {
+        return Err("fog-failed|после открытия тумана файл читается иначе".into());
+    }
+    Ok(open)
 }
 
 /// Прочитать файл и убедиться, что он тот же, что открывали (отпечаток SHA-256 при открытии).
@@ -525,7 +750,7 @@ pub fn read_checked(path: &Path, expect_sha: &str) -> Result<Vec<u8>, String> {
 /// - блок, чьё тело в модели равно исходному, совпадает с исходным байт в байт.
 pub fn verify_build(original: &[u8], model: &SaveModel, built: &[u8]) -> Result<(), String> {
     let codec = DefaultCodec::default();
-    let fail = |what: String| format!("verify-failed|Проверка перед записью не прошла: {what}. Файл не изменён");
+    let fail = |what: String| format!("verify-failed|{what}");
     let base = parse_with(original, &codec).map_err(|e| fail(format!("исходный файл не читается ({e})")))?;
     let got = parse_with(built, &codec).map_err(|e| fail(format!("собранный файл не читается ({e})")))?;
 
@@ -547,13 +772,52 @@ pub fn verify_build(original: &[u8], model: &SaveModel, built: &[u8]) -> Result<
             return Err(fail(format!("блок «{}»: изменился заголовок блока", old.name)));
         }
         if new.body != want.body {
-            return Err(fail(format!("блок «{}» читается иначе, чем задано", old.name)));
+            return Err(fail(format!("блок «{}» читается иначе, чем задано (поля: {})", old.name, differing_fields(&new.body, &want.body))));
         }
         if want.body == old.body && new.raw != old.raw {
             return Err(fail(format!("блок «{}» не правили, а его байты изменились", old.name)));
         }
     }
     Ok(())
+}
+
+/// Имена полей верхнего уровня, которыми различаются два тела блока (для подробностей отказа).
+fn differing_fields(a: &crate::model::Body, b: &crate::model::Body) -> String {
+    let (Ok(serde_json::Value::Object(x)), Ok(serde_json::Value::Object(y))) = (serde_json::to_value(a), serde_json::to_value(b)) else {
+        return "?".into();
+    };
+    let keys: Vec<&str> = x.keys().chain(y.keys()).map(String::as_str).collect::<std::collections::BTreeSet<_>>().into_iter().filter(|k| x.get(*k) != y.get(*k)).collect();
+    if keys.is_empty() { "?".into() } else { keys.join(", ") }
+}
+
+/// Коды отказа, к подробностям которых дописывается, о каком файле речь ([`about_file`]).
+const FILE_DETAILED: [&str; 6] = ["build-failed", "verify-failed", "fog-failed", "edit-invalid", "edit-failed", "bad-paint"];
+
+/// «файл персонажа character0.ksd» / «файл мира world0.ksd» — по имени файла.
+pub fn file_label(path: &Path) -> String {
+    let name = path.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
+    let low = name.to_ascii_lowercase();
+    let kind = if low.starts_with("character") {
+        "файл персонажа"
+    } else if low.starts_with("world") {
+        "файл мира"
+    } else {
+        "файл"
+    };
+    format!("{kind} {name}")
+}
+
+/// Отказ записи `код|подробности`: у кодов [`FILE_DETAILED`] подробности начинаются с того, какой это
+/// файл (`код|файл персонажа character0.ksd; блок …: что не сошлось`). Код не меняется; у других кодов
+/// текст остаётся как был. Уже помеченный текст второй раз не помечается.
+pub fn about_file(path: &Path, e: String) -> String {
+    let Some((code, rest)) = e.split_once('|') else {
+        return if FILE_DETAILED.contains(&e.as_str()) { format!("{e}|{}", file_label(path)) } else { e };
+    };
+    if !FILE_DETAILED.contains(&code) || rest.starts_with("файл ") {
+        return e;
+    }
+    format!("{code}|{}; {rest}", file_label(path))
 }
 
 /// `build` и [`verify_build`]: байты файла, которые можно писать на диск. Без данных игры
@@ -585,12 +849,18 @@ pub fn write_model(path: &Path, expect_sha: &str, model: &SaveModel, root: &Path
 
 /// Как [`write_model`], с проверками по данным игры `rules` (краски).
 pub fn write_model_with(path: &Path, expect_sha: &str, model: &SaveModel, rules: &Rules, root: &Path, stamp: &str) -> Result<Written, String> {
+    write_one(ModelWrite { path, expect_sha, model, rules, reveal_fog: false }, root, stamp)
+}
+
+/// Как [`write_model_with`], всё в одной записи [`ModelWrite`] (в том числе «Открыть всю карту»).
+pub fn write_one(w: ModelWrite, root: &Path, stamp: &str) -> Result<Written, String> {
     let _write = write_guard();
+    let path = w.path;
     if !is_ksd(path) {
         return Err(NOT_KSD_MSG.into());
     }
-    let original = read_checked(path, expect_sha)?;
-    let built = build_checked_with(&original, model, rules)?;
+    let original = read_checked(path, w.expect_sha)?;
+    let built = build_write(&original, &w).map_err(|e| about_file(path, e))?;
     // Ответ готовится до записи: после замены файла отказов больше нет.
     // Без правок собранные байты равны исходным.
     let mut done = written(String::new(), &built)?;
@@ -616,7 +886,7 @@ pub fn write_bytes(
         return Err(NOT_KSD_MSG.into());
     }
     let original = read_checked(path, expect_sha)?;
-    let built = patch(&original)?;
+    let built = patch(&original).map_err(|e| about_file(path, e))?;
     let mut done = written(String::new(), &built)?;
     if built != original {
         done.backup = replace_one(Job { target: path, bytes: &built, original: Some(&original) }, root, stamp)?;
@@ -632,8 +902,8 @@ pub fn write_model_pair(a: ModelWrite, b: ModelWrite, root: &Path, stamp: &str) 
     check_pair_paths(a.path, b.path)?;
     let orig_a = read_checked(a.path, a.expect_sha)?;
     let orig_b = read_checked(b.path, b.expect_sha)?;
-    let built_a = build_checked_with(&orig_a, a.model, a.rules)?;
-    let built_b = build_checked_with(&orig_b, b.model, b.rules)?;
+    let built_a = build_write(&orig_a, &a).map_err(|e| about_file(a.path, e))?;
+    let built_b = build_write(&orig_b, &b).map_err(|e| about_file(b.path, e))?;
     let job_a = Job { target: a.path, bytes: &built_a, original: Some(&orig_a) };
     let job_b = Job { target: b.path, bytes: &built_b, original: Some(&orig_b) };
     // Ответы готовятся до записи: после замены файлов отказов больше нет.
@@ -664,8 +934,8 @@ pub fn write_pair_with(
     check_pair_paths(a.path, b_path)?;
     let orig_a = read_checked(a.path, a.expect_sha)?;
     let orig_b = read_checked(b_path, b_expect)?;
-    let built_a = build_checked_with(&orig_a, a.model, a.rules)?;
-    let built_b = patch(&orig_b)?;
+    let built_a = build_write(&orig_a, &a).map_err(|e| about_file(a.path, e))?;
+    let built_b = patch(&orig_b).map_err(|e| about_file(b_path, e))?;
     let job_a = Job { target: a.path, bytes: &built_a, original: Some(&orig_a) };
     let job_b = Job { target: b_path, bytes: &built_b, original: Some(&orig_b) };
     let mut done_a = written(String::new(), &built_a)?;
@@ -879,6 +1149,138 @@ mod tests {
         assert!(!root.exists(), "бэкапов быть не должно");
         assert!(!tmp_path(&c).exists() && !tmp_path(&w).exists());
     }
+    /// Копии персонажа и мира текущей сборки игры (песочница); нет — None (тест пропускается).
+    fn real_pair() -> Option<(Vec<u8>, Vec<u8>)> {
+        let d = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../сейвы-копии/песочница/patch27410447-2026-12-15");
+        match (fs::read(d.join("character0.ksd")), fs::read(d.join("world0.ksd"))) {
+            (Ok(c), Ok(w)) => Some((c, w)),
+            _ => {
+                eprintln!("пропуск: нет {}", d.display());
+                None
+            }
+        }
+    }
+
+    /// Обрыв питания между двумя заменами: бэкапы и метка есть, первый файл уже новый, второй — старый.
+    fn torn_pair(dir: &Path, c_old: &[u8], w_old: &[u8]) -> (PathBuf, PathBuf, PathBuf, PathBuf) {
+        let root = dir.join("bk");
+        fs::create_dir_all(dir).unwrap();
+        let (c, w) = (dir.join("character0.ksd"), dir.join("world0.ksd"));
+        fs::write(&c, c_old).unwrap();
+        fs::write(&w, w_old).unwrap();
+        let bc = make_backup(&c, &root, "2026-01-01_00-00-00", Some(c_old)).unwrap();
+        let bw = make_backup(&w, &root, "2026-01-01_00-00-00", Some(w_old)).unwrap();
+        let mark = write_mark(&root, [(c.as_path(), bc.as_path(), b"c-new"), (w.as_path(), bw.as_path(), b"w-new")]).unwrap();
+        fs::write(&c, b"c-new").unwrap();
+        (root, c, w, mark)
+    }
+
+    #[test]
+    fn pair_write_leaves_no_mark_and_mark_lists_both_files() {
+        let tmp = tempfile::tempdir().unwrap();
+        let root = tmp.path().join("bk");
+        let (c, w) = (tmp.path().join("character0.ksd"), tmp.path().join("world0.ksd"));
+        fs::write(&c, b"c-old").unwrap();
+        fs::write(&w, b"w-old").unwrap();
+        write_pair_atomic((&c, b"c-new"), (&w, b"w-new"), &root, "2026-01-01_00-00-00").unwrap();
+        assert_eq!((fs::read(&c).unwrap(), fs::read(&w).unwrap()), (b"c-new".to_vec(), b"w-new".to_vec()));
+        let marks: Vec<_> = fs::read_dir(&root).unwrap().flatten().filter(|e| e.file_name().to_string_lossy().starts_with(MARK_PREFIX)).collect();
+        assert!(marks.is_empty(), "после второй замены метки нет");
+        // метка: оба файла, их бэкапы, отпечатки до и после
+        let (_, c2, w2, mark) = torn_pair(&tmp.path().join("t"), b"c-old", b"w-old");
+        let m = read_mark(&mark).unwrap();
+        assert_eq!((m.files[0].path.as_str(), m.files[1].path.as_str()), (c2.to_str().unwrap(), w2.to_str().unwrap()));
+        assert_eq!((m.files[0].old_sha.clone(), m.files[0].new_sha.clone()), (sha256_hex(b"c-old"), sha256_hex(b"c-new")));
+        assert_eq!(fs::read(&m.files[1].backup).unwrap(), b"w-old");
+    }
+
+    #[test]
+    fn second_replace_failure_undoes_first_and_removes_mark() {
+        let tmp = tempfile::tempdir().unwrap();
+        let root = tmp.path().join("bk");
+        let (c, w) = (tmp.path().join("character0.ksd"), tmp.path().join("world0.ksd"));
+        fs::write(&c, b"c-old").unwrap();
+        fs::write(&w, b"w-old").unwrap();
+        // второй файл «только чтение»: бэкап и временный файл удаются, вторая замена — нет
+        let set_ro = |on: bool| {
+            let mut perm = fs::metadata(&w).unwrap().permissions();
+            #[allow(clippy::permissions_set_readonly_false)]
+            perm.set_readonly(on);
+            fs::set_permissions(&w, perm).unwrap();
+        };
+        set_ro(true);
+        let e = replace_pair(
+            Job { target: &c, bytes: b"c-new", original: None },
+            Job { target: &w, bytes: b"w-new", original: None },
+            &root,
+            "2026-01-01_00-00-00",
+        )
+        .unwrap_err();
+        set_ro(false);
+        assert!(e.starts_with("pair-undone|"), "{e}");
+        assert_eq!((fs::read(&c).unwrap(), fs::read(&w).unwrap()), (b"c-old".to_vec(), b"w-old".to_vec()));
+        let marks = fs::read_dir(&root).unwrap().flatten().filter(|e| e.file_name().to_string_lossy().starts_with(MARK_PREFIX)).count();
+        assert_eq!(marks, 0, "первый файл вернули — метки нет");
+    }
+
+    #[test]
+    fn torn_pair_is_offered_and_restored_from_backups() {
+        let Some((c_old, w_old)) = real_pair() else { return };
+        let tmp = tempfile::tempdir().unwrap();
+        let (root, c, w, mark) = torn_pair(tmp.path(), &c_old, &w_old);
+        let roots = vec![root.clone()];
+        let found = pending_pairs(&roots);
+        assert_eq!(found.len(), 1);
+        assert!(!found[0].changed_after);
+        assert_eq!(found[0].files.iter().map(|f| f.path.as_str()).collect::<Vec<_>>(), [c.to_str().unwrap(), w.to_str().unwrap()]);
+        // чужая метка не принимается
+        let foreign = tmp.path().join("pair-pending-00000000.json");
+        fs::copy(&mark, &foreign).unwrap();
+        assert_eq!(restore_pair(&foreign, &roots, &root, "2026-01-01_00-00-05").unwrap_err(), "pair-mark-foreign");
+        restore_pair(&mark, &roots, &root, "2026-01-01_00-00-05").unwrap();
+        assert_eq!((fs::read(&c).unwrap(), fs::read(&w).unwrap()), (c_old.clone(), w_old.clone()));
+        assert!(!mark.exists());
+        assert!(pending_pairs(&roots).is_empty());
+        // перед возвратом текущий персонаж (новый) тоже ушёл в бэкап
+        let saved = backups_by_age(&backup_dir(&root, &c).unwrap());
+        assert!(saved.iter().any(|p| fs::read(p).unwrap() == b"c-new"));
+    }
+
+    #[test]
+    fn finished_or_untouched_pairs_are_not_offered() {
+        for finish in [true, false] {
+            let tmp = tempfile::tempdir().unwrap();
+            let (root, c, w, mark) = torn_pair(tmp.path(), b"c-old", b"w-old");
+            if finish {
+                fs::write(&w, b"w-new").unwrap(); // обе замены прошли, не успели убрать метку
+            } else {
+                fs::write(&c, b"c-old").unwrap(); // ни одна замена не прошла
+            }
+            assert!(pending_pairs(std::slice::from_ref(&root)).is_empty(), "{finish}");
+            assert!(!mark.exists(), "{finish}: метка убрана сама");
+        }
+    }
+
+    #[test]
+    fn changed_after_and_dismiss() {
+        let tmp = tempfile::tempdir().unwrap();
+        let (root, _c, w, mark) = torn_pair(tmp.path(), b"c-old", b"w-old");
+        fs::write(&w, b"w-game-saved").unwrap();
+        let roots = vec![root.clone()];
+        let found = pending_pairs(&roots);
+        assert_eq!(found.len(), 1);
+        assert!(found[0].changed_after);
+        dismiss_pair(&mark, &roots).unwrap();
+        assert!(!mark.exists());
+        assert_eq!(fs::read(&w).unwrap(), b"w-game-saved", "файлы не тронуты");
+        // бэкап подменили — возвращать нечего, метку убирает сама
+        let (root, _, _, mark) = torn_pair(&tmp.path().join("2"), b"c-old", b"w-old");
+        let m = read_mark(&mark).unwrap();
+        fs::write(&m.files[0].backup, b"other").unwrap();
+        assert!(pending_pairs(std::slice::from_ref(&root)).is_empty());
+        assert!(!mark.exists());
+    }
+
     #[test]
     fn backup_is_an_exact_copy_even_of_a_read_only_file() {
         let tmp = tempfile::tempdir().unwrap();
@@ -1324,3 +1726,6 @@ mod tests {
         assert_eq!(fs::read(&target).unwrap(), b"x");
     }
 }
+
+#[cfg(test)]
+mod modded_tests;

@@ -65,7 +65,7 @@ export type WorldApi = {
 export const tauriWorldApi: WorldApi = {
   chests: (path) => invoke<WorldOpened>('world_chests', { path }),
   writeSlot: (character, world) => invoke<SlotWritten>('save_write_slot', {
-    character: { path: character.path, expectSha256: character.expectSha, model: character.model },
+    character: { path: character.path, expectSha256: character.expectSha, model: character.model, revealFog: !!character.revealFog },
     world: { path: world.path, expectSha256: world.expectSha, model: world.model, edits: world.edits },
   }),
 };

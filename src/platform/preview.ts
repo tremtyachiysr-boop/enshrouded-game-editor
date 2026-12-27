@@ -168,6 +168,7 @@ export function previewPlatform(opts: PreviewOptions): Platform {
       return { name: data?.name ?? '?', level: ch ? ch.level : 0 };
     },
     gameRunning: async () => false,
+    saveCheck: async () => {},
     gameBuild: async () => opts.gameBuild ?? null,
     writeSave: async (path, expectSha, model) => {
       await unchanged(path, expectSha);

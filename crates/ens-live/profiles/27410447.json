@@ -37,7 +37,8 @@
       "lastTransform": { "name": "keen::ecs::LastTransform", "hash": "0x4B6ABCF9", "size": 72 },
       "teleportCount": { "name": "keen::ecs::TeleportCount", "hash": "0xBFFE34EF", "size": 16 },
       "factoryStation": { "name": "keen::ecs::FactoryStation", "hash": "0x05599679", "size": 104 },
-      "dynamicGrowth": { "name": "keen::ecs::DynamicGrowth", "hash": "0x48A1B98B", "size": 16 }
+      "dynamicGrowth": { "name": "keen::ecs::DynamicGrowth", "hash": "0x48A1B98B", "size": 16 },
+      "serverFishing": { "name": "keen::ecs::ServerFishing", "hash": "0xA09AADB2", "size": 248 }
     },
     "daytime": {
       "singleton": "g38_daytime::Daytime",
@@ -244,6 +245,7 @@
     { "id": "hold.stacks", "kind": "hold", "verifiedInGame": true },
     { "id": "hold.timeOfDay", "kind": "hold", "verifiedInGame": true },
     { "id": "hold.instantProduction", "kind": "hold", "verifiedInGame": true },
-    { "id": "hold.instantGrowth", "kind": "hold", "verifiedInGame": true }
+    { "id": "hold.instantGrowth", "kind": "hold", "verifiedInGame": true },
+    { "id": "hold.instantCatch", "kind": "hold", "verifiedInGame": true }
   ]
 }

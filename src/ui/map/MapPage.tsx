@@ -3,7 +3,7 @@
 // перечитываем знания и туман войны, новые открытия на миг подсвечиваются.
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { isStateless, mapData, mapStates, fogShare, type MapSave, type PointState } from '../../core/rules/map';
-import { characterProgress, PROGRESS_PAYLOADS, worldProgress, WORLD_KNOWLEDGE_PAYLOADS } from '../../core/save/map-save';
+import { characterProgress, fogAllOpen, openFog, PROGRESS_PAYLOADS, worldProgress, WORLD_KNOWLEDGE_PAYLOADS } from '../../core/save/map-save';
 import { t, type Lang, type MessageKey } from '../../i18n';
 import type { Platform } from '../../platform/types';
 import { liveStatusText } from './live-text';
@@ -12,7 +12,7 @@ import { worldMissing } from '../world-choice';
 import { landingNear, type Landing } from './fast-travel';
 import { useLive } from './use-live';
 import type { EditorState } from '../state/document-store';
-import { Button, ContextMenu, Panel, SectionTitle, Toggle } from '../kit';
+import { Button, ConfirmDialog, ContextMenu, Panel, SectionTitle, Toggle } from '../kit';
 import { AltarIcon, MapCanvas, MarkIcon } from './MapCanvas';
 import { groupName } from './map-names';
 import { useTreeFullEsc } from '../character/TreeFullButton';
@@ -51,8 +51,10 @@ export function tpText(code: string | null, lang: Lang): string | null {
 }
 const TP_KEYS = { 'map.tp.tp-version': 1, 'map.tp.tp-off-map': 1, 'map.tp.tp-dead': 1, 'map.tp.tp-retry': 1, 'map.tp.tp-unavailable': 1, 'map.tp.tp-not-armed': 1 };
 
-export function MapPage({ platform, state, lang, active, top, worlds = [] }: {
+export function MapPage({ platform, state, lang, active, top, worlds = [], onOpenFog }: {
   platform: Platform; state: EditorState; lang: Lang; active: boolean; top: ReactNode;
+  /** «Открыть всю карту»: правка документа (туман откроется при записи); нет — кнопки нет. */
+  onOpenFog?: () => void;
   /** Миры в папке открытого сейва: чтобы сказать, почему мир не показан (нет миров или не выбран). */
   worlds?: string[];
 }) {
@@ -120,7 +122,8 @@ export function MapPage({ platform, state, lang, active, top, worlds = [] }: {
   // открытый в редакторе сейв — исходное состояние карты
   useEffect(() => {
     if (!doc) { setLive(null); return; }
-    setLive({ save: { player: doc.knowledge, world: doc.world?.knowledge ?? null, fog: doc.fog }, modified: state.slot?.modified ?? null, at: Date.now() });
+    // «Открыть всю карту» до записи: карта показывает туман открытым
+    setLive({ save: { player: doc.knowledge, world: doc.world?.knowledge ?? null, fog: doc.fogOpen && doc.fog ? openFog() : doc.fog }, modified: state.slot?.modified ?? null, at: Date.now() });
   }, [doc, state.slot?.modified]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // слежение за файлом сейва, пока режим открыт
@@ -184,6 +187,10 @@ export function MapPage({ platform, state, lang, active, top, worlds = [] }: {
   }, [states]);
   // «Открыто карты» скрыто по просьбе пользователя 14.12 (пока); число оставлено, чтобы вернуть одной строкой.
   const fogPct = live?.save.fog ? Math.round(fogShare(live.save.fog) * 1000) / 10 : null;
+  // «Открыть всю карту»: есть туман в открытом сейве и его можно править
+  const [fogAsk, setFogAsk] = useState(false);
+  const canOpenFog = !!onOpenFog && !!doc?.fog && !doc.readOnly;
+  const fogDone = !!doc?.fogOpen || (!!doc?.fog && fogAllOpen(doc.fog));
 
   return (
     <div className={`map-page${full ? ` map-page--full${sideOpen ? ' map-page--side' : ''}` : ''}`} data-testid="map-page">
@@ -212,6 +219,15 @@ export function MapPage({ platform, state, lang, active, top, worlds = [] }: {
           {canTp && <p className="kit-note" data-testid="map-teleport-hint">{t('map.teleport.hint', lang)}</p>}
           {canTp && tpError && <p className="kit-status kit-status--bad" role="status" data-testid="map-teleport-error">{tpError}</p>}
         </Panel>
+        {/* Отдельный блок под «Онлайн», кнопка по середине (пользователь 23.12) */}
+        {live && canOpenFog && (
+          <Panel>
+            <div className="map-fog-open">
+              <Button variant="primary" disabled={fogDone} onClick={() => setFogAsk(true)} data-testid="map-fog-open">{t('map.fogOpen', lang)}</Button>
+              {doc?.fogOpen && <p className="kit-note" role="status">{t('map.fogOpen.pending', lang)}</p>}
+            </div>
+          </Panel>
+        )}
         <Panel title={t('map.filters', lang)}>
           {!live && <p className="kit-note kit-note--warn">{t('map.noSave', lang)}</p>}
           {live && (
@@ -278,6 +294,18 @@ export function MapPage({ platform, state, lang, active, top, worlds = [] }: {
           onFog={(v) => setPrefs((p) => ({ ...p, fog: v }))}
           full={full} onFull={() => { setFull((v) => !v); setSideOpen(false); }} sideOpen={sideOpen} onSide={() => setSideOpen((v) => !v)}
           onPointMenu={canTp ? openTpMenu : undefined}
+        />
+        <ConfirmDialog
+          open={fogAsk}
+          title={t('map.fogOpen.title', lang)}
+          items={[t('map.fogOpen.item1', lang), t('map.fogOpen.item2', lang, { save: t('header.save', lang) }), t('map.fogOpen.item3', lang)]}
+          confirmLabel={t('map.fogOpen.confirm', lang)}
+          cancelLabel={t('unsaved.cancel', lang)}
+          confirmVariant="success"
+          cancelVariant="danger"
+          lang={lang}
+          onCancel={() => setFogAsk(false)}
+          onConfirm={() => { setFogAsk(false); onOpenFog?.(); }}
         />
         {tpMenu && canTp && (
           <ContextMenu x={tpMenu.x} y={tpMenu.y} label={t('map.teleport', lang)} onClose={() => setTpMenu(null)}

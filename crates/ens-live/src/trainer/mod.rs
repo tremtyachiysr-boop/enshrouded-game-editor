@@ -8,6 +8,7 @@ pub mod backup;
 pub mod control;
 pub mod daytime;
 pub mod fall;
+pub mod fish;
 pub mod hold;
 pub mod instant;
 pub mod inv;

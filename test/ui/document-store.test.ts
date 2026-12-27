@@ -194,6 +194,25 @@ describe('состояние документа', () => {
     expect(clean.dirty).toBe(false);
   });
 
+  it('fogOpenAll: одна правка, undo снимает; без тумана и при открытом тумане — ничего', () => {
+    const fog = new Uint8Array(1280 * 1280);
+    const s = load({ ...doc, fog });
+    const r = run(s, { type: 'fogOpenAll' });
+    expect(r.doc!.fogOpen).toBe(true);
+    expect(r.dirty).toBe(true);
+    expect(r.history.length).toBe(1);
+    expect(run(r, { type: 'fogOpenAll' })).toBe(r);
+    const u = run(r, { type: 'undo' });
+    expect(u.doc!.fogOpen).toBeFalsy();
+    expect(u.dirty).toBe(false);
+    const none = load({ ...doc, fog: null });
+    expect(run(none, { type: 'fogOpenAll' })).toBe(none);
+    const open = load({ ...doc, fog: new Uint8Array(1280 * 1280).fill(255) });
+    expect(run(open, { type: 'fogOpenAll' })).toBe(open);
+    const ro = load({ ...doc, fog, readOnly: 'x' });
+    expect(run(ro, { type: 'fogOpenAll' }).doc!.fogOpen).toBeFalsy();
+  });
+
   it('canSave', () => {
     const edited = run(load(doc), { type: 'skill-', nodeId: 134064960 });
     expect(canSave(edited, cat)).toEqual({ ok: true });
