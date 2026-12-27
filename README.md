@@ -185,7 +185,7 @@ For the trainer and for your position on the map: start the game, load your worl
 | Element | What it does |
 |---|---|
 | Language button (left) | Opens the list of the 15 languages. |
-| Message next to it | The result of the last save: where the backup is, or why the save was not written. |
+| Message next to it | The result of the last save and where the backup is. |
 | **Trainer off / Trainer active** (centre) | Shows whether the trainer is on and how many functions it holds. |
 | **About** with the version (right) | Opens the About window: program version and the game version the program is made for. |
 
@@ -548,6 +548,7 @@ The map shows the places of the game world and what your character has done ther
 |---|---|
 | Save button | The save whose progress the map shows. |
 | **Online** | While the game runs, shows where your character is. Turn it on again after each start of the program. |
+| **Reveal entire map** | Removes the character's fog of war from the whole map. It is written when you click **Save**, and until then Ctrl+Z undoes it. |
 | **Found / Completed** | Your progress for the markers that are on. |
 | **Show all / Hide all** | Turns all marker groups on or off. |
 | Marker groups | Click a group to show or hide it. The numbers are found places out of all. Among the groups: Shroud Roots, Elixir Wells, Dungeons, Settlements, Enemy Camps, Collections, Legendary Items, Epic Items, Bosses and Place Names. |
@@ -581,7 +582,7 @@ The trainer changes values in the running game. It is for single-player. Start t
 | **Game is running / Game is not running** | Shows whether the program sees the game. |
 | **Activate** | Turns the trainer on. Before the first activation the program copies your saves. All other switches work only while **Activate** is on. |
 
-If a mod or another program has already changed the running game, the program tells you and asks whether to turn the trainer on at your own risk.
+If a mod or another program has already changed the running game, a red note next to **Activate** says so: "Warning. The game is modified." The trainer still turns on, and you use it at your own risk.
 
 **Player**
 
@@ -601,6 +602,7 @@ If a mod or another program has already changed the running game, the program te
 |---|---|
 | **Instant production** | Production stations finish the whole queue at once, as long as you have the materials. |
 | **Instant growth** | Plants grow to ripe at once, or up to the growth limit if you set one. |
+| **Instant catch** | When a fish is on the hook, the fight with it ends after the first pull. |
 
 The game clock, day and night and the world settings stay as they are.
 
@@ -661,6 +663,7 @@ The program copies a save file before every write. Click **Backups** at the top 
 | Element | What it does |
 |---|---|
 | **Character / World** switch | Shows the copies of the character file or of the world file. |
+| Save button under the switch | Shows the character name or the world name. Click it to choose another character or world. This does not change the save open in the program. |
 | Row | Date and time, who made the copy and its size. **Editor backup** is made by the program before a write. **Game backup** is made by the game when it saves. |
 | **Restore** | Puts this copy in place of the current file. The program asks first and copies the current file too. It is off while the game is running. |
 | **Open folder** | Opens the folder with the copies in Windows Explorer. |
@@ -726,6 +729,7 @@ It shows the program version and the Steam build and game version the program is
 | **Trainer** at the top is off | The game is closed. Start the game and load your world. |
 | **Save** is off, the line under it says *Close Enshrouded to save* | The game is running. Close the game and click **Save**. |
 | **Save** is off, the line under it says *The skill tree has errors* | More skill points are spent than the character has. Click **Remove extra skills** or add points. |
+| A window says the save was not written | The window says why. If you cannot remove the reason yourself, click **Copy** and paste the details into a report. |
 | A window says the save file is marked read-only | In Windows, open the properties of the save file, clear **Read-only** and click **Save** again. |
 | The Chests tab asks to choose a world | Click **World** and choose your world. |
 | A change looks wrong in the game | Close the game, click **Backups** and restore the copy made before that change. |
@@ -739,6 +743,8 @@ Mods that change game files (EML, Kiln, Ember and similar) can stop the first st
 3. Turn your mods back on.
 
 You do this once per game version. The program keeps what it read.
+
+Saves made with mods open and can be saved: the program checks only what you change, and values that a mod left in the save stay as they are. Chests that a mod made bigger are shown with all their slots.
 
 ---
 
