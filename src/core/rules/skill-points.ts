@@ -2,7 +2,7 @@
 // Чистые функции: блок знаний не мутируется, всегда возвращается новый.
 import type { Catalog } from '../data/catalog';
 import type { PointFlagDef } from '../data/types';
-import { knowledgeValue, type KnowledgeBlock } from '../save/knowledge-view';
+import { knowledgeValue, returnedEntries, type KnowledgeBlock } from '../save/knowledge-view';
 import type { SkillEntry } from '../save/character-view';
 import { earnedPoints, spentPoints } from './skill-budget';
 
@@ -32,16 +32,22 @@ export function listPointSources(k: KnowledgeBlock, cat: Catalog): PointSource[]
   }));
 }
 
-/** Включает/выключает флаг: on — дописывает (id, 1) в конец (или поднимает 0 до 1 на месте), off — удаляет запись. */
-export function setPointSource(k: KnowledgeBlock, id: number, on: boolean, cat: Catalog): KnowledgeBlock {
+/**
+ * Включает/выключает флаг: on — дописывает (id, 1) в конец (или поднимает 0 до 1 на месте), off — удаляет запись.
+ * `file` — знания файла: флаг, который в файле был найден, возвращается с прежним значением (выкл → вкл — как было).
+ * Место записи в списке не важно: при записи записи файла встают на свои места (`inFileOrder`).
+ */
+export function setPointSource(k: KnowledgeBlock, id: number, on: boolean, cat: Catalog, file: KnowledgeBlock | null = null): KnowledgeBlock {
   if (!cat.knowledge.skillPointFlags.some((f) => f.id === id)) throw new Error(`Неизвестный источник очков: ${id}`);
   const copy = k.entries.map((e) => ({ ...e }));
   if (on) {
     if (isFound(k, id)) return { ...k, entries: copy };
+    const value = (file && knowledgeValue(file, id)) || 1;
     if (copy.some((e) => e.id === id)) {
-      return { ...k, entries: copy.map((e) => (e.id === id ? { id, value: 1 } : e)) };
+      return { ...k, entries: copy.map((e) => (e.id === id ? { id, value } : e)) };
     }
-    return { ...k, entries: [...copy, { id, value: 1 }] };
+    // ключ был в файле несколько раз (мод) — возвращаются все копии с прежними значениями
+    return { ...k, entries: [...copy, ...returnedEntries(file, id, (was) => was || value)] };
   }
   return { ...k, entries: copy.filter((e) => e.id !== id) };
 }

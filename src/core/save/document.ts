@@ -6,7 +6,7 @@ import { earnedPoints, newTreeIssues, type TreeBaseline } from '../rules/skill-b
 import {
   characterFromModel, characterToModel, unknownItemsUnchanged, type CharacterData,
 } from './character-view';
-import { knowledgeFromModel, knowledgeToModel, type KnowledgeBlock } from './knowledge-view';
+import { forFile, knowledgeFromModel, knowledgeToModel, type KnowledgeBlock } from './knowledge-view';
 import { fogFromPayload } from './map-save';
 import { bodyOf, opaqueReason, stripKind, withBody, blockOf } from './model-access';
 import type { SaveModel } from './model.gen';
@@ -96,6 +96,23 @@ export function treeBaseline(doc: CharacterDocument, cat: Catalog): TreeBaseline
 }
 
 /**
+ * Записи с количеством 0 (ячейка пустая; такие записи пишет сама игра) идут в файл, только если такая запись
+ * той же вещи уже есть в этом контейнере файла: новую запись с нулём ядро не примет. Так бывает, когда
+ * предмет положили в такую ячейку, записали и отменили правку — отмена возвращает запись, которой в файле уже нет.
+ */
+function withoutNewZeroCounts(c: CharacterData, file: CharacterData): CharacterData {
+  const keep = (list: CharacterData['main'], was: CharacterData['main']) => {
+    if (!list.some((e) => e.count === 0)) return list;
+    const zero = new Set(was.filter((e) => e.count === 0).map((e) => e.itemId));
+    const out = list.filter((e) => e.count !== 0 || zero.has(e.itemId));
+    return out.length === list.length ? list : out;
+  };
+  const main = keep(c.main, file.main);
+  const extra = keep(c.extra, file.extra);
+  return main === c.main && extra === c.extra ? c : { ...c, main, extra };
+}
+
+/**
  * Собирает новую модель файла. Перед сборкой проверяет уровень, дерево навыков и неизменность неизвестных предметов.
  * Байты получает платформа (`writeSave`) или `buildBytes` по исходному файлу.
  */
@@ -135,8 +152,11 @@ export function saveCharacter(doc: CharacterDocument, cat: Catalog): SaveModel {
       throw new Error(coded ? `${m.slice(0, bar)}|${file}; блок ${block}: ${m.slice(bar + 1)}` : `edit-invalid|${file}; блок ${block}: ${m}`);
     }
   };
-  const chModel = inBlock('player_character', () => characterToModel(character, stripKind(chOrig), cat));
-  const knModel = inBlock('player_knowledge', () => knowledgeToModel(knowledge));
+  const chModel = inBlock('player_character', () => characterToModel(withoutNewZeroCounts(character, origView), stripKind(chOrig), cat));
+  // записи, которые есть в файле, — на их местах в файле (ядро не даёт менять их порядок)
+  const knOrig = bodyOf(doc.model, 'player_knowledge', 'knowledge');
+  const knFile = knOrig ? knowledgeFromModel(stripKind(knOrig)) : null;
+  const knModel = inBlock('player_knowledge', () => knowledgeToModel(forFile(knowledge, knFile)));
   const chNew = { kind: 'character' as const, ...chModel };
   const knNew = { kind: 'knowledge' as const, ...knModel };
   return withBody(withBody(doc.model, 'player_character', chNew), 'player_knowledge', knNew);

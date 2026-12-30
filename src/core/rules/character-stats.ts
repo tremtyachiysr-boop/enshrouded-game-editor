@@ -4,7 +4,7 @@
 import type { Catalog } from '../data/catalog';
 import type { StatsData } from '../data/types';
 import type { CharacterData, ItemEntry } from '../save/character-view';
-import { knowledgeValue, type KnowledgeBlock } from '../save/knowledge-view';
+import { knowledgeValue, returnedEntries, type KnowledgeBlock } from '../save/knowledge-view';
 import { itemArmor } from './item-info';
 
 export type StatsPresetId = 'Default' | 'Relaxed' | 'Hard' | 'Survival';
@@ -172,24 +172,37 @@ export const maxFlameLevel = (cat: Catalog): number => cat.stats.flameFlags.leng
 /**
  * Знания игрока с уровнем Пламени `level`: первые level − 1 ступеней — «выполнено» (значение 2, как ставит игра),
  * остальные выполненные ступени снимаются (запись убирается, как до улучшения у алтаря). Другие записи не трогаются.
- * Тот же блок, если менять нечего.
+ * `file` — знания файла: ступень, которая в файле лежала с другим значением (не «выполнено»), при снятии
+ * возвращается к нему, а не убирается. Тот же блок, если менять нечего.
  */
-export function withFlameLevel(k: KnowledgeBlock, cat: Catalog, level: number): KnowledgeBlock {
+export function withFlameLevel(k: KnowledgeBlock, cat: Catalog, level: number, file: KnowledgeBlock | null = null): KnowledgeBlock {
   const flags = cat.stats.flameFlags;
   const n = Math.max(0, Math.min(flags.length, Math.floor(level) - 1));
   const on = new Set(flags.slice(0, n));
   const off = new Set(flags.slice(n));
   let changed = false;
+  // ступень, выполненная в файле, возвращается как в файле: все её копии с их значениями (повтор ключа — мод;
+  // «−» мог оставить копию с другим значением)
+  const fromFile = new Set([...on].filter((id) => file && knowledgeValue(file, id) === 2 && knowledgeValue(k, id) !== 2));
+  for (const id of fromFile) on.delete(id);
   const entries: KnowledgeBlock['entries'] = [];
   for (const e of k.entries) {
-    if (off.has(e.id) && e.value === 2) { changed = true; continue; }
+    if (fromFile.has(e.id)) { changed = true; continue; }
+    if (off.has(e.id) && e.value === 2) {
+      changed = true;
+      const was = file ? knowledgeValue(file, e.id) : 0;
+      if (was !== 0 && was !== 2) entries.push({ id: e.id, value: was });
+      continue;
+    }
     if (on.has(e.id)) {
       on.delete(e.id);
       if (e.value !== 2) { changed = true; entries.push({ id: e.id, value: 2 }); continue; }
     }
     entries.push(e);
   }
-  for (const id of on) { entries.push({ id, value: 2 }); changed = true; }
+  for (const id of fromFile) { entries.push(...file!.entries.filter((e) => e.id === id).map((e) => ({ ...e }))); changed = true; }
+  // возвращённая ступень — всеми копиями, что были в файле (повтор ключа — мод), каждая выполнена (2)
+  for (const id of on) { entries.push(...returnedEntries(file, id, () => 2)); changed = true; }
   return changed ? { ...k, entries } : k;
 }
 

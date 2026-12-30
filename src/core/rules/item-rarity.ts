@@ -30,6 +30,17 @@ export const defaultRarity = (def: ItemDef): number => (def.genRarity ? generata
 export const createdRarity = (def: ItemDef): number =>
   allowedRarities(def).includes(catalogRarity(def)) ? catalogRarity(def) : defaultRarity(def);
 
+/**
+ * Редкости, с которыми предмет встаёт при создании (в окне выбора — своя иконка на каждую): у предмета с полями
+ * экземпляра (tpl, не стопка) — допустимые; редкость без перка на своей позиции запись не хранит, такой предмет
+ * встаёт каталожной редкостью. У остальных — одна, с которой предмет встаёт. По возрастанию.
+ */
+export function creatableRarities(def: ItemDef): number[] {
+  if (!def.tpl || (def.maxStack || 1) > 1) return [createdRarity(def)];
+  const out = new Set(allowedRarities(def).map((r) => (hasPerkAt(def, r) ? r : catalogRarity(def))));
+  return [...out].sort((a, b) => a - b);
+}
+
 /** Редкость экземпляра: upgradesMax 1..5 — это редкость + 1; нет блока улучшений — каталожная. */
 export const instanceRarity = (def: ItemDef | undefined, upgradesMax: number | undefined): number =>
   upgradesMax !== undefined && upgradesMax >= 1 && upgradesMax <= 5 ? upgradesMax - 1 : def ? catalogRarity(def) : 0;

@@ -297,6 +297,7 @@
  "m:save.dialog.confirm": "저장",
  "m:save.dialog.cancel": "취소",
  "m:save.diff.level": "레벨: {from} → {to}",
+ "m:save.diff.flame": "화염 레벨: {from} → {to}",
  "m:save.diff.nodes": "스킬 노드: +{add} / −{rem}",
  "m:save.diff.node": "{name}: {from} → {to}",
  "m:save.diff.more": "외 {n}개",

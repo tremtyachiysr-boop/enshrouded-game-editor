@@ -3,7 +3,7 @@
 // уровень Пламени и т. п.). Данные и решатель условий — scripts/lib/recipe-data.ts.
 import raw from '../../data/recipes.json';
 import type { RecipeData, RecipeDef, RecipeStation } from '../data/types';
-import type { KnowledgeBlock } from '../save/knowledge-view';
+import { returnedEntries, type KnowledgeBlock } from '../save/knowledge-view';
 
 export const recipeData = raw as unknown as RecipeData;
 
@@ -40,8 +40,9 @@ export function recipeStates(player: KnowledgeBlock, world: KnowledgeBlock | nul
   return out;
 }
 
-/** Поднимает биты флагов в блоке; новые записи — в конец (как делает сама игра при первой встрече флага). */
-function raise(k: KnowledgeBlock, want: Map<number, number>): { block: KnowledgeBlock; changed: number } {
+/** Поднимает биты флагов в блоке; новые записи — в конец (как делает сама игра при первой встрече флага).
+ *  `file` — знания в файле: ключ, который там был (и убран «Забыть»), возвращается всеми копиями из файла. */
+function raise(k: KnowledgeBlock, want: Map<number, number>, file: KnowledgeBlock | null = null): { block: KnowledgeBlock; changed: number } {
   if (!want.size) return { block: k, changed: 0 };
   let changed = 0;
   const left = new Map(want);
@@ -53,7 +54,7 @@ function raise(k: KnowledgeBlock, want: Map<number, number>): { block: Knowledge
     changed++;
     return { id: e.id, value: (e.value | m) >>> 0 };
   });
-  for (const [id, value] of left) { entries.push({ id, value }); changed++; }
+  for (const [id, m] of left) { entries.push(...returnedEntries(file, id, (was) => (was | m) >>> 0)); changed++; }
   return changed ? { block: { ...k, entries }, changed } : { block: k, changed: 0 };
 }
 
@@ -68,7 +69,10 @@ export type UnlockResult = {
 };
 
 /** Открывает рецепты: пишет их флаги в знания игрока и мира (туда, где флаг определён в игре; часто — в оба). */
-export function unlockRecipes(recipes: RecipeDef[], player: KnowledgeBlock, world: KnowledgeBlock | null, data: RecipeData = recipeData): UnlockResult {
+export function unlockRecipes(
+  recipes: RecipeDef[], player: KnowledgeBlock, world: KnowledgeBlock | null, data: RecipeData = recipeData,
+  files: { player: KnowledgeBlock | null; world: KnowledgeBlock | null } = { player: null, world: null },
+): UnlockResult {
   const wantP = new Map<number, number>(), wantW = new Map<number, number>();
   let missingWorld = 0;
   const used = new Set<number>();
@@ -78,8 +82,8 @@ export function unlockRecipes(recipes: RecipeDef[], player: KnowledgeBlock, worl
     if (where & P) wantP.set(id, mask);
     if (where & W) { if (world) wantW.set(id, mask); else if (!(where & P)) missingWorld++; }
   }
-  const p = raise(player, wantP);
-  const w = world ? raise(world, wantW) : { block: null, changed: 0 };
+  const p = raise(player, wantP, files.player);
+  const w = world ? raise(world, wantW, files.world) : { block: null, changed: 0 };
   return { player: p.block, world: w.block, playerChanged: p.changed, worldChanged: w.changed, missingWorld };
 }
 

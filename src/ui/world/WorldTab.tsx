@@ -373,7 +373,7 @@ export function WorldTab({ worldPath, worlds = [], onPickWorld, cat, lang, busy,
           onConfirmSet={(itemIds, rarity) => {
             // сет — в эту ячейку и дальше по свободным; что не влезло — списком
             const free = chest ? freeCells(entries, capacity) : 0;
-            act({ type: 'itemAddMany', itemIds, rarity, start: dialog.key });
+            act({ type: 'itemAddMany', items: itemIds.map((itemId) => ({ itemId, rarity })), start: dialog.key });
             setDialog(null);
             if (free < itemIds.length) setSetLeft(itemIds.slice(free).map((id) => itemName(cat, id, lang)));
           }}
@@ -383,8 +383,8 @@ export function WorldTab({ worldPath, worlds = [], onPickWorld, cat, lang, busy,
       {dialog?.kind === 'multi' && chest && (
         <ItemPickerDialog
           open cat={cat} lang={lang} onConfirm={() => {}} onClose={() => setDialog(null)}
-          multi={{ limit: freeCells(entries, capacity), onConfirm: (itemIds, rarity) => {
-            act({ type: 'itemAddMany', itemIds, rarity, full: true, start: dialog.key });
+          multi={{ limit: freeCells(entries, capacity), onConfirm: (items) => {
+            act({ type: 'itemAddMany', items, full: true, start: dialog.key });
             setDialog(null);
           } }}
         />

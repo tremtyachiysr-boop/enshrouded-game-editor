@@ -297,6 +297,7 @@
  "m:save.dialog.confirm": "Kaydet",
  "m:save.dialog.cancel": "İptal",
  "m:save.diff.level": "Seviye: {from} → {to}",
+ "m:save.diff.flame": "Alev seviyesi: {from} → {to}",
  "m:save.diff.nodes": "Yetenek düğümleri: +{add} / −{rem}",
  "m:save.diff.node": "{name}: {from} → {to}",
  "m:save.diff.more": "ve {n} tane daha",

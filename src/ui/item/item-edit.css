@@ -6,19 +6,9 @@
 .item-edit__fields { display: flex; flex-direction: column; gap: 14px; min-width: 0; }
 .item-edit__gem { display: flex; flex-direction: column; gap: 10px; }
 .item-edit__label { display: flex; flex-direction: column; gap: 4px; font-size: var(--fs-sm); color: var(--color-text-dim); }
-/* Выпадающий список — kit-input; здесь только своя золотая стрелка в рамке справа, ширина по содержимому */
-.kit-input.item-edit__select {
-  appearance: none; -webkit-appearance: none;
-  padding: 0 44px 0 var(--sp-3); font-weight: 600;
-  background:
-    url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 12 8'%3E%3Cpath d='M1 1l5 5 5-5' fill='none' stroke='%23c9a45c' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E") right 11px center / 12px 8px no-repeat,
-    linear-gradient(var(--color-gold-dim), var(--color-gold-dim)) right 34px center / 1px 60% no-repeat,
-    var(--surface-2);
-}
-.item-edit__select option { background: var(--color-panel-deep); font-weight: 600; }
-.item-edit__select option:disabled { color: var(--color-text-dim) !important; opacity: .5; }
-.item-edit__label:has(> .item-edit__select) { align-self: flex-start; max-width: 100%; }
-.item-edit__fields .item-edit__select { width: auto; min-width: 190px; max-width: 100%; }
+/* Выпадающие списки — Select из набора: ширина по содержимому, не на всю колонку */
+.item-edit__fields .kit-select { align-self: flex-start; width: auto; min-width: 190px; max-width: 100%; }
+.item-edit__label > .kit-select { min-width: 190px; }
 .item-edit__actions { gap: 12px; margin-top: 18px; margin-left: auto; }
 
 /* Выбор предмета */
@@ -31,6 +21,7 @@
 .item-pick__cell { padding: 2px; border-radius: var(--radius-md); border: 2px solid transparent; }
 .item-pick__cell[data-selected='true'] { border-color: var(--color-gold-bright); box-shadow: 0 0 10px rgba(201, 164, 92, .5); }
 .item-pick__note { font-size: var(--fs-xs); color: var(--color-text-dim); text-align: center; }
+.item-pick__grid > .item-pick__note { grid-column: 1 / -1; justify-self: stretch; padding-top: 8px; }
 .item-pick__foot { display: flex; align-items: flex-end; gap: 14px; flex-wrap: wrap; }
 .item-pick__chosen { flex: 1; min-width: 160px; font-size: var(--fs-sm); color: var(--color-text-dim); }
 .item-pick__actions { gap: 12px; margin-left: auto; margin-right: -7px; }
@@ -66,9 +57,6 @@
 
 /* Фильтры (редкость, тир), бейдж «вариантов» на ячейке и список вариантов */
 .item-pick__filter-title { align-self: center; min-width: 64px; font-size: var(--fs-xs); color: var(--color-text-dim); letter-spacing: .04em; text-transform: uppercase; }
-.kit-chip.item-pick__cat--rarity { color: var(--chip-color); border-color: color-mix(in srgb, var(--chip-color) 45%, transparent); }
-.kit-chip.item-pick__cat--rarity:hover { color: var(--chip-color); border-color: var(--chip-color); }
-.kit-chip.item-pick__cat--rarity[aria-pressed='true'] { color: var(--chip-color); border-color: var(--chip-color); background: color-mix(in srgb, var(--chip-color) 16%, transparent); }
 .item-pick__cell { position: relative; }
 .item-pick__cell[data-open='true'] { border-color: var(--color-gold-dim); }
 .item-pick__badge {
@@ -107,10 +95,11 @@
 /* Низ окна: надпись о выбранном и кнопки стоят у самого края — больше места списку (слова пользователя 21.12) */
 .kit-modal__body:has(> .item-pick) { padding-bottom: 8px; }
 .item-pick__foot { align-items: center; }
+/* Вид, редкость и тир — три списка в ряд; у редкости и тира в списке ярлыки (выбор нескольких, правый клик — оставить один) */
 .item-pick__filters { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px; }
-.item-pick__filters .kit-input { width: 100%; }
-.item-pick__filters .kit-field { flex-direction: row; align-items: center; gap: 8px; }
+.item-pick__filters .kit-field { flex-direction: row; align-items: center; gap: 8px; min-width: 0; }
 .item-pick__filters .kit-label { flex: none; }
+.item-pick__filters .kit-select__button { width: 100%; min-width: 0; }
 /* Одна левая и одна правая линия для всего окна: края ячеек стоят ровно под краями поиска, списков и кнопок
    (у ячейки своя прозрачная рамка 4px — её и убираем отрицательным полем) */
 .item-pick > .item-pick__grid { grid-template-columns: repeat(auto-fill, 60px); justify-content: space-between; padding: 4px 0; margin-inline: -4px; }

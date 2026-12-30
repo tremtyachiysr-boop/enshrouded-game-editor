@@ -37,7 +37,7 @@ describe('сейв без контейнера рюкзака', () => {
     expect([...cellsOf(s.doc!, cat)].some((k) => k.startsWith('extra:'))).toBe(false);
     expect(run(s, { type: 'itemAdd', key: 'extra:0', itemId: MAT.id, count: 5 })).toBe(s);
     // «добавить много» заполняет только основной инвентарь
-    const many = run(s, { type: 'itemAddMany', itemIds: Array(60).fill(MAT.id) });
+    const many = run(s, { type: 'itemAddMany', items: Array(60).fill({ itemId: MAT.id }) });
     expect(many.doc!.character.extra).toHaveLength(0);
     expect(() => buildBytes(bytes, saveCharacter(many.doc!, cat))).not.toThrow();
 

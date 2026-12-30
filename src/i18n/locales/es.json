@@ -297,6 +297,7 @@
  "m:save.dialog.confirm": "Guardar",
  "m:save.dialog.cancel": "Cancelar",
  "m:save.diff.level": "Nivel: {from} → {to}",
+ "m:save.diff.flame": "Nivel de la Llama: {from} → {to}",
  "m:save.diff.nodes": "Nodos de habilidad: +{add} / −{rem}",
  "m:save.diff.node": "{name}: {from} → {to}",
  "m:save.diff.more": "y {n} más",

@@ -6,6 +6,8 @@ export { Button, type ButtonVariant } from './Button';
 export { Toggle } from './Toggle';
 export { PairSwitch } from './PairSwitch';
 export { LangSelect } from './LangSelect';
+export { Select, type SelectOption } from './Select';
+export { ChipSelect, type ChipOption } from './ChipSelect';
 export { NumberField } from './NumberField';
 export { Tabs, type TabDef } from './Tabs';
 export { Modal } from './Modal';

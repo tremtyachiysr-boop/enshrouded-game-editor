@@ -297,6 +297,7 @@
  "m:save.dialog.confirm": "儲存",
  "m:save.dialog.cancel": "取消",
  "m:save.diff.level": "等級：{from} → {to}",
+ "m:save.diff.flame": "靈火等級：{from} → {to}",
  "m:save.diff.nodes": "技能節點：+{add} / −{rem}",
  "m:save.diff.node": "{name}：{from} → {to}",
  "m:save.diff.more": "另有 {n} 項",

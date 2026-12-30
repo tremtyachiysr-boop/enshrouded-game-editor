@@ -10,7 +10,7 @@ import { levelBounds, RARITY_NAMES, baseBounds, levelCap } from '../../core/rule
 import { t, type Lang, type MessageKey } from '../../i18n';
 import { ItemSlot } from '../character/ItemSlot';
 import { heldKey, itemName, rarityColor, shownItem } from '../character/item-view';
-import { Button, Modal, NumberField } from '../kit';
+import { Button, Modal, NumberField, Select } from '../kit';
 import { ItemTooltip } from './ItemTooltip';
 import './item-edit.css';
 
@@ -69,21 +69,18 @@ export function ItemEditDialog({ open, entry, cat, lang, onEdit, onAction, onRem
               onChange={(count) => onEdit({ count })} />
           )}
           {entry.upgradesMax !== undefined && rarities.filter((o) => o.enabled).length > 1 && (
-            <label className="item-edit__label">
-              <span>{t('inv.edit.rarity', lang)}</span>
-              <select
-                className="kit-input item-edit__select item-edit__rarity" value={rarities.find((o) => o.selected)?.rarity ?? 0}
-                style={{ color: rarityColor(RARITY_NAMES[rarities.find((o) => o.selected)?.rarity ?? 0]) }}
-                onChange={(e) => onEdit({ patch: { rarity: Number(e.target.value) } })}
-              >
-                {rarities.map((o) => (
-                  <option key={o.rarity} value={o.rarity} disabled={!o.enabled} style={{ color: rarityColor(RARITY_NAMES[o.rarity]) }}>
-                    {t(`rarity.${RARITY_NAMES[o.rarity]}` as MessageKey, lang)}{o.enabled ? '' : ` — ${t('inv.edit.rarityOff', lang)}`}
-                  </option>
-                ))}
-              </select>
+            <div className="item-edit__label">
+              <Select<number>
+                label={t('inv.edit.rarity', lang)} testId="edit-rarity" className="item-edit__select item-edit__rarity"
+                value={rarities.find((o) => o.selected)?.rarity ?? 0}
+                options={rarities.map((o) => ({
+                  value: o.rarity, label: t(`rarity.${RARITY_NAMES[o.rarity]}` as MessageKey, lang), color: rarityColor(RARITY_NAMES[o.rarity]),
+                  disabled: !o.enabled, note: o.enabled ? undefined : t('inv.edit.rarityOff', lang),
+                }))}
+                onChange={(rarity) => onEdit({ patch: { rarity } })}
+              />
               {someOff && <span className="item-edit__note">{t(loot ? 'inv.edit.rarityOffLoot' : 'inv.edit.rarityOffHint', lang)}</span>}
-            </label>
+            </div>
           )}
           {entry.level !== undefined && (
             <div>
@@ -115,15 +112,16 @@ export function ItemEditDialog({ open, entry, cat, lang, onEdit, onAction, onRem
           )}
           {entry.gem !== undefined && (
             <div className="item-edit__gem">
-              <label className="item-edit__label">
-                <span>{t('inv.edit.gem', lang)}</span>
-                <select className="kit-input item-edit__select" value={gem?.itemId ?? 0} onChange={(e) => setGem(Number(e.target.value))}>
-                  <option value={0}>{t('inv.edit.gemNone', lang)}</option>
-                  {/* самоцвет из сейва, которого нет среди камней каталога, остаётся выбранным */}
-                  {gem && !gems.some((g) => g.id === gem.itemId) && <option value={gem.itemId}>{itemName(cat, gem.itemId, lang)}</option>}
-                  {gems.map((g) => <option key={g.id} value={g.id}>{itemName(cat, g.id, lang)}</option>)}
-                </select>
-              </label>
+              <Select<number>
+                label={t('inv.edit.gem', lang)} testId="edit-gem" className="item-edit__select" value={gem?.itemId ?? 0}
+                options={[
+                  { value: 0, label: t('inv.edit.gemNone', lang) },
+                  // самоцвет из сейва, которого нет среди камней каталога, остаётся выбранным
+                  ...(gem && !gems.some((g) => g.id === gem.itemId) ? [{ value: gem.itemId, label: itemName(cat, gem.itemId, lang) }] : []),
+                  ...gems.map((g) => ({ value: g.id, label: itemName(cat, g.id, lang) })),
+                ]}
+                onChange={(id) => setGem(id)}
+              />
               {gem && (
                 <NumberField label={t('inv.edit.gemLevel', lang)} lang={lang} value={gem.level}
                   min={Math.min(gemLv.min, gem.level)} max={Math.max(gemLv.max, gem.level)}
@@ -132,17 +130,16 @@ export function ItemEditDialog({ open, entry, cat, lang, onEdit, onAction, onRem
             </div>
           )}
           {(isPaintable(def) || entry.color !== undefined) && (
-            <label className="item-edit__label">
-              <span>{t('inv.edit.color', lang)}</span>
-              <select className="kit-input item-edit__select item-edit__color" value={entry.color ?? 0}
-                onChange={(e) => onEdit({ patch: { color: Number(e.target.value) || null } })}>
-                <option value={0}>{t('inv.edit.colorNone', lang)}</option>
-                {/* краска из сейва, которой нет в каталоге, остаётся выбранной */}
-                {entry.color !== undefined && !palettes.some((p) => p.id === entry.color) &&
-                  <option value={entry.color}>{itemName(cat, entry.color, lang)}</option>}
-                {palettes.map((p) => <option key={p.id} value={p.id}>{itemName(cat, p.id, lang)}</option>)}
-              </select>
-            </label>
+            <Select<number>
+              label={t('inv.edit.color', lang)} testId="edit-color" className="item-edit__select item-edit__color" value={entry.color ?? 0}
+              options={[
+                { value: 0, label: t('inv.edit.colorNone', lang) },
+                // краска из сейва, которой нет в каталоге, остаётся выбранной
+                ...(entry.color !== undefined && !palettes.some((p) => p.id === entry.color) ? [{ value: entry.color, label: itemName(cat, entry.color, lang) }] : []),
+                ...palettes.map((p) => ({ value: p.id, label: itemName(cat, p.id, lang) })),
+              ]}
+              onChange={(color) => onEdit({ patch: { color: color || null } })}
+            />
           )}
         </div>
       </div>

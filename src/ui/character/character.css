@@ -12,6 +12,8 @@
   text-shadow: 0 2px 3px #000, 0 0 18px rgba(236, 208, 143, .5); transition: background .15s, box-shadow .15s;
 }
 .char-medal__input:hover { background: rgba(236, 208, 143, .06); }
+.char-medal__input--static { display: inline-block; cursor: default; }
+.char-medal__input--static:hover { background: none; }
 .char-medal__input:focus { background: rgba(12, 10, 23, .55); box-shadow: 0 0 0 1px var(--color-gold), 0 0 12px rgba(201, 164, 92, .4); }
 .char-progress__xpbox { display: flex; flex-direction: column; gap: 6px; margin: -4px 0 0; }
 .char-progress__xpbar { margin: 0 2px; }

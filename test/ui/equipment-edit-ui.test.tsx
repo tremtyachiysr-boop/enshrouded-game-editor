@@ -32,7 +32,12 @@ function Harness() {
 const cell = (key: string) => document.querySelector(`[data-cell="${key}"]`) as HTMLElement;
 const wornId = (s: number) => last.doc!.character.equipment.find((e) => e.slot === s)?.itemId;
 /** Пункты списка «Вид» окна выбора. */
-const groupButtons = (dlg: HTMLElement) => dlg.querySelector('[data-testid="pick-category"]')!.querySelectorAll('option');
+const groupButtons = (dlg: HTMLElement) => {
+  fireEvent.click(within(dlg).getByTestId('pick-category'));
+  const items = within(screen.getByRole('listbox')).getAllByRole('option');
+  fireEvent.click(within(dlg).getByTestId('pick-category'));
+  return items;
+};
 
 describe('экипировка: правка во вкладке «Персонаж»', () => {
   it('клик по шлему — окно «Предмет» со «Снять» и «Заменить»; «Снять» кладёт шлем в инвентарь', () => {

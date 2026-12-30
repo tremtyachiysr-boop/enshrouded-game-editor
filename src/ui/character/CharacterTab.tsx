@@ -169,7 +169,7 @@ export function CharacterTab({ state, dispatch, cat, lang, top, loadouts }: {
           onConfirmSet={dialog.kind === 'add' && pickSlot === undefined ? (itemIds, rarity) => {
             // в инвентарь и рюкзак по порядку; быстрая панель и экипировка не трогаются
             const free = layoutOf(character, cat).bag.filter((k) => !entryAt(character, k)).length;
-            dispatch({ type: 'itemAddMany', itemIds, rarity });
+            dispatch({ type: 'itemAddMany', items: itemIds.map((itemId) => ({ itemId, rarity })) });
             setDialog(null);
             if (free < itemIds.length) {
               setSetNote({ added: free, total: itemIds.length, left: itemIds.slice(free).map((id) => itemName(cat, id, lang)) });
@@ -185,8 +185,8 @@ export function CharacterTab({ state, dispatch, cat, lang, top, loadouts }: {
         return (
           <ItemPickerDialog
             open cat={cat} lang={lang} onConfirm={() => {}} onClose={() => setDialog(null)}
-            multi={{ limit, onConfirm: (itemIds, rarity) => {
-              dispatch({ type: 'itemAddMany', itemIds, rarity, full: true, start: dialog.key });
+            multi={{ limit, onConfirm: (items) => {
+              dispatch({ type: 'itemAddMany', items, full: true, start: dialog.key });
               setDialog(null);
             } }}
           />

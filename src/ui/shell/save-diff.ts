@@ -2,8 +2,9 @@
 import type { Catalog } from '../../core/data/catalog';
 import { achievementsTriggered } from '../../core/rules/skill-points';
 import { changedCells } from '../../core/save/inventory-edit';
-import { knowledgeValue, type KnowledgeBlock } from '../../core/save/knowledge-view';
+import { knowledgeValue, sameKnowledge, type KnowledgeBlock } from '../../core/save/knowledge-view';
 import { recipeData } from '../../core/rules/recipes';
+import { flameLevelOf } from '../../core/rules/character-stats';
 import { t, type Lang } from '../../i18n';
 import type { Snapshot } from '../state/document-store';
 import { achievementLabel } from '../character/GrantDialog';
@@ -25,6 +26,10 @@ export type SaveDiff = { items: string[]; hasFlagChanges: boolean; achievements:
 export function describeChanges(base: Snapshot, cur: Snapshot, cat: Catalog, lang: Lang, worldPath?: string): SaveDiff {
   const items: string[] = [];
   if (base.level !== cur.level) items.push(t('save.diff.level', lang, { from: base.level, to: cur.level }));
+  // Пламя: игра берёт уровень из мира; без мира (или уровень мира не прочитан) — по ступеням персонажа
+  const flame = base.worldFlame !== null && cur.worldFlame !== null && base.worldFlame !== cur.worldFlame
+    ? [base.worldFlame, cur.worldFlame] : [flameLevelOf(base.knowledge, cat), flameLevelOf(cur.knowledge, cat)];
+  if (flame[0] !== flame[1]) items.push(t('save.diff.flame', lang, { from: flame[0], to: flame[1] }));
 
   const rank = (list: Snapshot['skills']) => new Map(list.map((e) => [e.id, e.rank]));
   const a = rank(base.skills);
@@ -77,7 +82,7 @@ export function describeChanges(base: Snapshot, cur: Snapshot, cat: Catalog, lan
 
 /** Знания мира изменены — при записи сохраняется и файл мира. */
 export const worldKnowledgeDirty = (base: Snapshot, cur: Snapshot): boolean =>
-  !!cur.worldKnowledge && cur.worldKnowledge !== base.worldKnowledge && JSON.stringify(cur.worldKnowledge) !== JSON.stringify(base.worldKnowledge);
+  !!cur.worldKnowledge && !sameKnowledge(cur.worldKnowledge, base.worldKnowledge);
 /** Уровень Пламени мира изменён. */
 export const worldFlameDirty = (base: Snapshot, cur: Snapshot): boolean => cur.worldFlame !== null && cur.worldFlame !== base.worldFlame;
 /** Мир изменён (знания или уровень Пламени) — при записи сохраняется и файл мира. */

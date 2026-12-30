@@ -300,6 +300,7 @@ export const en: Record<keyof typeof ru, string> = {
   'save.dialog.confirm': 'Save',
   'save.dialog.cancel': 'Cancel',
   'save.diff.level': 'Level: {from} → {to}',
+  'save.diff.flame': 'Flame level: {from} → {to}',
   'save.diff.nodes': 'Skill nodes: +{add} / −{rem}',
   'save.diff.node': '{name}: {from} → {to}',
   'save.diff.more': 'and {n} more',

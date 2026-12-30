@@ -297,6 +297,7 @@
  "m:save.dialog.confirm": "Speichern",
  "m:save.dialog.cancel": "Abbrechen",
  "m:save.diff.level": "Stufe: {from} → {to}",
+ "m:save.diff.flame": "Flammenstufe: {from} → {to}",
  "m:save.diff.nodes": "Fähigkeitsknoten: +{add} / −{rem}",
  "m:save.diff.node": "{name}: {from} → {to}",
  "m:save.diff.more": "und {n} weitere",

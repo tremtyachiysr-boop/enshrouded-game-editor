@@ -1,5 +1,5 @@
 import type { Lang } from '../../i18n/langs';
-﻿// Вид предметов: иконки, редкость, подписи слотов. Чистые функции без React.
+// Вид предметов: иконки, редкость, подписи слотов. Чистые функции без React.
 import { plainText } from '../../core/data/plain-text';
 import type { Catalog } from '../../core/data/catalog';
 import type { ItemEntry } from '../../core/save/character-view';

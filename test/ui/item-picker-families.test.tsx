@@ -13,7 +13,7 @@ afterEach(cleanup);
 const cat = loadCatalog();
 const pool = pickableItems(cat, hasItemIcon);
 const cells = groupPickable(pool, cat);
-const none = { query: '', rarity: null, tier: null };
+const none = { query: '', rarities: [], tiers: [] };
 const cellOf = (debugName: string) => cells.find((c) => c.variants.some((v) => v.members.some((m) => m.def.debugName === debugName)))!;
 /** «Группа: блок > подраздел» по-русски/англ. (блока нет — «Группа: подраздел»). */
 const famOf = (debugName: string, lang: 'ru' | 'en' = 'ru'): string => {
@@ -25,10 +25,10 @@ const famOf = (debugName: string, lang: 'ru' | 'en' = 'ru'): string => {
 };
 const groupOfName = (debugName: string) => cellOf(debugName).variants[0]!.item.group;
 
-/** Выбирает пункт списка «Вид» по его надписи. */
+/** Открывает список «Вид» и выбирает пункт по его надписи. */
 const pickGroup = (dlg: HTMLElement, label: string) => {
-  const sel = within(dlg).getByTestId('pick-category') as HTMLSelectElement;
-  fireEvent.change(sel, { target: { value: [...sel.options].find((o) => o.textContent === label)!.value } });
+  fireEvent.click(within(dlg).getByTestId('pick-category'));
+  fireEvent.click(within(screen.getByRole('listbox')).getByRole('option', { name: label }));
 };
 
 describe('структура групп и подразделов (инварианты)', () => {
@@ -200,8 +200,8 @@ describe('окно: группы и подразделы', { timeout: 30000 }, (
 
   it('кнопки групп идут по порядку: Все, Оружие … Разное', () => {
     const { dlg } = open();
-    const cats = dlg.querySelector('[data-testid="pick-category"]')!;
-    expect([...cats.querySelectorAll('option')].map((b) => b.textContent)).toEqual(
+    fireEvent.click(within(dlg).getByTestId('pick-category'));
+    expect(within(screen.getByRole('listbox')).getAllByRole('option').map((b) => b.textContent)).toEqual(
       ['Все', 'Оружие', 'Снаряжение', 'Сеты', 'Снаряды', 'Припасы', 'Инструмент', 'Материалы', 'Строительство', 'Мебель и декор', 'Ферма', 'Коллекции', 'Разное']);
   });
 
@@ -209,13 +209,13 @@ describe('окно: группы и подразделы', { timeout: 30000 }, (
     const { dlg } = open();
     expect(within(dlg).getByTestId('pick-grid')).toBeTruthy();
     expect(within(dlg).queryByTestId('pick-sections')).toBeNull();
-    fireEvent.change(within(dlg).getByTestId('pick-category'), { target: { value: 'Equipment' } });
+    pickGroup(dlg, 'Снаряжение');
     expect(within(dlg).queryByTestId('pick-grid')).toBeNull();
     const secs = within(within(dlg).getByTestId('pick-sections')).getAllByTestId('pick-section');
     expect(secs.map((s) => s.querySelector('.kit-heading__text')!.textContent)).toEqual(expect.arrayContaining(['Голова', 'Кольцо', 'Щиты', 'Заплечный мешок']));
     expect(secs[0]!.querySelector('.kit-heading__text')!.textContent).toBe('Голова');
     expect(secs[0]!.querySelectorAll('button.item-slot').length).toBeGreaterThan(10);
-    fireEvent.change(within(dlg).getByTestId('pick-category'), { target: { value: '' } });
+    pickGroup(dlg, 'Все');
     expect(within(dlg).getByTestId('pick-grid')).toBeTruthy();
   });
 
@@ -240,7 +240,7 @@ describe('окно: группы и подразделы', { timeout: 30000 }, (
 
   it('поиск в группе оставляет только подразделы с совпадениями; выбор предмета и подтверждение работают', () => {
     const { dlg, onConfirm } = open();
-    fireEvent.change(within(dlg).getByTestId('pick-category'), { target: { value: 'Equipment' } });
+    pickGroup(dlg, 'Снаряжение');
     fireEvent.change(within(dlg).getAllByRole('combobox')[0]!, { target: { value: 'мех' } });
     const secs = within(dlg).getAllByTestId('pick-section');
     expect(secs.length).toBeGreaterThan(1);
@@ -257,7 +257,7 @@ describe('окно: группы и подразделы', { timeout: 30000 }, (
 
   it('поиск с одним семейством в группе — обычная сетка', () => {
     const { dlg } = open();
-    fireEvent.change(within(dlg).getByTestId('pick-category'), { target: { value: 'Equipment' } });
+    pickGroup(dlg, 'Снаряжение');
     fireEvent.change(within(dlg).getAllByRole('combobox')[0]!, { target: { value: 'Кольцо малой маны' } });
     expect(within(dlg).queryByTestId('pick-sections')).toBeNull();
     expect(within(dlg).getByTestId('pick-grid')).toBeTruthy();

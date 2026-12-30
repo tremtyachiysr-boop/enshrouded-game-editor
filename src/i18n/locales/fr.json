@@ -297,6 +297,7 @@
  "m:save.dialog.confirm": "Enregistrer",
  "m:save.dialog.cancel": "Annuler",
  "m:save.diff.level": "Niveau : {from} → {to}",
+ "m:save.diff.flame": "Niveau de flamme : {from} → {to}",
  "m:save.diff.nodes": "Nœuds de compétence : +{add} / −{rem}",
  "m:save.diff.node": "{name} : {from} → {to}",
  "m:save.diff.more": "et {n} autres",

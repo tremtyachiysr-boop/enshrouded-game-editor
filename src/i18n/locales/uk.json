@@ -297,6 +297,7 @@
  "m:save.dialog.confirm": "Зберегти",
  "m:save.dialog.cancel": "Скасувати",
  "m:save.diff.level": "Рівень: {from} → {to}",
+ "m:save.diff.flame": "Рівень Полум'я: {from} → {to}",
  "m:save.diff.nodes": "Вузли навичок: +{add} / −{rem}",
  "m:save.diff.node": "{name}: {from} → {to}",
  "m:save.diff.more": "і ще {n}",

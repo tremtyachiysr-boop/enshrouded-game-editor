@@ -297,6 +297,7 @@
  "m:save.dialog.confirm": "保存",
  "m:save.dialog.cancel": "キャンセル",
  "m:save.diff.level": "レベル：{from} → {to}",
+ "m:save.diff.flame": "焔レベル：{from} → {to}",
  "m:save.diff.nodes": "スキルノード：+{add} / −{rem}",
  "m:save.diff.node": "{name}：{from} → {to}",
  "m:save.diff.more": "ほか {n} 件",

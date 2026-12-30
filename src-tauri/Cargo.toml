@@ -1,6 +1,6 @@
 [package]
 name = "enshrouded-save-editor"
-version = "1.5.5"
+version = "1.5.6"
 description = "Редактор сейвов Enshrouded (локальный)"
 edition = "2021"
 license.workspace = true

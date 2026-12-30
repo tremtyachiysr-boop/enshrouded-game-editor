@@ -52,8 +52,8 @@ export function applyChestAction(entries: ItemEntry[], capacity: number, a: Ches
         if (!cat.items.has(a.itemId)) return inv;
         return addAt(inv, a.key, newEntry(a.itemId, 0, a.count, level, cat, a.rarity), cat, cells);
       case 'itemAddMany': {
-        const made = a.itemIds.filter((id) => cat.items.has(id))
-          .map((id) => newEntry(id, 0, a.full ? cat.items.get(id)!.maxStack || 1 : 1, level, cat, a.rarity));
+        const made = a.items.filter((x) => cat.items.has(x.itemId))
+          .map((x) => newEntry(x.itemId, 0, a.full ? cat.items.get(x.itemId)!.maxStack || 1 : 1, level, cat, x.rarity));
         // start — сначала эта ячейка, дальше свободные по порядку
         const order = a.start && cells.has(a.start) ? [a.start, ...keys.filter((k) => k !== a.start)] : keys;
         return addMany(inv, made, cat, order).model;

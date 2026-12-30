@@ -10,9 +10,9 @@ import {
   decreaseSkill, increaseSkill, startSkillEdit, type SkillEditRefusal, type SkillEditSession,
 } from '../../core/rules/skill-edit';
 import { canRemoveSource, setPointSource } from '../../core/rules/skill-points';
-import { knowledgeValue } from '../../core/save/knowledge-view';
+import { fileCopies, knowledgeFromModel, knowledgeValue, sameKnowledge } from '../../core/save/knowledge-view';
 import { MAX_PLAYER_LEVEL, treeBaseline, type CharacterDocument } from '../../core/save/document';
-import { bodyOf } from '../../core/save/model-access';
+import { bodyOf, stripKind } from '../../core/save/model-access';
 import type { ItemEntry, SkillEntry } from '../../core/save/character-view';
 import { entryAt, layoutOf } from '../../core/save/inventory-cells';
 import { addAt, addMany, applyMany, duplicateAt, duplicateMaxAt, moveItem, refill, removeAt, repair, sameInventory, setCount, setFields, unequipAt, type ItemPatch, type ManyOp } from '../../core/save/inventory-edit';
@@ -94,7 +94,8 @@ export type Action =
   /** «Заменить»: в занятую ячейку (экипировки) — новый предмет, прежний удаляется. Одним шагом отмены. */
   | { type: 'itemReplace'; key: string; itemId: number; rarity?: number }
   /** Несколько предметов (сет целиком) — в инвентарь и рюкзак по порядку, быструю панель не трогаем. */
-  | { type: 'itemAddMany'; itemIds: number[]; rarity?: number; full?: boolean; start?: string }
+  /** У каждого предмета — своя редкость (иконка своей редкости в окне выбора; у сета — одна на все части). */
+  | { type: 'itemAddMany'; items: { itemId: number; rarity?: number }[]; full?: boolean; start?: string }
   /** «Вставить» из буфера меню ячейки: копия записи в пустую ячейку (как addAt; занятая — без изменений). */
   | { type: 'itemPaste'; key: string; entry: ItemEntry }
   /** Выделено несколько ячеек инвентаря и рюкзака: «Максимальный стак», «Удалить» или «Дублировать» — одним шагом отмены. */
@@ -103,6 +104,14 @@ export type Action =
   | { type: 'redo' }
   /** Запись прошла: документ `from` сохранён. result — записанные модели и новые отпечатки (становятся исходными для следующей записи). */
   | { type: 'saved'; from?: CharacterDocument; result?: SavedResult }
+  /**
+   * Выбран другой мир для открытого персонажа («Сундуки», «Открыть файл» с файлом мира). Правки персонажа, их
+   * история и «изменено» остаются; мир — как в его файле, и отмена с повтором его не меняют: в снимках истории
+   * мир и Пламя — из файла нового мира, ступени Пламени персонажа — текущие. Правки прежнего мира в новый не
+   * переносятся: перед выбором мира с такими правками интерфейс спрашивает и при согласии перечитывает персонажа
+   * (действие `loaded`).
+   */
+  | { type: 'worldAttached'; world: NonNullable<CharacterDocument['world']> }
   /** Мир слота записан отдельно (вкладка «Мир»): перечитан только мир, персонаж не менялся. Только без несохранённых правок. */
   | { type: 'worldReloaded'; world: CharacterDocument['world'] }
   | { type: 'gameRunning'; value: boolean };
@@ -152,16 +161,30 @@ const sameSkills = (a: SkillEntry[], b: SkillEntry[]) =>
 
 const sameSnapshot = (a: Snapshot, b: Snapshot) =>
   a.level === b.level && a.xp === b.xp && sameSkills(a.skills, b.skills) && sameInventory(a, b) &&
-  JSON.stringify(a.knowledge) === JSON.stringify(b.knowledge) &&
-  (a.worldKnowledge === b.worldKnowledge || JSON.stringify(a.worldKnowledge) === JSON.stringify(b.worldKnowledge)) &&
+  sameKnowledge(a.knowledge, b.knowledge) && sameKnowledge(a.worldKnowledge, b.worldKnowledge) &&
   a.worldFlame === b.worldFlame && a.fogOpen === b.fogOpen;
 
 function isDirty(state: EditorState, doc: CharacterDocument): boolean {
   return !state.baseline || !sameSnapshot(snapshotOf(doc), state.baseline);
 }
 
+/**
+ * Знания персонажа и мира с числом копий каждого ключа, как требует ядро для текущих файлов (`fileCopies`):
+ * повтор ключа оставляет мод, а правки и отмена после записи его не учитывают. Так документ всегда совпадает с тем,
+ * что будет записано, и после записи «изменено» и окно «Сохранить» не расходятся с файлом. Тот же документ, если
+ * менять нечего.
+ */
+function fitted(doc: CharacterDocument): CharacterDocument {
+  const knowledge = fileCopies(doc.knowledge, fileKnowledge(doc));
+  const w = doc.world;
+  const wk = w ? fileCopies(w.knowledge, worldFileKnowledge(doc)) : null;
+  if (knowledge === doc.knowledge && (!w || wk === w.knowledge)) return doc;
+  return { ...doc, knowledge, world: w && wk ? { ...w, knowledge: wk } : w };
+}
+
 /** Фиксирует новый документ: снимок прежнего — в history, future очищается, сессия — от нового списка. */
-function commit(state: EditorState, doc: CharacterDocument, session?: SkillEditSession): EditorState {
+function commit(state: EditorState, edited: CharacterDocument, session?: SkillEditSession): EditorState {
+  const doc = fitted(edited);
   const prev = snapshotOf(state.doc!);
   return {
     ...state,
@@ -192,7 +215,8 @@ function jump(state: EditorState, from: 'history' | 'future'): EditorState {
   const target = stack[stack.length - 1];
   const rest = stack.slice(0, -1);
   const cur = snapshotOf(doc);
-  const next = withSnapshot(doc, target);
+  // снимок мог сложиться до последней записи: копии ключей — по текущему файлу
+  const next = fitted(withSnapshot(doc, target));
   return {
     ...state,
     doc: next,
@@ -206,12 +230,30 @@ function jump(state: EditorState, from: 'history' | 'future'): EditorState {
 
 const EDIT_ACTIONS = new Set(['skill+', 'skill-', 'source', 'grant', 'sourcesAll', 'level', 'resetToLegal', 'refundAll', 'loadoutApply', 'itemEdit', 'itemRemove', 'itemAdd', 'itemMove', 'itemRepair', 'itemRefill', 'itemDuplicate', 'itemDuplicateMax', 'itemUnequip', 'itemReplace', 'itemAddMany', 'itemPaste', 'itemMany', 'recipesUnlock', 'recipesForget', 'flameLevel', 'fogOpenAll']);
 
-/** Флаг id — в точности как в базовом знании: та же запись (значение) или её отсутствие. */
+const fileKnowledgeCache = new WeakMap<SaveModel, KnowledgeBlock | null>();
+/** Знания игрока, как они лежат в файле (модель открытия или последней записи): прежние значения при возврате записи. */
+function fileKnowledge(doc: CharacterDocument): KnowledgeBlock | null {
+  return knowledgeIn(doc.model, 'player_knowledge');
+}
+/** То же для знаний мира (файл мира: модель открытия или последней записи). */
+function worldFileKnowledge(doc: CharacterDocument): KnowledgeBlock | null {
+  return doc.world ? knowledgeIn(doc.world.model, 'world_knowledge') : null;
+}
+function knowledgeIn(model: SaveModel, block: 'player_knowledge' | 'world_knowledge'): KnowledgeBlock | null {
+  if (fileKnowledgeCache.has(model)) return fileKnowledgeCache.get(model)!;
+  const body = bodyOf(model, block, 'knowledge');
+  const k = body ? knowledgeFromModel(stripKind(body)) : null;
+  fileKnowledgeCache.set(model, k);
+  return k;
+}
+
+/** Флаг id — в точности как в базовом знании: те же записи (все копии, если ключ повторялся — мод) или их отсутствие.
+ *  Записи встают в конец; на места файла их ставит `inFileOrder` перед записью. */
 function restoreEntry(k: KnowledgeBlock, id: number, base: KnowledgeBlock | undefined): KnowledgeBlock {
-  const b = base?.entries.find((e) => e.id === id);
-  if (!b) return { ...k, entries: k.entries.filter((e) => e.id !== id) };
-  if (k.entries.some((e) => e.id === id)) return { ...k, entries: k.entries.map((e) => (e.id === id ? { ...b } : e)) };
-  return { ...k, entries: [...k.entries, { ...b }] };
+  const was = base?.entries.filter((e) => e.id === id) ?? [];
+  const now = k.entries.filter((e) => e.id === id);
+  if (was.length === now.length && was.every((e, i) => e.value === now[i].value)) return k;
+  return { ...k, entries: [...k.entries.filter((e) => e.id !== id), ...was.map((e) => ({ ...e }))] };
 }
 
 type Inv = Pick<CharacterDocument['character'], 'equipment' | 'main' | 'extra' | '_noBag'>;
@@ -247,16 +289,45 @@ export function reducer(state: EditorState, action: Action, cat: Catalog): Edito
     const doc = { ...state.doc, world: action.world };
     return { ...state, doc, history: [], future: [], baseline: snapshotOf(doc) };
   }
+  if (action.type === 'worldAttached') {
+    if (!state.doc) return state;
+    const w = action.world;
+    const doc = { ...state.doc, world: w };
+    // Мир во всех снимках — как в его файле: отмена и повтор не меняют Пламя и знания нового мира.
+    // Ступени Пламени в знаниях персонажа шли в лад с Пламенем прежнего мира: во всех снимках они — текущие,
+    // иначе отмена шага Пламени поменяла бы ступени персонажа без мира. Если Пламя прежнего мира не прочитано,
+    // ступени правились отдельно от мира — это правки персонажа, они отменяются как прежде.
+    const flame = new Set(cat.stats.flameFlags);
+    const pin = state.doc.world?.flame != null;
+    const steps = doc.knowledge.entries.filter((e) => flame.has(e.id));
+    const stepsOf = (k: KnowledgeBlock): KnowledgeBlock => {
+      if (!pin) return k;
+      const next = { ...k, entries: [...k.entries.filter((e) => !flame.has(e.id)), ...steps] };
+      return sameKnowledge(next, k) ? k : next;
+    };
+    const swap = (s: Snapshot): Snapshot => ({ ...s, knowledge: stepsOf(s.knowledge), worldKnowledge: w.knowledge, worldFlame: w.flame });
+    const cur = snapshotOf(doc);
+    // шаг, после замены ничем не отличающийся от соседнего, убираем: Ctrl+Z не тратится впустую
+    const squeeze = (list: Snapshot[]) => list.map(swap).filter((s, i, all) => !sameSnapshot(s, all[i + 1] ?? cur));
+    const baseline = state.baseline ? { ...state.baseline, worldKnowledge: w.knowledge, worldFlame: w.flame } : cur;
+    const next = { ...state, doc, baseline, history: squeeze(state.history), future: squeeze(state.future) };
+    return { ...next, dirty: isDirty(next, doc) };
+  }
   if (action.type === 'gameRunning') return state.gameRunning === action.value ? state : { ...state, gameRunning: action.value };
   if (action.type === 'saved') {
     const from = action.from ?? state.doc;
     if (!state.doc || !from || !action.result) {
       return { ...state, dirty: false, baseline: state.doc ? snapshotOf(state.doc) : null };
     }
-    const cur = rebased(state.doc, action.result, from);
+    const cur = fitted(rebased(state.doc, action.result, from));
     // в файле — то, что записывали (from); правки, сделанные во время записи, остаются «изменено»
     const baseline = snapshotOf(rebased(from, action.result));
-    return { ...state, doc: cur, baseline, dirty: !sameSnapshot(snapshotOf(cur), baseline) };
+    // туман записан открытым, закрыть его запись не может: отмена «Открыть всю карту» после записи — не правка
+    const fog = (list: Snapshot[]) => (from.fogOpen ? list.map((s) => (s.fogOpen ? s : { ...s, fogOpen: true })) : list);
+    return {
+      ...state, doc: cur, baseline, dirty: !sameSnapshot(snapshotOf(cur), baseline),
+      history: fog(state.history), future: fog(state.future),
+    };
   }
   const doc = state.doc;
   if (!doc) return state;
@@ -287,20 +358,22 @@ export function reducer(state: EditorState, action: Action, cat: Catalog): Edito
       if (!action.on && !canRemoveSource(doc.knowledge, doc.character.skills, action.id, level, cat)) {
         return { ...state, lastRefusal: { kind: 'source', id: action.id, reason: 'would-overspend' } };
       }
-      const knowledge = setPointSource(doc.knowledge, action.id, action.on, cat);
+      const knowledge = setPointSource(doc.knowledge, action.id, action.on, cat, fileKnowledge(doc));
       return commit(state, { ...doc, knowledge }, state.session ?? undefined);
     }
     case 'grant': {
       const ids = action.ids.filter((id) => knowledgeValue(doc.knowledge, id) === 0);
       if (!ids.length) return state;
       let knowledge = doc.knowledge;
-      for (const id of ids) knowledge = setPointSource(knowledge, id, true, cat);
+      const file = fileKnowledge(doc);
+      for (const id of ids) knowledge = setPointSource(knowledge, id, true, cat, file);
       return commit(state, { ...doc, knowledge }, state.session ?? undefined);
     }
     case 'recipesUnlock': {
       const ids = new Set(action.ids);
       const world = doc.world && !doc.world.readOnly ? doc.world : null;
-      const r = unlockRecipes(recipeData.recipes.filter((x) => ids.has(x.id)), doc.knowledge, world?.knowledge ?? null);
+      const r = unlockRecipes(recipeData.recipes.filter((x) => ids.has(x.id)), doc.knowledge, world?.knowledge ?? null, recipeData,
+        { player: fileKnowledge(doc), world: world ? worldFileKnowledge(doc) : null });
       if (!r.playerChanged && !r.worldChanged) return state;
       const next = { ...doc, knowledge: r.player, world: world && r.world ? { ...world, knowledge: r.world } : doc.world };
       return commit(state, next, state.session ?? undefined);
@@ -309,7 +382,7 @@ export function reducer(state: EditorState, action: Action, cat: Catalog): Edito
       if (!Number.isFinite(action.level)) return state;
       const level = Math.min(maxFlameLevel(cat), Math.max(1, Math.floor(action.level)));
       // игра берёт уровень Пламени из мира; ступени в знаниях персонажа ставим в лад с ним
-      const knowledge = withFlameLevel(doc.knowledge, cat, level);
+      const knowledge = withFlameLevel(doc.knowledge, cat, level, fileKnowledge(doc));
       const world = doc.world && doc.world.flame !== null && doc.world.flame !== level ? { ...doc.world, flame: level } : doc.world;
       if (knowledge === doc.knowledge && world === doc.world) return state;
       return commit(state, { ...doc, knowledge, world }, state.session ?? undefined);
@@ -330,9 +403,9 @@ export function reducer(state: EditorState, action: Action, cat: Catalog): Edito
       const flags = cat.knowledge.skillPointFlags.filter((f) => f.kind === action.which);
       let knowledge = doc.knowledge;
       for (const f of flags) {
-        knowledge = action.on ? setPointSource(knowledge, f.id, true, cat) : restoreEntry(knowledge, f.id, state.baseline?.knowledge);
+        knowledge = action.on ? setPointSource(knowledge, f.id, true, cat, fileKnowledge(doc)) : restoreEntry(knowledge, f.id, state.baseline?.knowledge);
       }
-      if (JSON.stringify(knowledge) === JSON.stringify(doc.knowledge)) return state;
+      if (sameKnowledge(knowledge, doc.knowledge)) return state;
       if (earnedPoints(doc.character.level, knowledge, cat).total < spentPoints(doc.character.skills, cat)) {
         return { ...state, lastRefusal: { kind: 'sources', which: action.which, reason: 'would-overspend' } };
       }
@@ -389,8 +462,8 @@ export function reducer(state: EditorState, action: Action, cat: Catalog): Edito
     case 'itemAddMany': {
       const inv = pick(doc);
       // full — складываемые полной стопкой; start — сначала эта ячейка (пустая из инвентаря/рюкзака/быстрого доступа), дальше по порядку
-      const entries = action.itemIds.filter((id) => cat.items.has(id))
-        .map((id) => newEntry(id, 0, action.full ? cat.items.get(id)!.maxStack || 1 : 1, doc.character.level, cat, action.rarity));
+      const entries = action.items.filter((x) => cat.items.has(x.itemId))
+        .map((x) => newEntry(x.itemId, 0, action.full ? cat.items.get(x.itemId)!.maxStack || 1 : 1, doc.character.level, cat, x.rarity));
       const bag = layoutOf(inv, cat).bag;
       const start = action.start && !action.start.startsWith('equipment:') && cellsOf(doc, cat).has(action.start) ? [action.start] : [];
       return withInventory(state, doc, addMany(inv, entries, cat, [...start, ...bag.filter((k) => k !== action.start)]).model, cat);

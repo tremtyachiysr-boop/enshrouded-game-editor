@@ -101,12 +101,15 @@ describe('вкладка «Рецепты»', () => {
     const { platform, writeSave, writeSavePair } = makePlatform();
     await openTab(platform);
     const was = flameLevelOf((await openCharacter(bytes, cat)).knowledge, cat);
-    const input = screen.getByTestId('recipes-flame') as HTMLInputElement;
-    expect(input.value).toBe(String(was));
+    // число — не поле ввода: уровень меняется только кнопками − и +
+    const input = screen.getByTestId('recipes-flame');
+    expect(input.tagName).toBe('OUTPUT');
+    expect(document.querySelector('.recipes-flame input')).toBeNull();
+    expect(input.textContent).toBe(String(was));
     const up = was < 11;
     fireEvent.click(within(document.querySelector('.recipes-flame') as HTMLElement).getByRole('button', { name: up ? 'Увеличить' : 'Уменьшить' }));
     const now = up ? was + 1 : was - 1;
-    await waitFor(() => expect(input.value).toBe(String(now)), W);
+    await waitFor(() => expect(input.textContent).toBe(String(now)), W);
     expect(saveBtn().disabled).toBe(false);
     fireEvent.click(saveBtn());
     fireEvent.click(within(await screen.findByRole('dialog', {}, W)).getByRole('button', { name: 'Сохранить' }));

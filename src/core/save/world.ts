@@ -1,6 +1,6 @@
 // Документ сейва мира (worldN.ksd): только то, что нужно редактору — знания мира и имя.
 import type { OpenedSave } from '../../platform/types';
-import { knowledgeFromModel, knowledgeFromPayload, knowledgeToModel, type KnowledgeBlock } from './knowledge-view';
+import { forFile, knowledgeFromModel, knowledgeFromPayload, knowledgeToModel, sameKnowledge, type KnowledgeBlock } from './knowledge-view';
 import { bodyOf, stripKind, withBody } from './model-access';
 import type { SaveModel } from './model.gen';
 import { readLenString } from './names';
@@ -103,7 +103,7 @@ export function worldDocument(path: string, opened: OpenedSave): WorldDocument {
 
 /** Знания мира изменены по сравнению с файлом. */
 export function worldChanged(doc: WorldDocument): boolean {
-  return JSON.stringify(doc.knowledge) !== JSON.stringify(doc.base);
+  return !sameKnowledge(doc.knowledge, doc.base);
 }
 
 /** Новая модель файла мира: меняются только знания мира, остальные блоки — как в файле. */
@@ -111,6 +111,8 @@ export function saveWorld(doc: WorldDocument): SaveModel {
   const file = `файл мира ${doc.path.split(/[\\/]/).pop() ?? doc.path}`;
   if (doc.readOnly) throw new Error(`doc-read-only|${file}; блок ${doc.readOnly}`);
   let k: ReturnType<typeof knowledgeToModel>;
-  try { k = knowledgeToModel(doc.knowledge); } catch (e) { throw new Error(`edit-invalid|${file}; блок world_knowledge: ${e instanceof Error ? e.message : String(e)}`); }
+  // записи, которые есть в файле, — на их местах в файле (ядро не даёт менять их порядок)
+  const orig = bodyOf(doc.model, 'world_knowledge', 'knowledge');
+  try { k = knowledgeToModel(forFile(doc.knowledge, orig ? knowledgeFromModel(stripKind(orig)) : null)); } catch (e) { throw new Error(`edit-invalid|${file}; блок world_knowledge: ${e instanceof Error ? e.message : String(e)}`); }
   return withBody(doc.model, 'world_knowledge', { kind: 'knowledge', ...k });
 }

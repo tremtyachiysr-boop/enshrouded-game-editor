@@ -46,7 +46,7 @@ describe('запись и перечитывание', () => {
     s = run(s, { type: 'skill+', nodeId });
     const bag = [...Array(40).keys()].map((i) => `main:${i}`).find((k) => !entryAt(inv(s.doc!), k))!;
     s = run(s, { type: 'itemAdd', key: bag, itemId: material.id, count: 7 });
-    s = run(s, { type: 'itemAddMany', itemIds: setIds, full: true });
+    s = run(s, { type: 'itemAddMany', items: setIds.map((itemId: number) => ({ itemId })), full: true });
     // перенос кольца: если целевая ячейка занята, она сначала освобождается
     if (!freeTo) s = run(s, { type: 'itemRemove', key: to });
     s = run(s, { type: 'itemMove', from, to });

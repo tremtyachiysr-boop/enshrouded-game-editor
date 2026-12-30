@@ -224,10 +224,10 @@ describe('хранилище: itemAddMany с full и start', () => {
     const s = reducer(reducer(initialState, { type: 'loaded', doc, slot }, cat), { type: 'itemRemove', key: quick }, cat);
     expect(entryAt(s.doc!.character, quick)).toBeNull();
     const mat = [...cat.items.values()].find((d) => d.maxStack >= 20 && d.category === 'Materials')!;
-    const n = reducer(s, { type: 'itemAddMany', itemIds: [mat.id], full: true, start: quick }, cat);
+    const n = reducer(s, { type: 'itemAddMany', items: [{ itemId: mat.id }], full: true, start: quick }, cat);
     expect(entryAt(n.doc!.character, quick)).toMatchObject({ itemId: mat.id, count: mat.maxStack });
     // в экипировку start не ведёт
-    const e = reducer(s, { type: 'itemAddMany', itemIds: [mat.id], start: 'equipment:15' }, cat);
+    const e = reducer(s, { type: 'itemAddMany', items: [{ itemId: mat.id }], start: 'equipment:15' }, cat);
     expect(e.doc!.character.equipment).toEqual(s.doc!.character.equipment);
   });
 });

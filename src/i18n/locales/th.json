@@ -297,6 +297,7 @@
  "m:save.dialog.confirm": "บันทึก",
  "m:save.dialog.cancel": "ยกเลิก",
  "m:save.diff.level": "เลเวล: {from} → {to}",
+ "m:save.diff.flame": "เลเวลเปลวเพลิง: {from} → {to}",
  "m:save.diff.nodes": "โหนดทักษะ: +{add} / −{rem}",
  "m:save.diff.node": "{name}: {from} → {to}",
  "m:save.diff.more": "และอีก {n}",

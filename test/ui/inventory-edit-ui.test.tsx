@@ -100,10 +100,15 @@ describe('окно «Предмет»', () => {
   it('редкость: список с недоступными пунктами; одна возможная редкость или нет улучшений — строки нет', () => {
     const sword = [...cat.items.values()].find((d) => d.debugName === 'Weapon_T7_1H_SwordEpic_02')!;
     const { dlg, onEdit } = edit(newEntry(sword.id, 0, 1, 30, cat));
-    const sel = within(dlg).getByLabelText(t('inv.edit.rarity', 'ru')) as HTMLSelectElement;
-    expect(sel.options.length).toBe(5);
-    fireEvent.change(sel, { target: { value: '4' } });
-    expect(onEdit).toHaveBeenCalledWith({ patch: { rarity: 4 } });
+    fireEvent.click(within(dlg).getByLabelText(t('inv.edit.rarity', 'ru')));
+    const opts = within(screen.getByRole('listbox')).getAllByRole('option');
+    expect(opts.length).toBe(5);
+    expect(opts[4]!.getAttribute('aria-selected')).toBe('true');
+    fireEvent.click(opts[4]!); // та же редкость — правки нет
+    expect(onEdit).not.toHaveBeenCalled();
+    fireEvent.click(within(dlg).getByLabelText(t('inv.edit.rarity', 'ru')));
+    fireEvent.click(within(screen.getByRole('listbox')).getAllByRole('option')[2]!);
+    expect(onEdit).toHaveBeenCalledWith({ patch: { rarity: 2 } });
     cleanup();
     const shield = [...cat.items.values()].find((d) => d.debugName === 'Shield_T7_Tank')!;
     const second = edit(newEntry(shield.id, 0, 1, 50, cat)); // только каталожная
@@ -119,7 +124,8 @@ describe('окно «Предмет»', () => {
   it('выбор самоцвета отправляет патч gem', () => {
     const { dlg, onEdit } = edit(entryAt(ch, 'main:16')!);
     const gem = [...cat.items.values()].find((d) => d.category === 'WeaponGem' && cat.text(d.nameKey!, 'ru'))!;
-    fireEvent.change(within(dlg).getByLabelText(t('inv.edit.gem', 'ru')), { target: { value: String(gem.id) } });
+    fireEvent.click(within(dlg).getByLabelText(t('inv.edit.gem', 'ru')));
+    fireEvent.click(within(screen.getByRole('listbox')).getAllByRole('option', { name: cat.text(gem.nameKey!, 'ru')! })[0]!);
     expect(onEdit).toHaveBeenCalledWith({ patch: { gem: { itemId: gem.id, level: expect.any(Number) } } });
   });
 });

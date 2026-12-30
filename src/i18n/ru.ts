@@ -299,6 +299,7 @@ export const ru = {
   'save.dialog.confirm': 'Сохранить',
   'save.dialog.cancel': 'Отмена',
   'save.diff.level': 'Уровень: {from} → {to}',
+  'save.diff.flame': 'Уровень Пламени: {from} → {to}',
   'save.diff.nodes': 'Узлы навыков: +{add} / −{rem}',
   'save.diff.node': '{name}: {from} → {to}',
   'save.diff.more': 'и ещё {n}',

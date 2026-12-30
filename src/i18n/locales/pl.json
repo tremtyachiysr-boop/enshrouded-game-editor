@@ -297,6 +297,7 @@
  "m:save.dialog.confirm": "Zapisz",
  "m:save.dialog.cancel": "Anuluj",
  "m:save.diff.level": "Poziom: {from} → {to}",
+ "m:save.diff.flame": "Poziom Płomienia: {from} → {to}",
  "m:save.diff.nodes": "Węzły umiejętności: +{add} / −{rem}",
  "m:save.diff.node": "{name}: {from} → {to}",
  "m:save.diff.more": "i jeszcze {n}",

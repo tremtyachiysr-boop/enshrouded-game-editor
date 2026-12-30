@@ -128,11 +128,14 @@ button.item-slot:hover .item-slot__plus { opacity: .7; }
 .actionbar__group-label { display: none; text-align: center; font: 700 var(--fs-xs) var(--font-digits); color: var(--color-gold); }
 .actionbar__group-cells { display: flex; justify-content: space-between; gap: 4px; min-width: 0; }
 /* кнопки страниц — kit-icon-button: здесь только положение и размер значка */
-.actionbar__pages { flex: none; display: flex; flex-direction: column; gap: 6px; padding-top: calc(var(--slot-size) / 2 - 16px); }
+/* пара кнопок (по 30 px, промежуток 6) — по центру картинки ячейки по вертикали; при ячейке ниже пары (46 px)
+   пара выходит за ячейку поровну сверху и снизу */
+.actionbar__pages { flex: none; display: flex; flex-direction: column; gap: 6px; margin-top: calc(var(--slot-size) / 2 - 33px); }
 .actionbar__page:focus-visible { outline: 2px solid var(--color-gold-bright); }
 .actionbar__page img { display: block; width: 14px; height: 14px; }
-/* Широкая колонка: обе страницы в один ряд, между ними — вертикальный разделитель игры, над группами «1» и «2» */
-@container (min-width: 1000px) {
+/* Широкая колонка: обе страницы в один ряд, между ними — вертикальный разделитель игры, над группами «1» и «2».
+   Порог 960: «Персонаж» не шире --page-max (1680), середина там ~980 px — обе страницы остаются в ряд (ячейка ≥ 50 px) */
+@container (min-width: 960px) {
   /* 160px = поля блока (2×28) + разделитель групп (2×14) + промежутки (14×4) + запас; при 120px ряд вылезал на 10px вправо */
   .actionbar { --slot-size: clamp(46px, calc((100cqi - 160px) / 16), 72px); }
   .actionbar__pages { display: none; }

@@ -7,6 +7,7 @@ import type { Catalog } from './catalog';
 import { ARMOR_SLOTS, type ItemDef } from './types';
 import { MISC_GROUP } from './groups';
 import unobtainable from '../../data/unobtainable-items.json';
+import { creatableRarities } from '../rules/item-rarity';
 
 const HIDDEN_CATEGORIES = new Set(['Customization', 'ColorPalette']);
 // Ammo_Enemy / Ammo_Trap — снаряды врагов и ловушек, не для игрока
@@ -162,10 +163,15 @@ export function groupPickable(list: PickableItem[], cat: Catalog): PickCell[] {
   });
 }
 
-export type PickFilter = { query: string; group: string | null; rarity: string | null; tier: number | null };
+/** rarities — включённые редкости (индексы 0..4), tiers — включённые тиры (0 — без тира); пусто — все. */
+export type PickFilter = { query: string; group: string | null; rarities: readonly number[]; tiers: readonly number[] };
+
+/** Вариант бывает одной из включённых редкостей (по редкостям, с которыми предмет можно создать, а не по каталожной). */
+const rarityHit = (def: ItemDef, rarities: readonly number[]): boolean =>
+  !rarities.length || creatableRarities(def).some((r) => rarities.includes(r));
 
 /**
- * Фильтр ячеек: группа, редкость и тир отбирают варианты, поиск — по имени (ру/англ, тогда остаются все оставшиеся
+ * Фильтр ячеек: группа, редкости и тиры отбирают варианты, поиск — по имени (ру/англ, тогда остаются все оставшиеся
  * варианты) или по id (остаются варианты, где есть такой id, в том числе склеенный дубль: он становится item варианта,
  * чтобы выбор отдал именно введённый id). Ячейка без вариантов пропадает; сортировка по имени на языке lang.
  */
@@ -177,8 +183,8 @@ export function filterCells(cells: PickCell[], f: PickFilter, lang: Lang): PickC
     const variants: PickVariant[] = [];
     for (const v of c.variants) {
       if (f.group && v.item.group !== f.group) continue;
-      if (f.rarity && v.item.def.rarity !== f.rarity) continue;
-      if (f.tier !== null && v.tier !== f.tier) continue;
+      if (!rarityHit(v.item.def, f.rarities)) continue;
+      if (f.tiers.length && !f.tiers.includes(v.tier)) continue;
       if (byName) { variants.push(v); continue; }
       const hit = v.members.find((m) => String(m.def.id).includes(q));
       if (hit) variants.push({ ...v, item: hit });
@@ -192,15 +198,36 @@ export function filterCells(cells: PickCell[], f: PickFilter, lang: Lang): PickC
 // Внутри группы (Строительство, Снаряжение, Расходуемое…) ячейки делятся на семейства, как делит игра: подразделы меню крафта,
 // метки предметов, категория оружия, слот брони (scripts/lib/item-family-data.ts). Порядок — как в игре, внутри — по имени.
 
+/** Ячейка окна с редкостью: у предмета, который бывает разной редкости, — своя ячейка (иконка) на каждую. */
+export type RarityCell = PickCell & { rarity: number };
+
+/**
+ * Ячейки → ячейки по редкостям: на каждую редкость, с которой можно создать хоть один вариант, — своя ячейка
+ * с вариантами этой редкости (варианты по тиру остаются в одной ячейке). `rarities` — включённые редкости (пусто — все).
+ * Порядок ячеек сохраняется, редкости одной ячейки — по возрастанию.
+ */
+export function byRarity(cells: PickCell[], rarities: readonly number[] = []): RarityCell[] {
+  const out: RarityCell[] = [];
+  for (const c of cells) {
+    const all = [...new Set(c.variants.flatMap((v) => creatableRarities(v.item.def)))]
+      .filter((r) => !rarities.length || rarities.includes(r)).sort((a, b) => a - b);
+    for (const r of all) {
+      const variants = c.variants.filter((v) => creatableRarities(v.item.def).includes(r));
+      if (variants.length) out.push({ ...c, key: all.length > 1 ? `${c.key}#${r}` : c.key, variants, rarity: r });
+    }
+  }
+  return out;
+}
+
 /** Подраздел окна: семейство (индекс в cat.families; null — «Прочее», у предмета семейства нет) и его ячейки. */
-export type PickSection = { family: number | null; cells: PickCell[] };
+export type PickSection<C extends PickCell = PickCell> = { family: number | null; cells: C[] };
 
 /**
  * Ячейки (уже отфильтрованные и отсортированные по имени) → подразделы в порядке показа игры; «Прочее» — в конце.
  * Подразделы нужны, когда семейств больше одного: иначе (одно семейство или ни одного) возвращается пусто — UI рисует сетку.
  */
-export function sectionCells(cells: PickCell[]): PickSection[] {
-  const by = new Map<number | null, PickCell[]>();
+export function sectionCells<C extends PickCell>(cells: C[]): PickSection<C>[] {
+  const by = new Map<number | null, C[]>();
   for (const c of cells) (by.get(c.family) ?? by.set(c.family, []).get(c.family)!).push(c);
   if (by.size < 2) return [];
   // внутри подраздела еды сначала блюда, затем сырые продукты (решение пользователя 29.11); в каждой части — по имени (сортировка устойчивая)

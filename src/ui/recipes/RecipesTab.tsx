@@ -106,7 +106,7 @@ export function RecipesTab({ state, dispatch, cat, lang, worldPath }: {
             {/* Медальон как у уровня персонажа: − и + меняют уровень Пламени (ступени улучшения у алтаря). */}
             <section className="kit-box recipes-flame">
               <span className="kit-label">{t('stats.flame.title', lang)}</span>
-              <LevelMedal flame
+              <LevelMedal flame typed={false}
                 label={t('stats.flame.title', lang)} lang={lang} testId="recipes-flame"
                 value={flame} min={1} max={maxFlameLevel(cat)} disabled={readOnly}
                 onChange={(l) => dispatch({ type: 'flameLevel', level: l })}

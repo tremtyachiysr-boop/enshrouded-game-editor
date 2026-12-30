@@ -7,6 +7,23 @@ An unofficial save editor, world map and trainer for single-player [Enshrouded](
 <details>
 <summary><h2>Version history</h2></summary>
 
+### 1.5.6
+
+- Item picker: open the **Rarity** or **Tier** list and turn on several items at once. Right-click an item to keep only that one. Tiers: T1…T7 and **No tier**.
+- Item picker: an item that can be made in several rarities has an icon for each rarity, with a frame in the colour of that rarity. The icon you click sets the rarity of the new item. Sets are shown for each rarity you turn on.
+- **Add several**: each item gets the rarity of the icon you clicked.
+- The lists in the item windows (**Type**, **Rarity**, **Gem**, **Dye**) look like the other lists of the program.
+- The **Save** window shows the change of the Flame level.
+- Lower the Flame level and raise it again, or turn a source of skill points off and on: the entries keep their values and their order from the save.
+- Chests tab: when you choose another world, your character changes and Ctrl+Z stay. If the world you leave has unsaved changes, the program asks first.
+- **Continue without saving** when you open another save: the character is read again from the file.
+- Item picker: the window stays in place when nothing matches the filters, and an open list stays at its button.
+- Recipes: the Flame level changes with the **−** and **+** buttons only.
+- Character tab: on a wide window the tab is as wide as the other tabs and stands in the middle. **Quick access** shows both pages in one row.
+- Character tab: the page buttons next to **Quick access** stand in line with the slots.
+- Saves made with mods: an entry that a mod wrote twice keeps all its copies when you change the Flame level, recipes or sources of skill points.
+- Supports Steam build 27410447 (Hotfix #9, game version 1326332).
+
 ### 1.5.5
 
 - Saves made with mods: the program checks only what you change. Values that a mod left in the save stay as they are.
@@ -127,7 +144,7 @@ Download from the [latest release](https://github.com/tremtyachiysr-boop/enshrou
 | File | What it is |
 |---|---|
 | `Enshrouded Game Editor.exe` | The program. One file. Put it in any folder and run it. |
-| `Enshrouded Game Editor 1.5.5.zip` | The same exe with the README and the licence. |
+| `Enshrouded Game Editor 1.5.6.zip` | The same exe with the README and the licence. |
 | `SHA256.txt` | Check sums of both files. |
 
 You need Windows 10 or 11 (64-bit) and Enshrouded installed on the same computer. The program installs nothing and downloads nothing.
@@ -391,8 +408,9 @@ Click an empty slot, or choose **Add** in the slot menu.
 |---|---|
 | Search field | Type a part of the name. The list shows matching items. |
 | **Type** | Weapons, Equipment, Sets, Ammo, Supplies, Tools, Materials, Building, Furniture & Decor, Farm, Collections, Miscellaneous. |
-| **Rarity** | Shows items of one rarity. The new item gets this rarity if the game gives it to the item. |
-| **Tier** | Shows items of one tier, T0 to T7. |
+| **Rarity** | Open the list and turn on one or several rarities. Right-click a rarity to keep only that one. |
+| **Tier** | Open the list and turn on one or several tiers: T1…T7 and **No tier**. Right-click a tier to keep only that one. |
+| Item icon | An item that can be made in several rarities has an icon for each rarity, with a frame in the colour of that rarity. The icon you click sets the rarity of the new item. |
 | Item with a number in the corner | The item has several variants. Click it to see them and choose one. |
 | **Quantity** | Shown for stackable items. |
 | **Add** | Puts the chosen item into the slot. |

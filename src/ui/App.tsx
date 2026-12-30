@@ -14,7 +14,7 @@ import { RecipesTab } from './recipes/RecipesTab';
 import { WorldTab, chestSaveLines, type ChestReport } from './world/WorldTab';
 import { tauriWorldApi } from './world/world-api';
 import { worldText } from './world/world-text';
-import { worldFlameDirty, worldKnowledgeDirty } from './shell/save-diff';
+import { worldDirty, worldFlameDirty, worldKnowledgeDirty } from './shell/save-diff';
 import { Button, ConfirmDialog, ErrorBoundary, Modal, Tabs } from './kit';
 import { AboutDialog } from './shell/AboutDialog';
 import { BackupsDialog } from './shell/BackupsDialog';
@@ -161,21 +161,35 @@ function Shell({ platform, cat, lang, onLang, state, dispatch }: {
   }, [platform, cat]);
 
   // Мир для открытого персонажа (выбор мира на «Сундуках» или «Открыть файл» с файлом мира). Выбор запоминается.
-  const attachWorld = useCallback(async (path: string) => {
+  // discard — игрок согласился потерять правки («Продолжить без сохранения»): персонаж перечитывается с диска.
+  // Без него правки персонажа, история отмены и «изменено» остаются (действие worldAttached).
+  const attachWorld = useCallback(async (path: string, discard = false) => {
     const cur = stateRef.current;
     if (!cur.doc || !cur.slot) return;
     let world: WorldDocument;
+    let fresh: Awaited<ReturnType<typeof readSlot>> | null = null;
     try {
       world = worldDocument(path, await platform.openSave(path, { payloads: WORLD_PAYLOADS }));
+      if (discard) fresh = await readSlot(cur.slot);
     } catch (e) {
       setStatus({ kind: 'error', text: errorText(e, lang, 'open') });
       return;
     }
     saveWorldChoice(cur.slot.path, path);
-    dispatch({ type: 'loaded', doc: { ...cur.doc, world }, slot: cur.slot });
+    if (fresh) dispatch({ type: 'loaded', doc: { ...fresh.doc, world }, slot: fresh.slot });
+    else dispatch({ type: 'worldAttached', world });
     setWorldEpoch((n) => n + 1);
     setStatus(null);
-  }, [platform, dispatch, lang]);
+  }, [platform, dispatch, lang, readSlot]);
+
+  // Выбор мира на «Сундуках»: правки прежнего мира (рецепты, Пламя) в новый мир не переносятся — сначала спросить
+  const [pendingWorld, setPendingWorld] = useState<string | null>(null);
+  const pickWorld = (path: string) => {
+    if (busyRef.current) return;
+    const s = stateRef.current;
+    if (s.doc && s.baseline && worldDirty(s.baseline, snapshotOf(s.doc))) setPendingWorld(path);
+    else void attachWorld(path);
+  };
 
   // Миры в папке сейва персонажа — для выбора мира на «Сундуках»
   const [worlds, setWorlds] = useState<string[]>([]);
@@ -187,10 +201,10 @@ function Shell({ platform, cat, lang, onLang, state, dispatch }: {
     return () => { off = true; };
   }, [platform, state.slot?.path, worldEpoch]);
 
-  const openSlot = useCallback(async (slot: SaveSlot) => {
+  const openSlot = useCallback(async (slot: SaveSlot, discard = false) => {
     // «Открыть файл» с файлом мира при открытом персонаже: это мир для персонажа (сундуки, рецепты),
     // а не новый персонаж (issue #3, 12.12). Выбор запоминается для этого персонажа.
-    if (isWorldPath(slot.path) && stateRef.current.doc) { await attachWorld(slot.path); return; }
+    if (isWorldPath(slot.path) && stateRef.current.doc) { await attachWorld(slot.path, discard); return; }
     try {
       dispatch({ type: 'loaded', ...(await readSlot(slot)) });
       setWorldEpoch((n) => n + 1);
@@ -425,7 +439,7 @@ function Shell({ platform, cat, lang, onLang, state, dispatch }: {
           {doc && worldSeen && (
             <div className="app-tab-page" hidden={tab !== 'world'}>
               <ErrorBoundary key={doc.path} fallback={tabFailed}>
-              <WorldTab worldPath={doc.world?.path ?? null} worlds={worlds} onPickWorld={(p) => void attachWorld(p)} cat={cat} lang={lang} busy={busy}
+              <WorldTab worldPath={doc.world?.path ?? null} worlds={worlds} onPickWorld={pickWorld} cat={cat} lang={lang} busy={busy}
                 reloadKey={`${worldEpoch}:${doc.world?.path ?? ''}:${doc.world?.sha256 ?? ''}`} onEdits={setChestEdits}
                 blocked={!cs.ok && cs.reason && cs.reason !== 'save.reason.noChanges' ? t(cs.reason, lang) : null}
                 level={doc.character.level} api={platform.world} source={state.slot?.source} undoRef={worldUndo} />
@@ -460,15 +474,22 @@ function Shell({ platform, cat, lang, onLang, state, dispatch }: {
         />
       )}
       <ConfirmDialog
-        open={!!pendingSlot}
+        open={!!pendingSlot || !!pendingWorld}
         title={t('unsaved.title', lang)}
         items={[t('unsaved.item', lang)]}
         confirmLabel={t('unsaved.discard', lang)}
         cancelLabel={t('unsaved.cancel', lang)}
         danger
         lang={lang}
-        onCancel={() => setPendingSlot(null)}
-        onConfirm={() => { const s = pendingSlot; setPendingSlot(null); if (s) void openSlot(s); }}
+        onCancel={() => { setPendingSlot(null); setPendingWorld(null); }}
+        onConfirm={() => {
+          const s = pendingSlot, w = pendingWorld;
+          setPendingSlot(null);
+          setPendingWorld(null);
+          // правки отбрасываются: персонаж (и мир) перечитываются с диска
+          if (s) void openSlot(s, true);
+          else if (w) void attachWorld(w, true);
+        }}
       />
       <ConfirmDialog
         open={closeAsk}
