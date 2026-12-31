@@ -2,7 +2,16 @@
 
 ![Enshrouded Game Editor: character, skill tree, quick access and inventory](images/01-character-and-skills.png)
 
+<table><tr>
+<td align="center" width="50%"><a href="#map"><img src="images/04-world-map.png" alt="World map" width="400"></a><br>World map</td>
+<td align="center" width="50%"><a href="#minimap"><img src="images/preview-minimap-in-game.png" alt="Minimap on top of the game" width="400"></a><br>Minimap on top of the game</td>
+</tr></table>
+
 An unofficial save editor, world map with a minimap on top of the game, and trainer for single-player [Enshrouded](https://store.steampowered.com/app/1203620/Enshrouded/) on Windows. One exe, no installer, no internet. The interface is in the same 15 languages as the game.
+
+**[Download the latest release](https://github.com/tremtyachiysr-boop/enshrouded-game-editor/releases/latest)** · [Nexus Mods](https://www.nexusmods.com/enshrouded/mods/491)
+
+[Quick start](#quick-start) · [Character tab](#character-tab) · [Map](#map) · [Minimap](#minimap) · [Trainer](#trainer) · [Backups](#backups) · [If something goes wrong](#if-something-goes-wrong) · [Compatibility](#compatibility)
 
 <details>
 <summary><h2>Version history</h2></summary>
