@@ -1,6 +1,6 @@
 # Enshrouded Game Editor (Save Editor - Map - Minimap - Trainer)
 
-![Enshrouded Game Editor: character, skill tree, quick access, inventory and the minimap](images/01-character-and-skills.png)
+![Enshrouded Game Editor: character, skill tree, quick access and inventory](images/01-character-and-skills.png)
 
 An unofficial save editor, world map with a minimap on top of the game, and trainer for single-player [Enshrouded](https://store.steampowered.com/app/1203620/Enshrouded/) on Windows. One exe, no installer, no internet. The interface is in the same 15 languages as the game.
 
@@ -776,7 +776,7 @@ It shows the program version and the Steam build and game version the program is
 <details>
 <summary><h2>Screenshots</h2></summary>
 
-![Character, skill tree, inventory and the minimap](images/01-character-and-skills.png)
+![Character, skill tree and inventory](images/01-character-and-skills.png)
 ![Minimap](images/ui-minimap.png)
 ![Attributes](images/02-attributes.png)
 ![Chests: several slots selected](images/03-chests.png)
