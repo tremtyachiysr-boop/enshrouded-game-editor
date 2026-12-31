@@ -14,6 +14,9 @@ import { useLive } from './use-live';
 import type { EditorState } from '../state/document-store';
 import { Button, ConfirmDialog, ContextMenu, Panel, SectionTitle, Toggle } from '../kit';
 import { AltarIcon, MapCanvas, MarkIcon } from './MapCanvas';
+import { pointVisible } from './map-layer';
+import { MinimapGear } from '../minimap/MinimapPanel';
+import { useMinimap } from '../minimap/use-minimap';
 import { groupName } from './map-names';
 import { useTreeFullEsc } from '../character/TreeFullButton';
 import './map.css';
@@ -23,6 +26,8 @@ const POLL_MS = 4000;
 const ALTARS_GROUP = 'own-altars';
 const FRESH_MS = 9000;
 const STORE_KEY = 'map.view';
+/** Группы со значком: на миникарте только они (подписи мест без значка там не нужны). */
+const ICON_GROUPS = new Set(mapData.groups.filter((g) => g.icon).map((g) => g.id));
 
 type Prefs = { off: string[]; regions: boolean; borders: boolean; hideDone: boolean; onlyFound: boolean; onlyMissing: boolean; fog: boolean };
 const DEFAULT_PREFS: Prefs = {
@@ -44,12 +49,13 @@ type Live = { save: MapSave; modified: number | null; at: number };
 /** Причина отказа телепорта (код от трейнера) — простыми словами; неизвестная — общий текст. */
 export function tpText(code: string | null, lang: Lang): string | null {
   if (!code) return null;
+  if (code === 'game-not-running') code = 'tp-unavailable';
   const key = `map.tp.${code}` as MessageKey;
   if (/^tp-[a-z-]+$/.test(code) && key in TP_KEYS) return t(key, lang);
   if (typeof console !== 'undefined') console.warn('teleport:', code);
   return t('map.teleport.failed', lang);
 }
-const TP_KEYS = { 'map.tp.tp-version': 1, 'map.tp.tp-off-map': 1, 'map.tp.tp-dead': 1, 'map.tp.tp-retry': 1, 'map.tp.tp-unavailable': 1, 'map.tp.tp-not-armed': 1 };
+const TP_KEYS = { 'map.tp.tp-version': 1, 'map.tp.tp-off-map': 1, 'map.tp.tp-dead': 1, 'map.tp.tp-retry': 1, 'map.tp.tp-unavailable': 1, 'map.tp.tp-backup': 1 };
 
 export function MapPage({ platform, state, lang, active, top, worlds = [], onOpenFog }: {
   platform: Platform; state: EditorState; lang: Lang; active: boolean; top: ReactNode;
@@ -69,21 +75,27 @@ export function MapPage({ platform, state, lang, active, top, worlds = [], onOpe
   const [fresh, setFresh] = useState<Set<number>>(new Set());
   // «Онлайн» не запоминается: игру начинаем читать только по щелчку в этом запуске программы
   const [online, setOnline] = useState(false);
-  // Всё, что требует игры, само выключается без игры (решение 03.12): при включении игры нет — переключатель
-  // сразу гаснет; игру закрыли (процесса нет несколько проверок подряд) — выключаем по событию службы.
+  // «Онлайн» — только при запущенной игре, как «Трейнер» (решение 31.12.2026: «Карта» и «Трейнер» независимы,
+  // общее у них — проверка игры). Игры нет — переключатель недоступен; игру закрыли — выключает событие службы
+  // (несколько проверок подряд, решение 03.12), а не одна неудачная проверка опроса.
+  const running = state.gameRunning;
   const [noGame, setNoGame] = useState(false);
   const switchOnline = (v: boolean) => {
     setNoGame(false);
     if (!v) { setOnline(false); return; }
     setOnline(true);
-    void Promise.resolve().then(() => platform.gameRunning()).catch(() => true).then((running) => { if (!running) { setOnline(false); setNoGame(true); } });
+    void Promise.resolve().then(() => platform.gameRunning()).catch(() => true).then((up) => { if (!up) { setOnline(false); setNoGame(true); } });
   };
-  // Телепорт по карте идёт через трейнер: если он в сборке есть, «Онлайн» читает игру как страница «Трейнер».
+  // Телепорт по карте — без трейнера (решение 31.12.2026): первый телепорт сам разрешает запись телепорта
+  // с теми же защитами (копия сейвов, проверки игры). Чтение — в том же режиме, что у «Трейнера»: служба
+  // одна и не перезапускается, когда открывают или закрывают «Трейнер».
   const tp = platform.live.trainer?.teleport && platform.live.trainer.canTeleport ? platform.live.trainer : null;
   const game = useLive(platform.live, online, { attributes: !!tp, onExit: () => { setOnline(false); setNoGame(true); } });
-  // Телепорт доступен: «Онлайн» на связи, игрок виден, запись трейнера включена, функция есть в этой версии игры.
-  const canTp = !!tp && game.status?.game === 'ready' && !!game.player && !!game.trainer?.armed
-    && !(game.trainer.unavailable ?? []).includes('teleport');
+  // Игру изменил чужой мод или программа: надпись, как у «Трейнера»; телепорт — на свой риск.
+  const modified = !!game.status?.foreignPatches;
+  // Телепорт доступен: «Онлайн» на связи, игрок виден, функция есть в этой версии игры. Трейнер не нужен.
+  const canTp = !!tp && game.status?.game === 'ready' && !!game.player
+    && !(game.trainer?.unavailable ?? []).includes('teleport');
   const [tpMenu, setTpMenu] = useState<{ x: number; y: number; to: Landing; ok: boolean } | null>(null);
   const [tpError, setTpError] = useState<string | null>(null);
   // Итог телепорта — в состоянии трейнера (счётчик растёт на каждом запросе): показываем неудачу,
@@ -103,9 +115,15 @@ export function MapPage({ platform, state, lang, active, top, worlds = [], onOpe
     const to: Landing = landingNear(wx, wz, altars) ?? { x: wx, y: null, z: wz, kind: 'point' };
     void tp.canTeleport(to.x, to.z, to.y ?? undefined).catch(() => false).then((ok) => setTpMenu({ x, y, to, ok }));
   };
+  // Первый телепорт за сеанс делает копию сейвов (несколько секунд): пока запрос идёт, второй не отправляем.
+  const [tpBusy, setTpBusy] = useState(false);
   const teleport = (to: Landing) => {
+    if (tpBusy) return;
     setTpError(null);
-    void tp?.teleport?.(to.x, to.z, to.y ?? undefined).catch((e: unknown) => setTpError(tpText(e instanceof Error ? e.message : String(e), lang)));
+    setTpBusy(true);
+    void Promise.resolve(tp?.teleport?.(to.x, to.z, to.y ?? undefined, modified && !game.trainer?.risk))
+      .catch((e: unknown) => setTpError(tpText(e instanceof Error ? e.message : String(e), lang)))
+      .finally(() => setTpBusy(false));
   };
 
   useEffect(() => {
@@ -171,6 +189,19 @@ export function MapPage({ platform, state, lang, active, top, worlds = [], onOpe
   }, [states]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const offSet = useMemo(() => new Set(prefs.off), [prefs.off]);
+  // Миникарта поверх окон: те же метки, что видны здесь (со значком), и свои алтари.
+  const shownAltars = offSet.has(ALTARS_GROUP) ? null : altars;
+  const minimapMarks = useMemo(() => {
+    const points: number[] = [];
+    let st = '';
+    mapData.points.forEach((p, i) => {
+      if (!ICON_GROUPS.has(p.g) || !pointVisible(p, states[i], offSet, prefs)) return;
+      points.push(i);
+      st += states[i] === 'done' ? 'd' : states[i] === 'found' ? 'f' : 'h';
+    });
+    return { points, states: st, altars: shownAltars?.map((a) => ({ x: a.x, z: a.z })) ?? null, borders: prefs.borders };
+  }, [states, offSet, prefs, shownAltars]);
+  const minimap = useMinimap(platform, online, minimapMarks);
   const toggleGroup = (id: string) => setPrefs((p) => ({ ...p, off: offSet.has(id) ? p.off.filter((x) => x !== id) : [...p.off, id] }));
   const setAll = (on: boolean) => setPrefs((p) => ({ ...p, off: on ? [] : [ALTARS_GROUP, ...mapData.groups.map((g) => g.id)] }));
 
@@ -198,10 +229,10 @@ export function MapPage({ platform, state, lang, active, top, worlds = [], onOpe
         {top}
         <Panel>
           <div className="map-online">
-            <Toggle checked={online} onChange={switchOnline} label={t('map.online', lang)} />
+            <Toggle checked={online} onChange={switchOnline} label={t('map.online', lang)} disabled={!running && !online} />
           </div>
           <p className="kit-note map-online__desc">{t('map.online.desc', lang)}</p>
-          {noGame && !online && <p className="kit-note kit-note--warn" role="status">{t('map.live.noGame', lang)}</p>}
+          {(noGame || !running) && !online && <p className="kit-note kit-note--warn" role="status" data-testid="map-no-game">{t('map.live.noGame', lang)}</p>}
           {game.failed !== null && (
             <p className="kit-status kit-status--bad" role="status" data-testid="map-live-status">{t('map.live.failed', lang)}</p>
           )}
@@ -215,7 +246,7 @@ export function MapPage({ platform, state, lang, active, top, worlds = [], onOpe
           )}
           {!altars && online && !slotPath && <p className="kit-note">{t('map.altars.openSave', lang)}</p>}
           {noWorld && <p className="kit-note kit-note--warn" role="status" data-testid="map-no-world">{t(noWorld === 'none' ? 'map.world.none' : 'map.world.choose', lang)}</p>}
-          {game.status?.foreignPatches && <p className="kit-note kit-note--warn">{t('map.live.foreign', lang)}</p>}
+          {modified && <p className="kit-status kit-status--bad" data-testid="map-modified">{t('trainer.modified', lang)}</p>}
           {canTp && <p className="kit-note" data-testid="map-teleport-hint">{t('map.teleport.hint', lang)}</p>}
           {canTp && tpError && <p className="kit-status kit-status--bad" role="status" data-testid="map-teleport-error">{tpError}</p>}
         </Panel>
@@ -230,6 +261,7 @@ export function MapPage({ platform, state, lang, active, top, worlds = [], onOpe
         )}
         <Panel title={t('map.filters', lang)}>
           {!live && <p className="kit-note kit-note--warn">{t('map.noSave', lang)}</p>}
+          {!live && running && <p className="kit-note" data-testid="map-nosave-hint">{t('map.noSave.hint', lang)}</p>}
           {live && (
             <>
               {!live.save.fog && <p className="kit-note">{t('map.noFog', lang)}</p>}
@@ -290,10 +322,11 @@ export function MapPage({ platform, state, lang, active, top, worlds = [], onOpe
       <Panel>
         <MapCanvas
           lang={lang} states={states} off={offSet} prefs={prefs} focusGroup={focusGroup} fresh={fresh}
-          fog={live?.save.fog ?? null} hasSave={!!live} player={game.player} altars={offSet.has(ALTARS_GROUP) ? null : altars}
+          fog={live?.save.fog ?? null} hasSave={!!live} player={game.player} altars={shownAltars}
           onFog={(v) => setPrefs((p) => ({ ...p, fog: v }))}
           full={full} onFull={() => { setFull((v) => !v); setSideOpen(false); }} sideOpen={sideOpen} onSide={() => setSideOpen((v) => !v)}
           onPointMenu={canTp ? openTpMenu : undefined}
+          corner={<MinimapGear ctl={minimap} lang={lang} online={online} />}
         />
         <ConfirmDialog
           open={fogAsk}
@@ -309,7 +342,7 @@ export function MapPage({ platform, state, lang, active, top, worlds = [], onOpe
         />
         {tpMenu && canTp && (
           <ContextMenu x={tpMenu.x} y={tpMenu.y} label={t('map.teleport', lang)} onClose={() => setTpMenu(null)}
-            items={[{ label: t('map.teleport', lang), disabled: !tpMenu.ok, onSelect: () => teleport(tpMenu.to) }]} />
+            items={[{ label: t('map.teleport', lang), disabled: !tpMenu.ok || tpBusy, onSelect: () => teleport(tpMenu.to) }]} />
         )}
       </Panel>
     </div>

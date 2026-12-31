@@ -90,6 +90,8 @@ export type TrainerState = {
   tpError?: string | null;
   /** Пользователь согласился работать при чужих изменениях игры (до перезапуска игры). */
   risk?: boolean;
+  /** Телепорт с «Карты» разрешён без трейнера (первый телепорт сделал копию сейвов). */
+  teleportArmed?: boolean;
 };
 export type LiveHandlers = {
   status: (s: LiveStatus) => void;
@@ -120,9 +122,10 @@ export interface TrainerControl {
   /** Можно ли телепортироваться в точку карты (x, z — метры): на суше ли она. Нет — телепорта в сборке нет.
    * `y` — точная высота точки приземления (не ниже земли по карте больше чем на 5 м, не выше больше чем на 300 м). */
   canTeleport?(x: number, z: number, y?: number): Promise<boolean>;
-  /** Телепорт своего персонажа в точку карты (x, z — метры). Итог — в состоянии трейнера (`tpSeq`, `tpError`).
+  /** Телепорт своего персонажа в точку карты (x, z — метры), без трейнера: первый за сеанс делает копию сейвов.
+   * Итог — в состоянии трейнера (`tpSeq`, `tpError`). `risk` — игра изменена модом, телепорт на свой риск.
    * `y` — точная высота точки приземления (быстрое перемещение); без неё — земля по карте + 1,5 м. */
-  teleport?(x: number, z: number, y?: number): Promise<void>;
+  teleport?(x: number, z: number, y?: number, risk?: boolean): Promise<void>;
 }
 
 export interface LivePlatform {
@@ -194,8 +197,34 @@ export interface SupportApi {
   add(): Promise<SupportStatus | null>;
 }
 
+/** Миникарта поверх окон (окно и сочетания — в Rust). */
+export type MinimapKeysCheck = { toggle: 'bad' | 'busy' | null };
+export type MinimapWindowState = { shown: boolean };
+/** Что окно программы шлёт окну миникарты: вид и метки (номер точки карты и её состояние). */
+export type MinimapFeed = {
+  view: { transparency: number; scale: number; size: number; borders: boolean };
+  /** Видимые на большой карте метки со значком: номера точек `mapData.points`. */
+  points: number[];
+  /** Состояния тех же точек одной строкой: d — пройдено, f — найдено, h — не найдено. */
+  states: string;
+  /** Свои алтари Пламени; null — не показываем. */
+  altars: { x: number; z: number }[] | null;
+};
+export interface MinimapApi {
+  /** Сочетание, размер и место окна. */
+  config(cfg: { toggle: string; size: number; corner: string; dx: number; dy: number }): Promise<MinimapKeysCheck>;
+  /** «Онлайн» на карте включён / выключен. */
+  online(on: boolean): Promise<MinimapKeysCheck>;
+  /** Отправить окну миникарты вид и метки. */
+  send(feed: MinimapFeed): Promise<void>;
+  /** Окно миникарты загрузилось (ждёт вид и метки); показали / спрятали. */
+  subscribe(h: { ready(): void; state(st: MinimapWindowState): void }): Promise<() => void>;
+}
+
 export interface Platform {
   live: LivePlatform;
+  /** Миникарта; нет поля — в этой сборке её нет (предпросмотр). */
+  minimap?: MinimapApi;
   listSaves(): Promise<SaveSlot[]>;
   /** Открыть файл сейва. Байты файла в интерфейс не попадают (в приложении файл читает Rust). */
   openSave(path: string, opts?: { payloads?: string[]; model?: boolean }): Promise<OpenedSave>;

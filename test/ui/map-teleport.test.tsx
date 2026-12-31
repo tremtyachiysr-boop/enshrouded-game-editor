@@ -4,6 +4,8 @@ import { act, cleanup, fireEvent, render, screen } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { MapPage } from '../../src/ui/map/MapPage';
 import { initialState } from '../../src/ui/state/document-store';
+/** Игра запущена: «Онлайн» доступен только при ней (решение 31.12.2026). */
+const running = { ...initialState, gameRunning: true };
 import type { LiveHandlers, LivePlatform, LiveStatus, Platform, TrainerState } from '../../src/platform/types';
 
 beforeEach(() => {
@@ -27,6 +29,7 @@ function fake(opts: { land?: boolean; fail?: string } = {}) {
   const starts: unknown[] = [];
   const tp: [number, number][] = [];
   const tpY: (number | undefined)[] = [];
+  const risks: (boolean | undefined)[] = [];
   const checks: [number, number][] = [];
   const refreshes: number[] = [];
   const live: LivePlatform = {
@@ -40,11 +43,11 @@ function fake(opts: { land?: boolean; fail?: string } = {}) {
       once: async () => {},
       refresh: async () => { refreshes.push(1); },
       canTeleport: async (x, z) => { checks.push([x, z]); return opts.land ?? true; },
-      teleport: async (x, z, y) => { tp.push([x, z]); tpY.push(y); if (opts.fail) throw new Error(opts.fail); },
+      teleport: async (x, z, y, risk) => { tp.push([x, z]); tpY.push(y); risks.push(risk); if (opts.fail) throw new Error(opts.fail); },
     },
   };
   return {
-    live, starts, tp, tpY, checks, refreshes,
+    live, starts, tp, tpY, risks, checks, refreshes,
     status: (s: LiveStatus) => act(() => { subs.forEach((h) => h.status(s)); }),
     player: () => act(() => { subs.forEach((h) => h.player({ x: 3737, y: 843, z: 1428, yaw: 0, t: 0 })); }),
     trainer: (s: TrainerState) => act(() => { subs.forEach((h) => h.trainer?.(s)); }),
@@ -52,7 +55,7 @@ function fake(opts: { land?: boolean; fail?: string } = {}) {
 }
 
 const settle = () => act(async () => { await new Promise((r) => setTimeout(r, 0)); });
-const page = (live: LivePlatform) => <MapPage platform={{ live, listSaves: async () => [] } as unknown as Platform} state={initialState} lang="ru" active top={null} />;
+const page = (live: LivePlatform) => <MapPage platform={{ live, listSaves: async () => [] } as unknown as Platform} state={running} lang="ru" active top={null} />;
 const mapView = () => document.querySelector('.map-view')!;
 const hint = () => screen.queryByTestId('map-teleport-hint');
 const item = () => screen.queryByRole('menuitem', { name: 'Телепортироваться сюда' }) as HTMLButtonElement | null;
@@ -95,10 +98,22 @@ describe('телепорт по карте', () => {
     expect(f.tp).toEqual([]);
   });
 
-  it('без включённой записи трейнера, без связи или на версии игры без телепорта — меню нет', async () => {
-    for (const tr of [null, trainerState({ armed: false, writing: false }), trainerState({ unavailable: ['teleport'] })]) {
+  it('трейнер не нужен (31.12): меню есть и при выключенном трейнере; нет — без связи или на версии игры без телепорта', async () => {
+    for (const tr of [null, trainerState({ armed: false, writing: false })]) {
       const f = fake();
       await online(f, tr);
+      expect(hint()).toBeTruthy();
+      await rightClick();
+      expect(item()).toBeTruthy();
+      fireEvent.click(item()!);
+      await settle();
+      expect(f.tp.length).toBe(1);
+      expect(f.risks).toEqual([false]);
+      cleanup();
+    }
+    {
+      const f = fake();
+      await online(f, trainerState({ unavailable: ['teleport'] }));
       expect(hint()).toBeNull();
       await rightClick();
       expect(item()).toBeNull();
@@ -115,12 +130,12 @@ describe('телепорт по карте', () => {
   });
 
   it('неудача показывается простыми словами: отказ команды и итог из трейнера', async () => {
-    const f = fake({ fail: 'tp-not-armed' });
+    const f = fake({ fail: 'tp-backup' });
     await online(f);
     await rightClick();
     fireEvent.click(item()!);
     await settle();
-    expect(screen.getByTestId('map-teleport-error').textContent).toBe('Телепорт не выполнен: сначала включите трейнер.');
+    expect(screen.getByTestId('map-teleport-error').textContent).toBe('Телепорт не выполнен: не удалось сделать копию сейвов.');
   });
 
   it('итог из трейнера: отказ показан, повторный отказ тоже, удачный перенос сообщение убирает', async () => {
@@ -162,10 +177,31 @@ describe('телепорт как в игре', () => {
   });
 });
 
+describe('телепорт при изменённой игре', () => {
+  it('надпись, как у «Трейнера»; телепорт — на свой риск (согласие уходит в Rust, пока его нет)', async () => {
+    const f = fake();
+    await online(f, trainerState({ armed: false, writing: false }));
+    await f.status({ ...status('ready'), foreignPatches: true });
+    expect(screen.getByTestId('map-modified').textContent).toBe('Внимание. Игра модифицирована.');
+    await rightClick();
+    fireEvent.click(item()!);
+    await settle();
+    expect(f.risks).toEqual([true]);
+    await f.trainer(trainerState({ armed: false, writing: false, risk: true }));
+    await rightClick();
+    fireEvent.click(item()!);
+    await settle();
+    expect(f.risks).toEqual([true, false]);
+  });
+});
+
 describe('«Онлайн» без игры', () => {
   it('игра не запущена при включении — переключатель сразу гаснет, подсказка', async () => {
     const f = fake();
     render(<MapPage platform={{ live: f.live, listSaves: async () => [], gameRunning: async () => false } as unknown as Platform} state={initialState} lang="ru" active top={null} />);
+    // как «Трейнер»: без игры переключатель недоступен и подсказка видна сразу
+    expect((screen.getByRole('switch', { name: 'Онлайн' }) as HTMLButtonElement).disabled).toBe(true);
+    expect(screen.getByTestId('map-no-game')).toBeTruthy();
     fireEvent.click(screen.getByRole('switch', { name: 'Онлайн' }));
     await settle();
     await settle();

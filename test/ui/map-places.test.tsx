@@ -6,6 +6,8 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { MapPage } from '../../src/ui/map/MapPage';
 import { mapData } from '../../src/core/rules/map';
 import { initialState } from '../../src/ui/state/document-store';
+/** Игра запущена: «Онлайн» доступен только при ней (решение 31.12.2026). */
+const running = { ...initialState, gameRunning: true };
 import type { Platform } from '../../src/platform/types';
 
 beforeEach(() => {
@@ -29,7 +31,7 @@ describe('карта: названия мест', () => {
       start: async () => {}, stop: async () => {}, subscribe: async () => () => {},
       trainer: { arm: async () => ({ backup: 'b' }), hold: async () => {}, once: async () => {}, refresh: async () => {}, canTeleport: async () => false, teleport: async () => {} },
     };
-    render(<MapPage platform={{ live, listSaves: async () => [] } as unknown as Platform} state={initialState} lang="ru" active top={null} />);
+    render(<MapPage platform={{ live, listSaves: async () => [] } as unknown as Platform} state={running} lang="ru" active top={null} />);
     await settle();
     const total = mapData.points.filter((p) => p.g === 'place').length;
     expect(total).toBeGreaterThan(0);

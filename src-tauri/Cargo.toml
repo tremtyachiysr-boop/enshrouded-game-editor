@@ -1,6 +1,6 @@
 [package]
 name = "enshrouded-save-editor"
-version = "1.5.6"
+version = "1.5.7"
 description = "Редактор сейвов Enshrouded (локальный)"
 edition = "2021"
 license.workspace = true
@@ -26,6 +26,8 @@ ens-reflect = { path = "../crates/ens-reflect" }
 ens-save = { path = "../crates/ens-save", features = ["io"] }
 tauri = { version = "2", features = [] }
 tauri-plugin-dialog = "2"
+# Миникарта: сочетания клавиш — системная регистрация (RegisterHotKey), без перехвата клавиатуры.
+tauri-plugin-global-shortcut = "2"
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 dirs = "5"

@@ -1,4 +1,4 @@
-// Окно выбора предмета: поиск по имени (ру/англ), вид, редкости и тиры ярлыками, сетка иконок с подсказкой, количество.
+// Окно выбора предмета: поиск по имени (все 15 языков игры), вид, редкости и тиры ярлыками, сетка иконок с подсказкой, количество.
 // Не знает про инвентарь: отдаёт выбор через onConfirm(itemId, count, rarity) — переиспользуется для сундуков.
 // У предмета, который бывает разной редкости, — своя иконка на каждую редкость (решение 30.12): нажатая иконка
 // и есть редкость создания. Ярлыки редкости только отбирают иконки; ничего не включено — все.
@@ -207,7 +207,7 @@ export function ItemPickerDialog({ open, cat, lang, title, confirmLabel, allow, 
                     <ItemSlot entry={asEntry(v.item.def.id, cat, cell.rarity)} cat={cat} lang={lang} size={34} />
                     <span className="item-pick__sugg-names">
                       <b>{cellLabel(cell, lang)}</b>
-                      <span>{lang === 'en' ? cell.ru : cell.en}{facts.length ? ` · ${facts.join(' · ')}` : ''}</span>
+                      {facts.length > 0 && <span>{facts.join(' · ')}</span>}
                     </span>
                   </li>
                 );

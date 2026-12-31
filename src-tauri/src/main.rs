@@ -7,6 +7,8 @@ mod game_data;
 use ens_live::{live, steam};
 mod live_commands;
 mod loadouts;
+// Миникарта поверх окон: своё окно, сочетания клавиш.
+mod minimap;
 mod saves;
 mod support;
 mod trainer_commands;
@@ -50,6 +52,12 @@ fn main() {
     }
     let builder = tauri::Builder::default()
         .plugin(tauri_plugin_dialog::init())
+        .plugin(
+            tauri_plugin_global_shortcut::Builder::new()
+                .with_handler(|app, shortcut, event| minimap::on_shortcut(app, shortcut, event.state))
+                .build(),
+        )
+        .manage(minimap::Minimap::default())
         .manage(window_state::Tracker::default())
         // Окно создаётся скрытым: ставим на прежнее место (позиция, размер, «развёрнуто»); показывает страница.
         .setup(|app| {
@@ -65,7 +73,8 @@ fn main() {
         .manage(live::service::LiveService::default())
         // Страница загружается заново — прежний переключатель «Онлайн» забыт: чтение игры останавливаем.
         .on_page_load(|webview, payload| {
-            if payload.event() == tauri::webview::PageLoadEvent::Started {
+            // Только главное окно: загрузка миникарты чтение игры не трогает.
+            if payload.event() == tauri::webview::PageLoadEvent::Started && webview.label() == "main" {
                 live_commands::stop_on_reload(webview.app_handle().clone());
             }
         })
@@ -74,7 +83,8 @@ fn main() {
             window_state::on_event(window, event);
             frame::on_event(window, event);
             // Только Destroyed: CloseRequested может отменить окно «несохранённые правки», трейнер тогда должен работать дальше.
-            if matches!(event, tauri::WindowEvent::Destroyed) {
+            if matches!(event, tauri::WindowEvent::Destroyed) && window.label() == "main" {
+                minimap::close(window.app_handle());
                 // Окно закрывается — слушать события некому; stop ждёт возврата записи не дольше 500 мс.
                 let sink: live::service::Sink = std::sync::Arc::new(|_| {});
                 window.app_handle().state::<live::service::LiveService>().stop(&sink);
@@ -114,6 +124,9 @@ fn main() {
             trainer_commands::trainer_teleport,
             trainer_commands::trainer_teleport_check,
             frame::frame_max_button,
+            minimap::minimap_config,
+            minimap::minimap_online,
+            minimap::minimap_state,
             support::support_status,
             support::support_add,
             support::support_save_verified,

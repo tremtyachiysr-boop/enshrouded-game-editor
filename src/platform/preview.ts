@@ -95,9 +95,8 @@ export function previewLive(): LivePlatform {
       },
       // Имитация: суша — внутри карты, не у самого края.
       canTeleport: async (x, z) => x > 300 && x < 9940 && z > 300 && z < 9940,
-      teleport: async () => {
-        if (!trainer.armed) throw new Error('tp-not-armed');
-      },
+      // Телепорт с карты — без трейнера (решение 31.12.2026); в имитации ничего не переносится.
+      teleport: async () => {},
     },
     status: async () => status(),
     start: async (opts) => {
@@ -150,6 +149,8 @@ export function previewPlatform(opts: PreviewOptions): Platform {
   };
   return {
     live: previewLive(),
+    // Миникарта: в браузере окна поверх игры нет — только настройки (их видно на «Карте»).
+    minimap: { config: async () => ({ toggle: null }), online: async () => ({ toggle: null }), send: async () => {}, subscribe: async () => () => {} },
     // имя и уровень — из самого сейва (как в приложении); заданные в опциях (тесты) — главнее
     listSaves: async () => {
       if (opts.name) return [slot];

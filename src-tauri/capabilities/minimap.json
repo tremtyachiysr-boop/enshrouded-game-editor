@@ -1,0 +1,7 @@
+{
+  "$schema": "../gen/schemas/desktop-schema.json",
+  "identifier": "minimap",
+  "description": "Окно миникарты: только события (позиция игрока, метки и настройки от главного окна). Окно двигает и прячет Rust.",
+  "windows": ["minimap"],
+  "permissions": ["core:event:default"]
+}

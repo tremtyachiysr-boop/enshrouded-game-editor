@@ -3,6 +3,50 @@ import json, random, sys
 from pathlib import Path
 from PIL import Image, ImageDraw, ImageFilter, ImageFont, ImageEnhance
 
+# Вариант E (1.5.7): прежняя обложка + миникарта в правом верхнем углу (как в игре) и строка разделов с MINIMAP.
+# python -I banner.py minimap <editor> <обложка 1920x1080> <миникарта PNG с прозрачным фоном> <out.png>
+if len(sys.argv) > 1 and sys.argv[1] == 'minimap':
+    ED, COVER, MM, OUTF = map(Path, sys.argv[2:6])
+    img = Image.open(COVER).convert('RGBA')
+    W, H = img.size
+    # старая строка разделов (y 732..770) — закрашиваем плавным переходом между строками над и под ней
+    px = img.load()
+    y0, y1 = 731, 771
+    for x in range(470, 1460):
+        a, b = px[x, y0], px[x, y1]
+        for y in range(y0 + 1, y1):
+            t = (y - y0) / (y1 - y0)
+            px[x, y] = tuple(round(a[i] * (1 - t) + b[i] * t) for i in range(4))
+    d = ImageDraw.Draw(img)
+    tag = 'CHARACTER  ·  INVENTORY  ·  SKILLS  ·  MAP  ·  MINIMAP  ·  TRAINER'
+    f = ImageFont.truetype(str(ED / 'src/assets/fonts/NotoSerif-Regular.ttf'), 28)
+    widths = [d.textlength(ch, font=f) for ch in tag]
+    sp = 3
+    x = (W - (sum(widths) + sp * (len(tag) - 1))) / 2
+    for ch, w in zip(tag, widths):
+        d.text((x, 733), ch, font=f, fill=(225, 215, 235))
+        x += w + sp
+    # миникарта: круг с мягкой тенью и золотым свечением
+    mm = Image.open(MM).convert('RGBA')
+    D = 400
+    mm = mm.resize((D, D), Image.LANCZOS)
+    mx, my = W - D - 80, 36
+    alpha = mm.split()[3]
+    glow = Image.new('RGBA', img.size, (0, 0, 0, 0))
+    g = Image.new('RGBA', (D, D), (236, 190, 110, 255)); g.putalpha(alpha.point(lambda v: 150 if v else 0))
+    glow.alpha_composite(g, (mx, my))
+    glow = glow.filter(ImageFilter.GaussianBlur(26))
+    sh = Image.new('RGBA', img.size, (0, 0, 0, 0))
+    s2 = Image.new('RGBA', (D, D), (0, 0, 0, 255)); s2.putalpha(alpha.point(lambda v: 230 if v else 0))
+    sh.alpha_composite(s2, (mx + 8, my + 14))
+    sh = sh.filter(ImageFilter.GaussianBlur(18))
+    img.alpha_composite(glow)
+    img.alpha_composite(sh)
+    img.alpha_composite(mm, (mx, my))
+    img.convert('RGB').save(OUTF)
+    print('minimap banner ok')
+    sys.exit(0)
+
 ED, REL, OUT = map(Path, sys.argv[1:4])
 OUT.mkdir(parents=True, exist_ok=True)
 W, H = 1920, 1080

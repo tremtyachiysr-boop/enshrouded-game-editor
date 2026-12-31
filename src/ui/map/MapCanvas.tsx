@@ -1,41 +1,30 @@
 import { pairText } from '../../core/data/game-text';
+export { AltarIcon, MarkIcon } from './map-layer';
 // Холст карты: фон + границы + туман + метки в одном слое с transform (плавно и дёшево при перемещении).
 // Метки и подписи — в отдельном слое (только сдвиг, позиции × масштаб): не растягиваются и остаются чёткими.
 // Масштаб не меньше «заполнить окно»: за край карты не уводится, пустоты вокруг нет.
-import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
-import { isStateless, mapData, type PointState } from '../../core/rules/map';
-import type { MapGroup } from '../../core/data/map-types';
+import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { mapData, type PointState } from '../../core/rules/map';
 import { t, type Lang } from '../../i18n';
 import type { Altar } from '../../core/save/bases';
 import type { LivePlayer } from '../../platform/types';
 import { unwrapDegrees } from './heading';
-import { MAP_PX, TILE_PX, bordersUrl, iconUrl, subscribeTiles, tileUrl, tilesVersion, worldUrl } from './map-assets';
+import { MAP_PX, bordersUrl, iconUrl, worldUrl } from './map-assets';
+import { AltarIcon, MarkIcon, Tiles, W2P, pointVisible, type View } from './map-layer';
 import { groupName, pointName } from './map-names';
 import { hiddenLabels, nameLines, type LabelBox } from './region-name';
 
 type Prefs = { regions: boolean; borders: boolean; hideDone: boolean; onlyFound: boolean; onlyMissing?: boolean; fog?: boolean };
-type View = { k: number; tx: number; ty: number };
 
 const MAX_K = 5; // ≈1,25 экранного пикселя на метр — на плитках 1 м видна каждая крона
-const W2P = MAP_PX / mapData.size; // метры -> пиксели фона
 const groups = new Map(mapData.groups.map((g) => [g.id, g]));
 const doneIcon = iconUrl('mapmarker_completed');
 /** Позиция метки: пиксели фона × масштаб (--k на слое меток). При зуме меняется только --k — React метки не перерисовывает. */
 const at = (x: number, z: number) => ({ ['--px' as string]: x * W2P, ['--py' as string]: (mapData.size - z) * W2P }) as React.CSSProperties;
 
-/** Значок группы: картинка игры; у групп с tint — тот же значок одним цветом (цвет — в map.css из theme.css). */
-export function MarkIcon({ g }: { g: MapGroup }) {
-  const src = iconUrl(g.icon!);
-  if (g.tint) return <span className={`map-tint map-tint--${g.tint}`} style={{ ['--icon' as string]: `url("${src}")` }} />;
-  return <img src={src} alt="" draggable={false} />;
-}
-
-/** Значок своего алтаря Пламени (метка на карте и группа в фильтре). */
-export function AltarIcon() {
-  return <svg viewBox="-12 -12 24 24" aria-hidden="true"><path d="M0 -9 C2 -4 7 -2 6 3 C5.5 7 2.5 9 0 9 C-2.5 9 -5.5 7 -6 3 C-6.5 -0.5 -4 -2.5 -3 -4 C-2.5 -2 -1.5 -1 -0.5 -1 C0.5 -3.5 -1 -6 0 -9 Z" /></svg>;
-}
-
-export function MapCanvas({ lang, states, off, prefs, focusGroup, fresh, fog, hasSave, player, altars, onPointMenu, onFog, full = false, onFull, onSide, sideOpen = false }: {
+export function MapCanvas({ lang, states, off, prefs, focusGroup, fresh, fog, hasSave, player, altars, onPointMenu, onFog, full = false, onFull, onSide, sideOpen = false, corner }: {
+  /** Правый нижний угол карты: шестерёнка миникарты. */
+  corner?: React.ReactNode;
   /** Карта развёрнута на всё окно программы; кнопка-переключатель (нет onFull — кнопки нет). */
   full?: boolean; onFull?: () => void;
   /** В развёрнутой карте: показать/скрыть панель фильтра. */
@@ -157,6 +146,8 @@ export function MapCanvas({ lang, states, off, prefs, focusGroup, fresh, fog, ha
     const el = box.current;
     if (!el) return;
     const onWheel = (e: WheelEvent) => {
+      // колесо над панелью поверх карты (настройки миникарты) прокручивает панель, а не масштаб карты
+      if (e.target instanceof Element && e.target.closest('[data-own-wheel]')) return;
       e.preventDefault();
       const cur = viewRef.current;
       if (!cur) return;
@@ -213,16 +204,8 @@ export function MapCanvas({ lang, states, off, prefs, focusGroup, fresh, fog, ha
   };
 
   const zoom = view ? view.k / minK : 1; // 1 = вся карта
-  const visible = useCallback((i: number) => {
-    const p = mapData.points[i]!;
-    if (off.has(p.g)) return false;
-    if (isStateless(p)) return true; // места предметов и боссов: состояния нет — переключатели по состоянию их не прячут
-    const s = states[i];
-    if (prefs.hideDone && s === 'done') return false;
-    if (prefs.onlyFound && s === 'hidden') return false;
-    if (prefs.onlyMissing && s !== 'hidden') return false;
-    return true;
-  }, [off, states, prefs.hideDone, prefs.onlyFound, prefs.onlyMissing]);
+  const visible = useCallback((i: number) => pointVisible(mapData.points[i]!, states[i], off, prefs),
+    [off, states, prefs.hideDone, prefs.onlyFound, prefs.onlyMissing]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // Какие подписи скрыть: размеры измеряем на экране, места считаем по масштабу (при сдвиге карты они не меняются)
   const marks = useRef<HTMLDivElement>(null);
@@ -308,6 +291,7 @@ export function MapCanvas({ lang, states, off, prefs, focusGroup, fresh, fog, ha
           <button type="button" className={`kit-icon-button${showFog ? ' is-on' : ''}`} aria-pressed={showFog} onClick={() => onFog?.(!showFog)} title={t('map.fog', lang)} aria-label={t('map.fog', lang)}>☁</button>
         )}
       </div>
+      {corner}
     </div>
   );
 }
@@ -385,57 +369,6 @@ function FogLayer({ fog }: { fog: Uint8Array }) {
   }, [fog]);
   useEffect(() => { ref.current?.getContext('2d')?.putImageData(img, 0, 0); }, [img]);
   return <canvas ref={ref} className="map-fog" width={1280} height={1280} />;
-}
-
-/** Плитки уровня lv, попавшие в окно (pad — запас в метрах вокруг окна). */
-function tilesInView(lv: 1 | 2, view: View, w: number, h: number, pad: number) {
-  const x0 = -view.tx / view.k / W2P, x1 = (w - view.tx) / view.k / W2P;
-  const yTop = -view.ty / view.k / W2P, yBot = (h - view.ty) / view.k / W2P; // метры от севера
-  const m = TILE_PX * lv; // метров на плитку
-  const n = Math.round(mapData.size / m);
-  const c0 = Math.max(0, Math.floor((x0 - pad) / m)), c1 = Math.min(n - 1, Math.floor((x1 + pad) / m));
-  const r0 = Math.max(0, Math.floor((yTop - pad) / m)), r1 = Math.min(n - 1, Math.floor((yBot + pad) / m));
-  const out: { c: number; r: number; src: string }[] = [];
-  for (let r = r0; r <= r1; r++) for (let c = c0; c <= c1; c++) {
-    const src = tileUrl(lv, c, r);
-    if (src) out.push({ c, r, src });
-  }
-  return out;
-}
-
-/** Заранее загруженные и расшифрованные плитки (последние 48 ≈ 200 МБ): тот же URL в <img> показывается сразу. */
-const tileCache = new Map<string, HTMLImageElement>();
-function warmTile(src: string) {
-  const had = tileCache.get(src);
-  if (had) { tileCache.delete(src); tileCache.set(src, had); return; }
-  const im = new Image();
-  im.decoding = 'async';
-  im.src = src;
-  void im.decode().catch(() => {});
-  tileCache.set(src, im);
-  while (tileCache.size > 48) tileCache.delete(tileCache.keys().next().value!);
-}
-
-/** Видимые плитки детализации: 2 м/пикс — со среднего приближения, 1 м/пикс — поверх, на сильном.
- *  Показываются попавшие в окно; общий фон 4 м всегда под ними (пока плитка грузится, дыры нет).
- *  Заранее (до порога и с запасом в плитку вокруг окна) грузятся плитки, которые понадобятся при зуме и сдвиге. */
-function Tiles({ view, w, h }: { view: View; w: number; h: number }) {
-  useSyncExternalStore(subscribeTiles, tilesVersion); // новая плитка из фона — перерисовать
-  const pxPerM = view.k * W2P; // экранных пикселей на метр
-  const levels: (1 | 2)[] = pxPerM >= 0.55 ? [2, 1] : pxPerM >= 0.28 ? [2] : [];
-  const warm: (1 | 2)[] = pxPerM >= 0.2 ? (pxPerM >= 0.4 ? [2, 1] : [2]) : [];
-  const warmKey = warm.map((lv) => tilesInView(lv, view, w, h, TILE_PX * lv).map((t) => t.src).join(',')).join('|');
-  useEffect(() => { for (const s of warmKey.split(/[|,]/)) if (s) warmTile(s); }, [warmKey]);
-  if (!levels.length) return null;
-  const out: React.ReactNode[] = [];
-  for (const lv of levels) {
-    const side = TILE_PX * lv * W2P;
-    for (const { c, r, src } of tilesInView(lv, view, w, h, TILE_PX * lv / 2)) { // запас в полплитки — края не мигают при сдвиге
-      out.push(<img key={`${lv}-${c}-${r}`} className="map-tile" src={src} decoding="async" alt="" draggable={false}
-        style={{ left: c * side, top: r * side, width: side, height: side }} />);
-    }
-  }
-  return <>{out}</>;
 }
 
 /** Подписи регионов (по одной на место). Порядок — важность: при наложении скрывается та, что дальше в списке. */

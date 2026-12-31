@@ -29,7 +29,11 @@ use crate::live::session::{decide_write, Inputs, OwnPlayer, SessionState};
 /// Что включил пользователь.
 #[derive(Clone, Debug, Default)]
 pub struct Ctl {
+    /// «Активировать» на странице «Трейнер»: все функции записи.
     pub arm: bool,
+    /// Телепорт с «Карты» без трейнера (решение 31.12.2026): разрешена только запись телепорта и страховки
+    /// от падения после него. Защиты те же: копия сейвов, проверки перед записью, чужие изменения игры.
+    pub teleport_arm: bool,
     /// Папка бэкапа, сделанного в этом сеансе программы.
     pub backup: Option<String>,
     pub holds: BTreeSet<String>,
@@ -108,6 +112,8 @@ pub struct TrainerState {
     pub tp_error: Option<String>,
     /// Пользователь согласился работать при чужих изменениях игры (до перезапуска игры).
     pub risk: bool,
+    /// Телепорт с «Карты» разрешён без трейнера (`Ctl::teleport_arm`).
+    pub teleport_armed: bool,
 }
 
 // Числа ввода конечны (команда отклоняет NaN) — сравнение рефлексивно.
@@ -383,6 +389,7 @@ pub fn disarm_for_exit(c: &SharedCtl) -> bool {
     let mut c = lock(c);
     let was = c.arm;
     c.arm = false;
+    c.teleport_arm = false;
     c.risk = false; // игра закрыта — согласие «на свой риск» было только для неё
     c.holds.clear();
     c.once.clear();
@@ -602,11 +609,16 @@ impl Run {
         let foreign = accept_foreign(risk, foreign);
         let mut reasons = Vec::new();
         let mut unverified = Vec::new();
-        if foreign == Some(true) && c.arm {
+        if foreign == Some(true) && (c.arm || c.teleport_arm) {
+            if c.arm {
+                self.notice = Some("в коде игры чужие изменения — запись выключена".into());
+            }
             c.arm = false;
+            c.teleport_arm = false;
             c.holds.clear();
-            self.notice = Some("в коде игры чужие изменения — запись выключена".into());
         }
+        // Запись вообще разрешена: трейнером или телепортом с карты (тогда держать нечего — только телепорт).
+        let write_on = c.arm || c.teleport_arm;
         if !c.arm || foreign == Some(true) {
             // Выключили — вернуть «как было» то, что ещё держим (только если в слоте наше значение).
             // Дескриптора нет (была пауза), а возвращать есть что — открываем ради возврата, но только
@@ -630,11 +642,19 @@ impl Run {
             self.restore_removed(&BTreeSet::new(), mem, profile, client, worlds, foreign != Some(true));
         }
         if !c.arm {
+            // Трейнер выключен: ничего из его функций не пишем, даже если запись открыта ради телепорта с карты
+            // (разовое, поставленное до выключения, и сверка времени суток — тоже снимаются).
+            c.holds.clear();
+            c.once.clear();
+            self.tod_check = None;
+            self.day_sample = None;
+            self.tod_wait = 0;
+        }
+        if !write_on {
             self.writer = None;
             self.roots.clear();
             self.instant.clear();
             self.fish = FishState::default();
-            c.holds.clear();
         } else {
             let d = decide_write(&Inputs {
                 build_known: Some(true),
@@ -657,9 +677,12 @@ impl Run {
                 match open(risk) {
                     Ok(w) => self.writer = Some(w),
                     Err(e) => {
+                        if c.arm {
+                            self.notice = Some(format!("игра не открылась на запись: {e}"));
+                        }
                         c.arm = false;
+                        c.teleport_arm = false;
                         c.holds.clear();
-                        self.notice = Some(format!("игра не открылась на запись: {e}"));
                     }
                 }
             }
@@ -1105,14 +1128,20 @@ impl Run {
             self.slots.retain(|_, st| st.pending());
             self.implied_off.clear();
             c.once.clear();
-            c.teleport = None;
-            self.landing = 0;
             self.tod_check = None;
             self.day_sample = None;
             self.tod_wait = 0;
         }
+        if !(c.arm || c.teleport_arm) {
+            // Запись выключили (или не открылась) до переноса — карта должна узнать, что телепорта не было.
+            if c.teleport.take().is_some() {
+                self.teleport_dropped();
+            }
+            self.landing = 0;
+        }
         let state = TrainerState {
             armed: c.arm,
+            teleport_armed: c.teleport_arm,
             writing: self.writer.is_some(),
             backup: c.backup.clone(),
             holds: c.holds.iter().cloned().collect(),
@@ -1310,6 +1339,60 @@ mod tests {
         assert_eq!(count(), 3 + TP_RETRIES);
     }
 
+    /// Телепорт с карты без трейнера (решение 31.12.2026): переносит, а «держать» при этом не работают;
+    /// чужие изменения игры без согласия снимают разрешение; без разрешения запрос — отказ, не «потом».
+    #[test]
+    fn teleport_works_without_trainer_but_nothing_else_does() {
+        let (w, tc, [_, sct, cct]) = tp_world();
+        let ctl = SharedCtl::default();
+        let (mut r, writes, mut opens) = (Run::default(), Rc::new(RefCell::new(0)), 0);
+        {
+            let mut c = lock(&ctl);
+            c.teleport_arm = true;
+            c.backup = Some("b".into());
+            c.holds.insert("stamina".into()); // осталось с прошлого включения — без трейнера не держим
+            c.teleport = Some((3770.0, 1430.0, None));
+        }
+        let s = tick(&mut r, &ctl, &w, OwnPlayer::Found, Some(false), &writes, &mut opens).unwrap();
+        let count = || w.mem.borrow().read_vec(tc, 1).unwrap()[0];
+        assert_eq!(count(), 1, "перенесли");
+        assert!(s.tp_error.is_none() && s.tp_seq == 1);
+        assert!(!s.armed && s.teleport_armed, "трейнер не включился");
+        assert!(lock(&ctl).holds.is_empty());
+        // Разовое, поставленное трейнером до выключения, при открытой ради телепорта записи не выполняется.
+        lock(&ctl).once.push(("addXp".into(), 1000.0));
+        let s = tick(&mut r, &ctl, &w, OwnPlayer::Found, Some(false), &writes, &mut opens);
+        assert!(lock(&ctl).once.is_empty());
+        let n = s.and_then(|s| s.notice); assert!(n.is_none(), "разовое не выполнялось: {n:?}");
+        // Клиент догнал сервер (как в игре через миг после переноса).
+        let pos = w.mem.borrow().read_vec(sct, 24).unwrap();
+        FakeWriter { mem: &w.mem, log: RefCell::default() }.write_block(cct, &pos).unwrap();
+        // Без копии сейвов — не пишем (то же правило, что у трейнера).
+        lock(&ctl).backup = None;
+        lock(&ctl).teleport = Some((3770.0, 1430.0, None));
+        tick(&mut r, &ctl, &w, OwnPlayer::Found, Some(false), &writes, &mut opens);
+        assert_eq!(count(), 1, "без копии сейвов не переносим");
+        lock(&ctl).backup = Some("b".into());
+        // Чужие изменения игры без согласия — разрешение снято, запрос отклонён (окно видит отказ).
+        lock(&ctl).teleport = Some((3770.0, 1430.0, None));
+        let s = tick(&mut r, &ctl, &w, OwnPlayer::Found, Some(true), &writes, &mut opens).unwrap();
+        assert_eq!(count(), 1);
+        assert!(!s.teleport_armed && s.tp_error.as_deref() == Some(TP_UNAVAILABLE));
+        assert!(lock(&ctl).teleport.is_none());
+        // С согласием «на свой риск» — переносит и при чужих изменениях.
+        {
+            let mut c = lock(&ctl);
+            c.teleport_arm = true;
+            c.risk = true;
+            c.teleport = Some((3770.0, 1430.0, None));
+        }
+        let s = tick(&mut r, &ctl, &w, OwnPlayer::Found, Some(true), &writes, &mut opens);
+        assert_eq!(count(), 2, "{s:?}");
+        // Игра закрылась — разрешение снято вместе с трейнером.
+        disarm_for_exit(&ctl);
+        assert!(!lock(&ctl).teleport_arm);
+    }
+
     #[test]
     fn landing_guard_lasts_until_landed_and_survives_short_loss() {
         let (w, _, [fd, sct, cct]) = tp_world();
@@ -1409,7 +1492,7 @@ mod tests {
         }
         let s = tick(&mut r, &ctl, &w, OwnPlayer::Found, Some(false), &writes, &mut opens).unwrap();
         assert!(s.writing && s.notice.is_none() && s.tp_error.is_none(), "{s:?}");
-        assert_eq!(s.tp_seq, 1);
+        assert_eq!(s.tp_seq, 2, "первый запрос без записи — отказ, окно его видит (31.12)");
         assert!(s.unverified.is_empty(), "пометки «не проверено» нет");
         assert_eq!(w.mem.borrow().read_vec(tc, 1).unwrap()[0], 1, "счётчик телепортов + 1");
         assert!(lock(&ctl).teleport.is_none(), "разово");
@@ -1423,15 +1506,15 @@ mod tests {
         // Точка за краем карты — отказ простыми словами.
         lock(&ctl).teleport = Some((20.0, 20.0, None));
         let s = tick(&mut r, &ctl, &w, OwnPlayer::Found, Some(false), &writes, &mut opens).unwrap();
-        assert_eq!((s.tp_seq, s.tp_error.as_deref()), (2, Some("tp-off-map")));
+        assert_eq!((s.tp_seq, s.tp_error.as_deref()), (3, Some("tp-off-map")));
         // Тот же отказ ещё раз — состояние всё равно новое (счётчик), окно его покажет.
         lock(&ctl).teleport = Some((20.0, 20.0, None));
         let s = tick(&mut r, &ctl, &w, OwnPlayer::Found, Some(false), &writes, &mut opens).expect("повторный отказ виден");
-        assert_eq!(s.tp_seq, 3);
+        assert_eq!(s.tp_seq, 4);
         // Игрок не опознан — запрос не копится.
         lock(&ctl).teleport = Some((3770.0, 1430.0, None));
         let s = tick(&mut r, &ctl, &w, OwnPlayer::Unknown, Some(false), &writes, &mut opens).unwrap();
-        assert_eq!((s.tp_seq, s.tp_error.as_deref()), (4, Some("tp-unavailable")));
+        assert_eq!((s.tp_seq, s.tp_error.as_deref()), (5, Some("tp-unavailable")));
         assert_eq!(w.mem.borrow().read_vec(tc, 1).unwrap()[0], 1);
     }
 

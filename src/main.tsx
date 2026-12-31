@@ -9,6 +9,13 @@ import { WindowFrame } from './ui/shell/TitleBar';
 // В приложении Tauri работаем с настоящими сейвами, в браузере — на предпросмотре.
 async function start() {
   const root = createRoot(document.getElementById('root')!);
+  // ?minimap=1 — окно миникарты поверх игры (создаёт Rust, src-tauri/src/minimap.rs)
+  if (new URLSearchParams(location.search).get('minimap') === '1') {
+    installAppLike(window, import.meta.env.DEV);
+    const { startMinimap } = await import('./ui/minimap/start');
+    startMinimap(root);
+    return;
+  }
   // ?kit=1 — витрина дизайн-системы
   if (new URLSearchParams(location.search).get('kit') === '1') {
     root.render(<Showcase />);

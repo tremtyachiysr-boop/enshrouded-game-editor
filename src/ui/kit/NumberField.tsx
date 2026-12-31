@@ -3,9 +3,11 @@ import { t, type Lang } from '../../i18n';
 import { clampInput } from './clamp';
 
 /** Числовое поле: текст редактируется свободно, значение проверяется при blur/Enter. */
-export function NumberField({ value, min, max, onChange, label, lang = 'ru', maxButton = false }: {
+export function NumberField({ value, min, max, onChange, label, lang = 'ru', maxButton = false, step: by = 1 }: {
   /** Кнопка «Макс.» — сразу поставить максимум (например, полная стопка). */
   maxButton?: boolean;
+  /** Шаг кнопок «−»/«+» (по умолчанию 1). */
+  step?: number;
   value: number;
   min: number;
   max: number;
@@ -23,7 +25,7 @@ export function NumberField({ value, min, max, onChange, label, lang = 'ru', max
     if (v !== value) onChange(v); // Enter, затем blur не должны вызвать onChange дважды
   };
   const step = (d: number) => {
-    const v = Math.min(max, Math.max(min, value + d));
+    const v = Math.min(max, Math.max(min, value + d * by));
     if (v !== value) onChange(v);
   };
 

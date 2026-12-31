@@ -28,7 +28,7 @@
 .map-display { display: flex; flex-direction: column; gap: 6px; }
 
 /* ---------- холст ---------- */
-.map-view { position: relative; flex: 1; min-width: 0; min-height: 0; overflow: hidden; background: #3c2350; cursor: grab; touch-action: none; user-select: none; border-radius: var(--radius-sm); }
+.map-view { position: relative; flex: 1; min-width: 0; min-height: 0; overflow: hidden; overflow: clip; /* clip: поле карты не прокручивается даже фокусом (панель миникарты) */ background: #3c2350; cursor: grab; touch-action: none; user-select: none; border-radius: var(--radius-sm); }
 .map-view.is-dragging { cursor: grabbing; }
 .map-layer { position: absolute; left: 0; top: 0; width: 2560px; height: 2560px; transform-origin: 0 0; }
 .map-layer.is-moving { will-change: transform; }

@@ -36,37 +36,54 @@ pub fn trainer_arm(service: State<'_, LiveService>, on: bool, risk: Option<bool>
     #[cfg(feature = "trainer-write")]
     {
         arm_allowed(on, crate::game::is_running())?;
-        use ens_live::trainer::{backup, control::lock};
+        use ens_live::trainer::control::lock;
         if !on {
             let mut c = lock(&service.trainer);
             c.arm = false;
             c.holds.clear();
             return Ok(ArmResult { backup: c.backup.clone() });
         }
-        // Процесс игры при нажатии: согласие «на свой риск» — только для него (копия сейвов идёт долго).
-        let (have, seen) = {
-            let c = lock(&service.trainer);
-            (c.backup.clone(), c.process)
-        };
-        let made = match have {
-            Some(b) => b,
-            None => {
-                let root = ens_save::io::backup_root()?;
-                let (dir, _) = backup::backup_saves(&root, &ens_save::io::stamp_now(), &backup::save_dirs())
-                    .map_err(|e| format!("бэкап сейвов не сделан — запись не включена: {e}"))?;
-                dir.to_string_lossy().into_owned()
-            }
-        };
-        let mut c = lock(&service.trainer);
-        c.backup = Some(made.clone());
-        if risk == Some(true) {
-            ens_live::trainer::control::grant_risk(&mut c, seen);
-        }
+        let (made, mut c) = backup_and_risk(&service, risk)?;
         c.arm = true;
         Ok(ArmResult { backup: Some(made) })
     }
     #[cfg(not(feature = "trainer-write"))]
     Err("запись в игру в эту сборку не встроена".into())
+}
+
+/// Перед включением записи (трейнер или телепорт с карты): копия всех папок сейвов — одна за сеанс; не вышла —
+/// запись не включается. `risk` — согласие работать при чужих изменениях игры: только для процесса, что был
+/// при нажатии (копия идёт долго). Возвращает папку копии и замок управления.
+#[cfg(feature = "trainer-write")]
+fn backup_and_risk<'a>(service: &'a State<'_, LiveService>, risk: Option<bool>) -> Result<(String, std::sync::MutexGuard<'a, ens_live::trainer::control::Ctl>), String> {
+    use ens_live::trainer::{backup, control::lock};
+    let (have, seen) = {
+        let c = lock(&service.trainer);
+        (c.backup.clone(), c.process)
+    };
+    let made = match have {
+        Some(b) => b,
+        None => {
+            let root = ens_save::io::backup_root()?;
+            let (dir, _) = backup::backup_saves(&root, &ens_save::io::stamp_now(), &backup::save_dirs())
+                .map_err(|e| format!("бэкап сейвов не сделан — запись не включена: {e}"))?;
+            dir.to_string_lossy().into_owned()
+        }
+    };
+    // Копия шла долго: игру за это время могли закрыть или перезапустить — тогда запись не включаем
+    // (сторож выхода из игры мог уже отработать, и включённое осталось бы без игры).
+    if !crate::game::is_running() {
+        return Err(GAME_OFF.into());
+    }
+    let mut c = lock(&service.trainer);
+    if seen.is_some() && c.process != seen {
+        return Err(GAME_OFF.into()); // за время копии игру перезапустили
+    }
+    c.backup = Some(made.clone());
+    if risk == Some(true) {
+        ens_live::trainer::control::grant_risk(&mut c, seen);
+    }
+    Ok((made, c))
 }
 
 /// Включить/выключить одну функцию «держать значение» (`stamina` и т. п.). Только при включённой записи.
@@ -147,21 +164,42 @@ pub fn trainer_teleport_check(x: f64, z: f64, y: Option<f64>) -> bool {
     false
 }
 
-/// Телепорт по карте в точку (x, z), метры. Только при включённой записи; точка — только на суше.
+/// Телепорт по карте в точку (x, z), метры; точка — только на суше. Работает без трейнера (решение 31.12.2026):
+/// первый телепорт сам разрешает запись телепорта (`teleport_arm`) с теми же защитами, что «Активировать»:
+/// игра запущена, копия сейвов за сеанс, `risk` — согласие при чужих изменениях игры (окно передаёт его, когда
+/// игра изменена; надпись об этом — на карте). Остальные проверки перед записью — в службе, как у трейнера.
 /// `y` — точная высота (точка приземления быстрого перемещения, её считает интерфейс из данных игры):
 /// без неё высота — земля по карте + 1,5 м. Выполнится на ближайшем тике службы (свой игрок, серверный
 /// мир), итог — в состоянии трейнера (`tpSeq` / `tpError`).
 #[tauri::command(async)]
 #[cfg_attr(not(feature = "trainer-write"), allow(unused_variables))]
-pub fn trainer_teleport(service: State<'_, LiveService>, x: f64, z: f64, y: Option<f64>) -> Result<(), String> {
+pub fn trainer_teleport(service: State<'_, LiveService>, x: f64, z: f64, y: Option<f64>, risk: Option<bool>) -> Result<(), String> {
     #[cfg(feature = "trainer-write")]
     {
+        use ens_live::trainer::control::{grant_risk, lock};
         if ens_live::trainer::teleport::target_for(x, z, y).is_none() {
             return Err("tp-off-map".into());
         }
-        let mut c = ens_live::trainer::control::lock(&service.trainer);
-        if !c.arm {
-            return Err("tp-not-armed".into());
+        arm_allowed(true, crate::game::is_running())?;
+        let armed = {
+            let c = lock(&service.trainer);
+            c.arm || c.teleport_arm
+        };
+        let mut c = if armed {
+            let mut c = lock(&service.trainer);
+            if risk == Some(true) && !c.risk {
+                let seen = c.process;
+                grant_risk(&mut c, seen);
+            }
+            c
+        } else {
+            // Коды для карты: игра не запущена — `game-not-running`, копия сейвов не вышла — `tp-backup`.
+            let (_, mut c) = backup_and_risk(&service, risk).map_err(|e| if e == GAME_OFF { e } else { "tp-backup".to_string() })?;
+            c.teleport_arm = true;
+            c
+        };
+        if !(c.arm || c.teleport_arm) {
+            return Err("tp-unavailable".into()); // запись сняли, пока шла копия сейвов (игра закрылась)
         }
         c.teleport = Some((x, z, y));
         Ok(())

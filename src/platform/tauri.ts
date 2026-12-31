@@ -1,11 +1,11 @@
 // Платформа для приложения Tauri: файлы, разбор и сборку сейвов, бэкапы делает Rust; в интерфейс приходит модель.
 import { invoke } from '@tauri-apps/api/core';
-import { listen } from '@tauri-apps/api/event';
+import { emitTo, listen } from '@tauri-apps/api/event';
 import { open } from '@tauri-apps/plugin-dialog';
 import { errorCode } from '../i18n/errors';
 import type { SaveModel } from '../core/save/model.gen';
 import type { LoadoutSet } from '../core/rules/skill-loadout';
-import type { BackupInfo, GameExit, LiveAttributes, OpenedSave, PendingPair, TrainerState, LivePlatform, LivePlayer, LiveStatus, Platform, SaveSlot, SupportStatus } from './types';
+import type { BackupInfo, GameExit, LiveAttributes, OpenedSave, PendingPair, TrainerState, LivePlatform, LivePlayer, LiveStatus, MinimapApi, MinimapKeysCheck, MinimapWindowState, Platform, SaveSlot, SupportStatus } from './types';
 
 type RawSlot = { path: string; source: 'steam' | 'local'; slot: number; modified: number };
 type RawOpened = { sha256: string; model: SaveModel | null; payloads: Record<string, string>; problems: [string, string][] };
@@ -47,13 +47,27 @@ const live: LivePlatform = {
     once: (id, value) => invoke<void>('trainer_once', { id, value }),
     refresh: () => invoke<void>('trainer_refresh'),
     canTeleport: (x, z, y) => invoke<boolean>('trainer_teleport_check', { x, z, y: y ?? null }),
-    teleport: (x, z, y) => invoke<void>('trainer_teleport', { x, z, y: y ?? null }),
+    teleport: (x, z, y, risk) => invoke<void>('trainer_teleport', { x, z, y: y ?? null, risk: risk ?? null }),
+  },
+};
+
+const minimap: MinimapApi = {
+  config: (cfg) => invoke<MinimapKeysCheck>('minimap_config', { cfg }),
+  online: (on) => invoke<MinimapKeysCheck>('minimap_online', { on }),
+  send: (feed) => emitTo('minimap', 'minimap://feed', feed),
+  subscribe: async (h) => {
+    const offs = await Promise.all([
+      listen('minimap://ready', () => h.ready()),
+      listen<MinimapWindowState>('minimap://state', (e) => h.state(e.payload)),
+    ]);
+    return () => offs.forEach((off) => off());
   },
 };
 
 export function tauriPlatform(): Platform {
   return {
     live,
+    minimap,
     listSaves: async () => Promise.all((await invoke<RawSlot[]>('list_saves')).map(describe)),
     openSave: async (path, opts) => {
       const r = await invoke<RawOpened>('save_open', { path, payloads: opts?.payloads ?? [], model: opts?.model ?? true });

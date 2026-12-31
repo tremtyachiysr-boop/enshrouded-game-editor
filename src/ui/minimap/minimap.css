@@ -1,0 +1,55 @@
+/* Окно миникарты: прозрачное окно, круг во весь размер. Вид — как можно ближе к игре (решение 31.12):
+   тёмное кольцо с золотыми линиями, как рамки игры; буквы сторон света — шрифтом игры Harmonique, как на её компасе;
+   край карты затемнён, как карта в игре. Позиция приходит раз в ~0,25 с — сдвиг и поворот идут плавно столько же. */
+html.mm-root, html.mm-root body, html.mm-root #root { background: transparent !important; overflow: hidden; width: 100%; height: 100%; margin: 0; }
+html.mm-root body { user-select: none; cursor: default; }
+
+.mm { position: relative; border-radius: 50%; overflow: hidden; isolation: isolate; --move: 0s; /* движение — покадрово в коде (Glide), без CSS-перехода */ }
+.mm-disc { position: absolute; inset: 0; border-radius: 50%; overflow: hidden; background: #120f22; }
+.mm-world { position: absolute; left: 0; top: 0; transform-origin: 0 0; transition: transform var(--move); will-change: transform; }
+.mm-map { position: absolute; left: 0; top: 0; width: 2560px; height: 2560px; transform-origin: 0 0; transition: transform .15s ease-out; }
+.mm-map img, .mm-map .map-tile { position: absolute; left: 0; top: 0; display: block; pointer-events: none; }
+.mm-borders { opacity: .55; }
+.mm.is-lost .mm-world { filter: grayscale(.6) brightness(.7); }
+
+/* Метки — как на большой карте, мельче; сами всегда стоят прямо (поворот карты снят). */
+.mm-pin {
+  position: absolute; left: 0; top: 0; width: var(--pin); height: var(--pin);
+  margin: calc(var(--pin) / -2) 0 0 calc(var(--pin) / -2);
+  transition: transform var(--move); pointer-events: none;
+}
+.mm-pin img { width: 100%; height: 100%; display: block; filter: drop-shadow(0 1px 2px rgba(0, 0, 0, .9)); }
+.mm-pin--h img { filter: grayscale(1) brightness(1.2) contrast(.95) drop-shadow(0 1px 2px rgba(0, 0, 0, .9)); }
+.mm-pin:has(> .map-tint) { filter: drop-shadow(0 1px 2px rgba(0, 0, 0, .9)); }
+.mm-pin__done { position: absolute; right: -25%; bottom: -25%; width: 60% !important; height: 60% !important; }
+.mm-altar svg { width: 100%; height: 100%; fill: #ffc44d; stroke: #5a2400; stroke-width: 1; }
+
+/* Затемнение к краю, как у карты игры. */
+.mm-vignette {
+  position: absolute; inset: 0; border-radius: 50%; pointer-events: none;
+  background: radial-gradient(circle at 50% 50%, transparent 58%, rgba(12, 10, 23, .35) 78%, rgba(12, 10, 23, .8) 100%);
+}
+
+/* Игрок — в центре, та же стрелка, что на большой карте. */
+.mm-player {
+  position: absolute; left: 50%; top: 50%; width: calc(var(--pin) * 1.15); height: calc(var(--pin) * 1.15);
+  margin: calc(var(--pin) * -0.575) 0 0 calc(var(--pin) * -0.575); transition: transform var(--move); z-index: 2;
+  filter: drop-shadow(0 0 4px rgba(0, 0, 0, .8));
+}
+.mm-player path { fill: #fff; stroke: #06304d; stroke-width: 2.5; stroke-linejoin: round; }
+
+/* Рамка. */
+.mm-ring { position: absolute; inset: 0; pointer-events: none; z-index: 3; overflow: visible; }
+.mm-ring__band { fill: none; }
+.mm-ring__shade { fill: none; stroke: rgba(10, 8, 20, .55); stroke-width: 4; filter: blur(1.5px); } /* тень от рамки на карту */
+.mm-ring__gold { fill: none; stroke: #d8b86e; stroke-width: 1.4; }
+.mm-ring__gold--thin { stroke: rgba(236, 208, 143, .7); stroke-width: .8; }
+.mm-ring__dial, .mm-ring__letter { transition: transform var(--move); }
+.mm-ring__mark { fill: rgba(243, 239, 230, .75); }
+.mm-ring__mark--big { fill: #ecd08f; stroke: #3a2f1a; stroke-width: .6; }
+.mm-ring__letter {
+  font-family: 'Harmonique', 'Noto Serif', serif; font-weight: 700; fill: #f6f2ea;
+  stroke: #1c1a2c; stroke-width: 2.6px; paint-order: stroke; stroke-linejoin: round;
+}
+.mm-ring__letter--north { fill: #ecd08f; }
+

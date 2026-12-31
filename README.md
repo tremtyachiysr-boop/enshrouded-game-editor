@@ -1,11 +1,22 @@
-# Enshrouded Game Editor (Save Editor - Map - Trainer)
+# Enshrouded Game Editor (Save Editor - Map - Minimap - Trainer)
 
-![Enshrouded Game Editor: character, skill tree, quick access and inventory](images/01-character-and-skills.png)
+![Enshrouded Game Editor: character, skill tree, quick access, inventory and the minimap](images/01-character-and-skills.png)
 
-An unofficial save editor, world map and trainer for single-player [Enshrouded](https://store.steampowered.com/app/1203620/Enshrouded/) on Windows. One exe, no installer, no internet. The interface is in the same 15 languages as the game.
+An unofficial save editor, world map with a minimap on top of the game, and trainer for single-player [Enshrouded](https://store.steampowered.com/app/1203620/Enshrouded/) on Windows. One exe, no installer, no internet. The interface is in the same 15 languages as the game.
 
 <details>
 <summary><h2>Version history</h2></summary>
+
+### 1.5.7
+
+- **Minimap.** A round map on top of all windows, also on top of the game. Your character is in the center, north is at the top, and the map with your markers and Flame Altars moves around you. Show and hide it with **Ctrl+Shift+M** while **Online** is on in the Map. The mouse goes through the minimap to the game.
+- Minimap settings are under the gear button at the bottom right of the map: key combination, zoom, size, transparency, screen corner and offsets.
+- The minimap was tested on the author's PC only: Windows 11 Pro 26H2, build 26300.10253. No FPS drops were found. It stays on top of the game in full-screen mode, and its arrow points the same way as the game's compass.
+- The Map works without the Trainer. **Online** turns on while the game is running, and **Teleport here** works without **Activate**. Before the first teleport the program copies your saves.
+- If the game is modified, the Map shows the red note "Warning. The game is modified." Teleport still works, at your own risk.
+- Item picker: the search finds an item or a set by its name in any of the 15 languages of the game. The list shows names only in the language of the program.
+- Map: when the game is running and no save is open, a note says that fog of war and progress come from the save and that the program is started before the game.
+- Supports Steam build 27410447 (Hotfix #9, game version 1326332).
 
 ### 1.5.6
 
@@ -144,7 +155,7 @@ Download from the [latest release](https://github.com/tremtyachiysr-boop/enshrou
 | File | What it is |
 |---|---|
 | `Enshrouded Game Editor.exe` | The program. One file. Put it in any folder and run it. |
-| `Enshrouded Game Editor 1.5.6.zip` | The same exe with the README and the licence. |
+| `Enshrouded Game Editor 1.5.7.zip` | The same exe with the README and the licence. |
 | `SHA256.txt` | Check sums of both files. |
 
 You need Windows 10 or 11 (64-bit) and Enshrouded installed on the same computer. The program installs nothing and downloads nothing.
@@ -154,7 +165,7 @@ The program has three parts. You switch between them with the three blocks at th
 | Part | What you do there | When it works |
 |---|---|---|
 | **Save Editor** | Change the character, skills, items, recipes and chests in a save file. | While the game is closed. |
-| **Map** | See the world map, your progress and your Flame Altars. | Always. Your position and teleport need the running game. |
+| **Map** | See the world map, your progress and your Flame Altars. The minimap shows the same map on top of the game. | Always. Your position, the minimap and teleport need the running game. |
 | **Trainer** | Change values in the running game. | While the game is running. Single-player only. |
 
 ---
@@ -225,7 +236,8 @@ For the trainer and for your position on the map: start the game, load your worl
 | **Right-click** on a skill | Removes one level. |
 | **Mouse wheel** on the skill tree or the map | Zooms in and out. |
 | **Double-click** on the map | Zooms in. With **Shift**: zooms out. |
-| **Right-click** on the map | Opens **Teleport here** (the trainer must be on). |
+| **Right-click** on the map | Opens **Teleport here** (**Online** must be on). |
+| **Ctrl + Shift + M** | Shows and hides the minimap while **Online** is on. Works in the game too. You can choose another combination in the minimap settings. |
 
 Undo works until you click **Save**.
 
@@ -406,7 +418,7 @@ Click an empty slot, or choose **Add** in the slot menu.
 
 | Element | What it does |
 |---|---|
-| Search field | Type a part of the name. The list shows matching items. |
+| Search field | Type a part of the name in any of the 15 languages of the game. The list shows matching items, with names in the language of the program. |
 | **Type** | Weapons, Equipment, Sets, Ammo, Supplies, Tools, Materials, Building, Furniture & Decor, Farm, Collections, Miscellaneous. |
 | **Rarity** | Open the list and turn on one or several rarities. Right-click a rarity to keep only that one. |
 | **Tier** | Open the list and turn on one or several tiers: T1…T7 and **No tier**. Right-click a tier to keep only that one. |
@@ -531,6 +543,8 @@ Chest changes are written by the same **Save** button at the top. **Discard chan
 
 The map shows the places of the game world and what your character has done there. It reads the save and changes nothing in it. While the map is open and the game saves, the map reads the save again and shows the new progress.
 
+Fog of war and progress come from your save. Start the program before the game: then the save opens, and the map follows it while you play. If the game is already running when you start the program, the save does not open, and the map shows no fog and no progress.
+
 **Moving around**
 
 - **Drag** the map to move it. **Mouse wheel** zooms. **Double-click** zooms in, **Shift + double-click** zooms out.
@@ -565,7 +579,7 @@ The map shows the places of the game world and what your character has done ther
 | Element | What it does |
 |---|---|
 | Save button | The save whose progress the map shows. |
-| **Online** | While the game runs, shows where your character is. Turn it on again after each start of the program. |
+| **Online** | While the game runs, shows where your character is. It can be turned on only while the game is running; the Trainer is not needed. Turn it on again after each start of the program. |
 | **Reveal entire map** | Removes the character's fog of war from the whole map. It is written when you click **Save**, and until then Ctrl+Z undoes it. |
 | **Found / Completed** | Your progress for the markers that are on. |
 | **Show all / Hide all** | Turns all marker groups on or off. |
@@ -579,9 +593,48 @@ The map shows the places of the game world and what your character has done ther
 
 ![Map on the whole window with the filter open](images/ui-map-full-window.png)
 
-**Teleport.** Start the game, load your world, turn the trainer on (**Trainer** → **Activate**) and turn **Online** on. Then **right-click** a point on the map and click **Teleport here**. A right-click next to an Ancient Spire or your Flame Altar lands the character on its platform.
+**Teleport.** Start the game, load your world and turn **Online** on. The Trainer is not needed. Then **right-click** a point on the map and click **Teleport here**. A right-click next to an Ancient Spire or your Flame Altar lands the character on its platform. Before the first teleport the program copies your saves. If a mod or another program has already changed the running game, the map shows the red note "Warning. The game is modified." Teleport still works, and you use it at your own risk.
 
 ![Map with the Online switch on: the character's position and the Teleport here menu](images/ui-map-teleport.png)
+
+### Minimap
+
+<table><tr><td valign="top" width="380">
+
+<img src="images/ui-minimap.png" alt="Minimap" width="360">
+
+</td><td valign="top">
+
+The minimap is a round map on top of all windows, also on top of the game. Your character is in the center, and the arrow shows where the character looks. North is always at the top. The map with your markers and your Flame Altars moves around the character. The mouse goes through the minimap to the game.
+
+1. Start the game and load your world.
+2. Open the **Map** and turn **Online** on. Wait for "Connected".
+3. Press **Ctrl + Shift + M**. The minimap appears at the top right of the screen. Press it again to hide it.
+4. Turn **Online** off and the minimap hides.
+
+The minimap was tested on the author's PC only: Windows 11 Pro 26H2, build 26300.10253. No FPS drops were found. It stays on top of the game in full-screen mode, and its arrow points the same way as the game's compass.
+
+</td></tr></table>
+
+![The minimap on top of the game](images/ui-minimap-in-game.png)
+
+**Minimap settings.** Click the gear button at the bottom right of the map.
+
+<table><tr><td valign="top" width="300">
+
+<img src="images/ui-minimap-settings.png" alt="Minimap settings" width="280">
+
+</td><td valign="top">
+
+| Setting | What it does |
+|---|---|
+| **Show and hide** | The key combination. Click it and press a new one; **Esc** cancels. Ctrl or Alt is required; F1–F12 work without them. If another program uses the combination, the panel says so. |
+| **Zoom, m** | How many metres of the world the minimap shows. |
+| **Size** | The size of the minimap on the screen. |
+| **Transparency, %** | How much of the game shows through the minimap. |
+| **Screen position** | A corner of the main monitor, and the horizontal and vertical offsets from it. |
+
+</td></tr></table>
 
 ---
 
@@ -723,7 +776,8 @@ It shows the program version and the Steam build and game version the program is
 <details>
 <summary><h2>Screenshots</h2></summary>
 
-![Character, skill tree and inventory](images/01-character-and-skills.png)
+![Character, skill tree, inventory and the minimap](images/01-character-and-skills.png)
+![Minimap](images/ui-minimap.png)
 ![Attributes](images/02-attributes.png)
 ![Chests: several slots selected](images/03-chests.png)
 ![World map and progress](images/04-world-map.png)
@@ -774,6 +828,7 @@ Saves made with mods open and can be saved: the program checks only what you cha
 | **System** | Windows 10 or 11, 64-bit, with Microsoft Edge WebView2 Runtime (current Windows has it). |
 | **Languages** | The 15 languages of the game. |
 | **Linux (Steam Proton)** | Not officially supported. Players run the program with Proton: install the Microsoft WebView2 runtime into the program's own Proton prefix. |
+| **Minimap** | Tested on the author's PC only: Windows 11 Pro 26H2, build 26300.10253. No FPS drops were found. |
 | **Multiplayer** | The trainer and teleport are for single-player only. Do not use them in multiplayer or on someone else's server. |
 
 ---
@@ -796,7 +851,7 @@ Open an [issue](https://github.com/tremtyachiysr-boop/enshrouded-game-editor/iss
 - Before a write the program checks that the file is the same as when you opened it. If the game saved it in between, the program does not write and asks you to open the save again.
 - **Save** shows a list of changes first, and nothing is written until you confirm.
 - Parts of a save that the program does not know stay as they are.
-- The trainer copies your saves before its first activation.
+- The trainer copies your saves before its first activation, and the map copies them before the first teleport.
 - Try new things on a spare character first.
 - Use the program at your own risk.
 

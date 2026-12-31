@@ -613,6 +613,7 @@ impl<S: Source> Monitor<S> {
             tp_seq: tp.0,
             tp_error: tp.1,
             risk: g.risk,
+            teleport_armed: g.teleport_arm,
         };
         drop(g);
         if refresh || self.trainer_last.as_ref() != Some(&state) {
@@ -895,6 +896,7 @@ impl LiveService {
                 {
                     let mut c = crate::trainer::control::lock(&trainer);
                     c.arm = false;
+                    c.teleport_arm = false;
                     c.holds.clear();
                 }
                 let failed = LiveStatus { game: LiveGame::Error, problem: Some(Problem::Internal), ..LiveStatus::default() };
@@ -915,6 +917,8 @@ impl LiveService {
             let mut c = crate::trainer::control::lock(&self.trainer);
             let armed = c.arm;
             c.arm = false;
+            c.teleport_arm = false;
+            c.teleport = None;
             c.holds.clear();
             // Разовое не доживёт до следующего входа в мир.
             c.once.clear();

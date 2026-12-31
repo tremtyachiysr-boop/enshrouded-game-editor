@@ -1,4 +1,4 @@
-import { langInfo, type Lang } from '../../i18n/langs';
+import { LANGS, langInfo, type Lang } from '../../i18n/langs';
 import { locaText, pairText } from './game-text';
 // Предметы, которые можно выдать через окно выбора: без служебных (CHEAT/DEPRECATED), без названия
 // в локализации и без иконки; Customization и ColorPalette (внешность) в инвентарь не кладутся.
@@ -171,15 +171,34 @@ const rarityHit = (def: ItemDef, rarities: readonly number[]): boolean =>
   !rarities.length || creatableRarities(def).some((r) => rarities.includes(r));
 
 /**
- * Фильтр ячеек: группа, редкости и тиры отбирают варианты, поиск — по имени (ру/англ, тогда остаются все оставшиеся
+ * Фильтр ячеек: группа, редкости и тиры отбирают варианты, поиск — по имени на любом из 15 языков (тогда остаются все оставшиеся
  * варианты) или по id (остаются варианты, где есть такой id, в том числе склеенный дубль: он становится item варианта,
  * чтобы выбор отдал именно введённый id). Ячейка без вариантов пропадает; сортировка по имени на языке lang.
  */
+/**
+ * Строка поиска по имени: названия на всех 15 языках игры (решение 31.12), в нижнем регистре. Показывается только язык
+ * интерфейса; строка собирается один раз на ячейку или сет и запоминается.
+ */
+const CELL_SEARCH = new WeakMap<PickCell, string>();
+const SET_SEARCH = new WeakMap<PickSet, string>();
+const allLangs = (name: (lang: Lang) => string): string =>
+  [...new Set(LANGS.map((l) => name(l.code)).filter(Boolean))].join('\n').toLowerCase();
+export function cellSearchText(c: PickCell): string {
+  let s = CELL_SEARCH.get(c);
+  if (s === undefined) { s = allLangs((l) => cellLabel(c, l)); CELL_SEARCH.set(c, s); }
+  return s;
+}
+export function setSearchText(set: PickSet): string {
+  let s = SET_SEARCH.get(set);
+  if (s === undefined) { s = allLangs((l) => pairText(set, l)); SET_SEARCH.set(set, s); }
+  return s;
+}
+
 export function filterCells(cells: PickCell[], f: PickFilter, lang: Lang): PickCell[] {
   const q = f.query.trim().toLowerCase();
   const out: PickCell[] = [];
   for (const c of cells) {
-    const byName = !q || `${c.ru}\n${c.en}\n${cellLabel(c, lang)}`.toLowerCase().includes(q);
+    const byName = !q || cellSearchText(c).includes(q);
     const variants: PickVariant[] = [];
     for (const v of c.variants) {
       if (f.group && v.item.group !== f.group) continue;
@@ -332,7 +351,7 @@ export function buildSets(cells: PickCell[]): PickSet[] {
 export type SetHit = { set: PickSet; parts: PickCell[] };
 
 /**
- * Фильтр сетов: редкость и тир отбирают варианты частей. Поиск по названию сета (ру/англ) оставляет все части, прошедшие
+ * Фильтр сетов: редкость и тир отбирают варианты частей. Поиск по названию сета (любой из 15 языков) оставляет все части, прошедшие
  * редкость и тир; иначе поиск идёт по частям (имя или id, как в filterCells) и остаются только совпавшие части.
  * Сет без подходящих частей пропадает. Порядок: тир, класс, название на языке lang; части — в порядке слотов.
  */
@@ -340,7 +359,7 @@ export function filterSets(sets: PickSet[], f: Omit<PickFilter, 'group'>, lang: 
   const q = f.query.trim().toLowerCase();
   const out: SetHit[] = [];
   for (const set of sets) {
-    const byName = !!q && `${set.ru}\n${set.en}\n${pairText(set, lang)}`.toLowerCase().includes(q);
+    const byName = !!q && setSearchText(set).includes(q);
     const order = new Map(set.parts.map((c, i) => [c.key, i]));
     const parts = filterCells(set.parts, { ...f, query: byName ? '' : f.query, group: null }, lang)
       .sort((a, b) => order.get(a.key)! - order.get(b.key)!);

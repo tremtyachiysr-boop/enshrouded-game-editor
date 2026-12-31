@@ -6,6 +6,8 @@ import { MapPage, loadPrefs } from '../../src/ui/map/MapPage';
 import { unwrapDegrees } from '../../src/ui/map/heading';
 import { previewLive } from '../../src/platform/preview';
 import { initialState, type EditorState } from '../../src/ui/state/document-store';
+/** Игра запущена: «Онлайн» доступен только при ней (решение 31.12.2026). */
+const running = { ...initialState, gameRunning: true };
 import { openBytes } from '../../src/core/save/core';
 import type { LiveHandlers, LivePlatform, LiveStatus, Platform } from '../../src/platform/types';
 
@@ -52,7 +54,7 @@ const settle = () => act(async () => { await new Promise((r) => setTimeout(r, 0)
 
 function page(live: LivePlatform, active = true) {
   const platform = { live, listSaves: async () => [] } as unknown as Platform;
-  return <MapPage platform={platform} state={initialState} lang="ru" active={active} top={null} />;
+  return <MapPage platform={platform} state={running} lang="ru" active={active} top={null} />;
 }
 
 const toggle = () => screen.getByRole('switch', { name: 'Онлайн' });
@@ -187,14 +189,14 @@ describe('«Онлайн» на карте', () => {
     expect(previewLive().simulated).toBe(true);
   });
 
-  it('предупреждение о чужих изменениях кода игры', async () => {
+  it('игра изменена модом — та же надпись, что у «Трейнера»', async () => {
     const f = fakeLive();
     render(page(f.live));
     await click();
     await f.status(status('ready', { foreignPatches: true }));
-    expect(screen.getByText(/чужие изменения/)).toBeTruthy();
+    expect(screen.getByText('Внимание. Игра модифицирована.')).toBeTruthy();
     await f.status(status('ready', { foreignPatches: false }));
-    expect(screen.queryByText(/чужие изменения/)).toBeNull();
+    expect(screen.queryByText('Внимание. Игра модифицирована.')).toBeNull();
   });
 
   it('выключение: остановка, отписка, метка и статус убраны', async () => {
@@ -263,7 +265,7 @@ describe('свои алтари Пламени в «Онлайн»', () => {
   function stateWith(worldPath: string | null) {
     const knowledge = { version: 100, entries: [] };
     const doc = { knowledge, fog: null, world: worldPath ? { path: worldPath, knowledge } : null } as unknown as EditorState['doc'];
-    return { ...initialState, doc, slot: { path: 'dir/character0.ksd', source: 'local' as const, slot: 0, name: 'Тест', level: 9, modified: 1 } };
+    return { ...initialState, gameRunning: true, doc, slot: { path: 'dir/character0.ksd', source: 'local' as const, slot: 0, name: 'Тест', level: 9, modified: 1 } };
   }
   const appear = () => waitFor(() => expect(altars().length).toBeGreaterThan(0));
 
@@ -316,7 +318,7 @@ describe('свои алтари Пламени в «Онлайн»', () => {
         return openBytes(world, opts);
       },
     } as unknown as Platform;
-    render(<MapPage platform={platform} state={initialState} lang="ru" active={false} top={null} />);
+    render(<MapPage platform={platform} state={running} lang="ru" active={false} top={null} />);
     await settle();
     expect(read).toEqual([]);
     expect(screen.queryByText('Откройте сейв, чтобы видеть свои алтари')).toBeNull();
@@ -360,7 +362,7 @@ describe('карта: мир сейва (issue #3)', () => {
       openSave: async (path: string, opts?: { payloads?: string[]; model?: boolean }) => { read.push(path); return openBytes(world, opts); },
     } as unknown as Platform;
     const doc = { knowledge, fog: null, world: worldPath ? { path: worldPath, knowledge } : null } as unknown as EditorState['doc'];
-    const state = { ...initialState, doc, slot: { path: 'dir/character0.ksd', source: 'local' as const, slot: 0, name: 'Тест', level: 9, modified: 1 } };
+    const state = { ...initialState, gameRunning: true, doc, slot: { path: 'dir/character0.ksd', source: 'local' as const, slot: 0, name: 'Тест', level: 9, modified: 1 } };
     return <MapPage platform={platform} state={state} lang="ru" active={false} top={null} worlds={worlds} />;
   };
 
@@ -473,5 +475,20 @@ describe('туман войны', () => {
       store.set('map.view', JSON.stringify({ off: [], fog: false }));
       expect(loadPrefs().fog).toBe(false);
     } finally { vi.unstubAllGlobals(); }
+  });
+});
+
+describe('подсказка о тумане и прогрессе (решение 31.12)', () => {
+  it('игра запущена, сейв не открыт — подсказка «откройте программу до игры»', async () => {
+    render(page(fakeLive().live));
+    await settle();
+    expect(screen.getByTestId('map-nosave-hint').textContent).toBe(
+      'Туман и прогресс берутся из сейва. Откройте программу до игры: тогда сейв откроется, и карта будет следить за ним, пока идёт игра.');
+  });
+  it('игра не запущена — подсказки нет (сейв можно открыть)', async () => {
+    const platform = { live: fakeLive().live, listSaves: async () => [], gameRunning: async () => false } as unknown as Platform;
+    render(<MapPage platform={platform} state={initialState} lang="en" active top={null} />);
+    await settle();
+    expect(screen.queryByTestId('map-nosave-hint')).toBeNull();
   });
 });
